@@ -98,3 +98,14 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 - Red compartida entre usuarios y reporte ❌ desde la app.
 - Reclamo para INDECOPI generado desde la vista `evidencia_cobranza`.
 - Panel con los troleos y el "contador de minutos robados".
+
+## Número compartido: ¿de quién es la llamada?
+
+Varias personas desvían a un mismo número de la Aduana. El servidor sabe a quién iba cada llamada así:
+
+1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un suscriptor (`OWNER_PHONE` en el MVP), manda eso.
+2. **Plan B.** Cuando la app rechaza una llamada, avisa a `POST /rechazo` ("rechacé el número X"); la hora la pone el servidor. Al entrar la llamada desviada se cruza número y hora (ventana de 20 s).
+3. **Si no cuadra** (dos suscriptores con el mismo número a menos de 1 s, o el aviso no llega en 1,5 s), atiende el portero genérico, sin datos de nadie.
+
+El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
+

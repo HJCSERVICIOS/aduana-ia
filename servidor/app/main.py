@@ -15,9 +15,10 @@ from fastapi import FastAPI, Header, HTTPException
 from loguru import logger
 from pydantic import BaseModel
 
-from .almacen import crear_almacen
+from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
 from .config import TOPE_MINUTOS_TROLEO, config
+from .correlacion import correlador
 
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
@@ -30,6 +31,10 @@ def _autorizar(token: str | None):
     esperado = config.api_token
     if not esperado or not token or not hmac.compare_digest(token, esperado):
         raise HTTPException(status_code=401, detail="Token inválido")
+
+
+class Rechazo(BaseModel):
+    numero: str = ""  # "" si era número oculto
 
 
 class Decision(BaseModel):
@@ -61,6 +66,17 @@ async def decision(llamada_id: str, cuerpo: Decision, x_token: str | None = Head
         raise HTTPException(status_code=400, detail="decision debe ser 'si' o 'no'")
     if not decisiones.resolver(llamada_id, d):
         raise HTTPException(status_code=404, detail="La llamada ya no está en espera")
+    return {"ok": True}
+
+
+@api.post("/rechazo")
+async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
+    """Plan B: la app avisa "rechacé este número". La hora la pone el servidor."""
+    _autorizar(x_token)
+    if len(cuerpo.numero) > 30:
+        raise HTTPException(status_code=400, detail="numero demasiado largo")
+    # MVP: un solo usuario por token. Con varios usuarios, el token identifica a cada uno.
+    correlador.registrar_rechazo(config.titular_id, cuerpo.numero)
     return {"ok": True}
 
 
@@ -106,6 +122,8 @@ async def principal():
     if not config.api_token:
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
+    if config.telefono_titular:
+        correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook)
     servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]

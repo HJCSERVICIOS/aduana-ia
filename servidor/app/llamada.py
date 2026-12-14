@@ -25,6 +25,7 @@ from pipecat.workers.runner import WorkerRunner
 from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
 from .config import Config
+from .correlacion import Resultado as Suscriptor, correlador
 from .horario import horario_prohibido
 from .emergencias import es_emergencia
 from .personajes import PERSONAJES, PERSONAJE_POR_DEFECTO
@@ -122,6 +123,7 @@ class SesionLlamada:
         self.mensaje = ""
         self.inicio_bot_habla: float | None = None
         self.transferida = False
+        self.suscriptor: Suscriptor | None = None
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
@@ -313,6 +315,7 @@ class SesionLlamada:
             "llamada_id": self.id, "numero": self.numero, "accion": reg.accion,
             "puntaje": reg.puntaje, "categoria": reg.categoria, "duracion_s": reg.duracion_s,
             "infraccion_horario": reg.infraccion_horario, "grabacion": grabacion, **self.datos,
+            "suscriptor_metodo": self.suscriptor.metodo if self.suscriptor else "sin_dato",
         })
         logger.info(f"[{self.id}] Llamada cerrada: {reg.accion}, {reg.duracion_s} s")
 
@@ -378,7 +381,13 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
     @transport.connection.event_handler("incoming")
     async def al_entrar(connection, llamada):
         hubo_llamada.set()
-        numero = normalizar(llamada.get("sipHeaders", {}).get("X-Aduana-Origen") or llamada.get("sipFrom", ""))
+        cabeceras = llamada.get("sipHeaders", {}) or {}
+        numero = normalizar(cabeceras.get("X-Aduana-Origen") or llamada.get("sipFrom", ""))
+        suscriptor = await correlador.resolver(
+            numero, cabeceras.get("X-Aduana-Diversion", ""), cabeceras.get("X-Aduana-History", ""),
+        )
+        sesion.suscriptor = suscriptor
+        logger.info(f"Llamada de {numero or 'oculto'} para {suscriptor.usuario_id or '¿?'} ({suscriptor.metodo})")
         reput = await almacen.reputacion(numero, cfg.titular_id)
         await almacen.registrar_llegada(numero, cfg.titular_id)
         sesion.preparar(numero, reput)
