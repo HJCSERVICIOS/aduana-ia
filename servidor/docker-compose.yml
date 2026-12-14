@@ -21,7 +21,12 @@ services:
       - ./grabaciones:/srv/grabaciones
 
   # HTTPS para la API (443). El puerto 8080 queda solo dentro del VPS.
+  # Solo si el VPS NO tiene ya un proxy web (nginx, Traefik, Caddy) en 80/443:
+  #   docker compose --profile caddy up -d
+  # Si ya hay uno (por ejemplo el de otro proyecto), se le agrega el dominio de
+  # la API apuntando a 127.0.0.1:8080 y este servicio no se levanta.
   caddy:
+    profiles: ["caddy"]
     image: caddy:2
     network_mode: host
     restart: unless-stopped
