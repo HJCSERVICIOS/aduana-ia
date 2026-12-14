@@ -99,17 +99,6 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 - Reclamo para INDECOPI generado desde la vista `evidencia_cobranza`.
 - Panel con los troleos y el "contador de minutos robados".
 
-## Número compartido: ¿de quién es la llamada?
-
-Varias personas desvían a un mismo número de la Aduana. El servidor sabe a quién iba cada llamada así:
-
-1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un suscriptor (`OWNER_PHONE` en el MVP), manda eso.
-2. **Plan B.** Cuando la app rechaza una llamada, avisa a `POST /rechazo` ("rechacé el número X"); la hora la pone el servidor. Al entrar la llamada desviada se cruza número y hora (ventana de 20 s).
-3. **Si no cuadra** (dos suscriptores con el mismo número a menos de 1 s, o el aviso no llega en 1,5 s), atiende el portero genérico, sin datos de nadie.
-
-El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
-
-
 ## Post-llamada: transcripción, pito y revisión humana
 
 Las llamadas troleadas (candidatas a Radio Chacota) pasan por un servicio aparte,
@@ -127,3 +116,15 @@ Encender: completar `POSTLLAMADA_URL`, `WHISPER_MODELO` y `URL_PUBLICA_API` en `
 `docker compose up -d --build postllamada`. Está limitado a 1 CPU y 2 GB de RAM para no
 quitarle recursos a lo demás del VPS. Si se usa el Caddy de otro proyecto, agregar también
 la ruta `/revision/*` hacia `127.0.0.1:8090`.
+
+## Número compartido: ¿de quién es la llamada?
+
+Varias personas desvían a un mismo número de la Aduana. El servidor sabe a quién iba cada llamada así:
+
+1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un suscriptor (`OWNER_PHONE` en el MVP), manda eso.
+2. **Plan B.** Cuando la app rechaza una llamada, avisa a `POST /rechazo` ("rechacé el número X"); la hora la pone el servidor. Al entrar la llamada desviada se cruza número y hora (ventana de 20 s).
+3. **Si no cuadra** (dos suscriptores con el mismo número a menos de 1 s, o el aviso no llega en 1,5 s), atiende el portero genérico, sin datos de nadie.
+
+El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
+
+
