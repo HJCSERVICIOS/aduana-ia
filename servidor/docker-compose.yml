@@ -8,6 +8,8 @@ services:
       - ./asterisk/pjsip.conf:/etc/asterisk/pjsip.conf:ro
       - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
       - ./asterisk/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./asterisk/logger.conf:/etc/asterisk/logger.conf:ro
+      - ./logs/asterisk:/var/log/asterisk
 
   bot:
     build: .
@@ -28,5 +30,22 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_datos:/data
 
+  # CrowdSec: detecta fuerza bruta y enumeración SIP en el log de Asterisk.
+  # El bloqueo lo hace el bouncer del host (seguridad/instalar.sh).
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "crowdsecurity/asterisk crowdsecurity/linux crowdsecurity/caddy"
+    ports:
+      - "127.0.0.1:8081:8080"   # API local para el bouncer, nunca hacia afuera
+    volumes:
+      - ./seguridad/crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - ./logs/asterisk:/var/log/asterisk:ro
+      - crowdsec_datos:/var/lib/crowdsec/data
+      - crowdsec_config:/etc/crowdsec
+
 volumes:
   caddy_datos:
+  crowdsec_datos:
+  crowdsec_config:
