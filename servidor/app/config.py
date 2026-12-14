@@ -40,6 +40,8 @@ class Config:
     # Titular (MVP: un solo usuario; el esquema de Supabase ya es multiusuario)
     titular_id: str = os.getenv("OWNER_ID", "titular-1")
     titular_nombre: str = os.getenv("OWNER_NAME", "el titular")
+    # Celular del titular: se busca en la cabecera Diversion/History-Info.
+    telefono_titular: str = os.getenv("OWNER_PHONE", "")
     personaje: str = os.getenv("PERSONAJE", "teofilo")
     nivel_picardia: int = int(os.getenv("NIVEL_PICARDIA", "0"))
     trolear_cobranza: bool = os.getenv("TROLEAR_COBRANZA", "true").lower() == "true"
