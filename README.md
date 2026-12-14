@@ -52,10 +52,11 @@ Dos niveles de picardía: **Familiar** o **Criollo** (doble sentido leve, siempr
 cd servidor
 cp .env.example .env          # llenar claves
 # editar asterisk/pjsip.conf y extensions.conf (todo lo que está entre <...>)
-docker compose up -d --build
+docker compose up -d --build        # agrega --profile caddy si el VPS no tiene proxy web
 ```
-- **Blindaje (día 1, antes de conectar la troncal):** `IP_TRONCAL=<ip del proveedor> bash seguridad/instalar.sh`. Abre 5060/UDP y 10000–10200/UDP **solo para la troncal**, deja el 8080 cerrado, instala Fail2Ban y el bouncer de CrowdSec. CrowdSec corre en el `docker compose` y lee `logs/asterisk/security`.
-- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)** con Caddy, en el dominio `DOMINIO_API` del `.env`. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
+- **Blindaje (día 1, antes de conectar la troncal):** `IP_TRONCAL=<ip del proveedor> bash seguridad/instalar.sh` (primero en modo prueba; luego con `APLICAR=si`). Mantiene abiertos los puertos que ya usan otros proyectos del VPS, abre 5060/UDP y 10000–10200/UDP **solo para la troncal**, deja el 8080 cerrado, instala Fail2Ban y el bouncer de CrowdSec. CrowdSec corre en el `docker compose` y lee `logs/asterisk/security`.
+- **VPS compartido:** Aduana puede convivir con otros proyectos en el mismo VPS. Sus contenedores son propios y no tocan los de los demás. Antes de levantarla, revisa que nada más use 5060/UDP, 10000–10200/UDP ni 8080 (`ss -tulnp`).
+- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
 
 ### Supabase
 Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
