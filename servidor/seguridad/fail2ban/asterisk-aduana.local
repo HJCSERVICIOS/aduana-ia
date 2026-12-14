@@ -1,0 +1,14 @@
+# Fail2Ban: segunda línea de defensa (CrowdSec es la primera).
+# Copiar a /etc/fail2ban/jail.d/ en el VPS. Usa el filtro "asterisk" que ya trae Fail2Ban.
+[asterisk]
+enabled  = true
+filter   = asterisk
+port     = 5060
+protocol = udp
+logpath  = /srv/aduana-ia/servidor/logs/asterisk/security
+           /srv/aduana-ia/servidor/logs/asterisk/messages
+maxretry = 3
+findtime = 10m
+bantime  = 24h
+# Nunca bloquear la troncal ni el propio VPS (reemplazar por las IP reales).
+ignoreip = 127.0.0.1/8 <IP_PROVEEDOR_TRONCAL>

@@ -1,0 +1,5 @@
+# CrowdSec lee el registro de seguridad de Asterisk (montado desde ./logs/asterisk).
+filenames:
+  - /var/log/asterisk/security
+labels:
+  type: asterisk
