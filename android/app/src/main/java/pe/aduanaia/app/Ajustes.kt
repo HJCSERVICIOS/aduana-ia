@@ -40,7 +40,7 @@ class Ajustes(context: Context) {
         set(v) = p.edit().putBoolean("trolear_spam", v).apply()
 
     var minutosTroleo: Float
-        get() = p.getFloat("minutos_troleo", 3f)
+        get() = p.getFloat("minutos_troleo", 1f)
         set(v) = p.edit().putFloat("minutos_troleo", v).apply()
 
     var palabrasPermitidas: String

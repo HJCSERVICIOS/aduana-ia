@@ -26,6 +26,7 @@ from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
 from .config import Config
 from .horario import horario_prohibido
+from .emergencias import es_emergencia
 from .personajes import PERSONAJES, PERSONAJE_POR_DEFECTO
 from .prompts import INSTRUCCION_POR_ACCION, instrucciones_sistema, mensaje_sistema
 from .puntaje import (
@@ -42,6 +43,8 @@ from .senales_audio import DetectorSilencioInicial
 # Puntaje previo desde el cual se rechaza sin contestar (spam ya confirmado por la red).
 RECHAZO_DIRECTO = 85
 SEGUNDOS_COLGO_RAPIDO = 6
+# Segundos entre el aviso de despedida y el corte.
+AVISO_ANTES_DEL_CORTE_S = 8
 
 
 def _esquemas(sesion: "SesionLlamada") -> list[FunctionSchema]:
@@ -235,8 +238,24 @@ class SesionLlamada:
         maximo = self.cfg.minutos_max_troleo * 60
         await asyncio.sleep(maximo)
         await self.decir_sistema("Se acabó el tiempo del troleo. Despídete con la frase típica del personaje y llama a colgar.")
-        await asyncio.sleep(30)  # tope duro
+        await asyncio.sleep(AVISO_ANTES_DEL_CORTE_S)
         await self.terminar()
+
+    async def corte_duro(self):
+        """Ninguna llamada pasa de segundos_corte_duro, diga lo que diga la IA.
+
+        Si la llamada se transfirió al titular, el corte ya no aplica: la conversación
+        sigue entre el titular y quien llama, sin bot.
+        """
+        total = max(15, self.cfg.segundos_corte_duro)
+        await asyncio.sleep(total - AVISO_ANTES_DEL_CORTE_S)
+        if self.transferida:
+            return
+        await self.decir_sistema("Se acabó el tiempo de la llamada. Despídete en una frase y llama a colgar.")
+        await asyncio.sleep(AVISO_ANTES_DEL_CORTE_S)
+        if not self.transferida:
+            logger.info(f"[{self.id}] Corte duro a los {total} s")
+            await self.terminar()
 
     # ---------- señales de audio ----------
     async def al_detectar_silencio(self, silencio_ms: int | None, hablo_primero: bool):
@@ -363,6 +382,9 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         reput = await almacen.reputacion(numero, cfg.titular_id)
         await almacen.registrar_llegada(numero, cfg.titular_id)
         sesion.preparar(numero, reput)
+        if es_emergencia(numero, cfg.emergencias):
+            # Emergencias: nunca se trolean ni se rechazan; pasan directo al titular.
+            sesion.previas.en_lista_blanca = True
         pts, motivos = puntaje_previo(sesion.previas)
         # Spam ya confirmado y el usuario no quiere trolear: se rechaza sin gastar IA.
         if (sesion.previas.en_lista_negra or pts >= RECHAZO_DIRECTO) and not cfg.trolear_spam:
@@ -376,6 +398,7 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
     @transport.event_handler("on_client_connected")
     async def al_conectar(_t, _p):
         sesion.atendida = True
+        sesion._tarea(sesion.corte_duro())
         await grabadora.start_recording()
         detector.iniciar()
 

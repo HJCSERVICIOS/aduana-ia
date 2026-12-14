@@ -55,10 +55,10 @@ cp .env.example .env          # llenar claves
 docker compose up -d --build
 ```
 - **Firewall:** abrir 5060/UDP y 10000–10200/UDP **solo para la IP del proveedor de la troncal**.
-- La API usa el puerto 8080. n8n la llama con el encabezado `X-Token`. Si expones la API a internet para la app, ponla detrás del proxy HTTPS (443).
+- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)** con Caddy, en el dominio `DOMINIO_API` del `.env`. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` en el SQL Editor. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.

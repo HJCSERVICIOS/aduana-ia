@@ -89,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         ajustes.trolearSpam = findViewById<MaterialSwitch>(R.id.trolearSpam).isChecked
         ajustes.trolearCobranza = findViewById<MaterialSwitch>(R.id.trolearCobranza).isChecked
         ajustes.bloquearSerie500 = findViewById<MaterialSwitch>(R.id.serie500).isChecked
-        ajustes.minutosTroleo = texto(R.id.minutos).replace(",", ".").toFloatOrNull()?.coerceIn(0.5f, 15f) ?: 3f
+        ajustes.minutosTroleo = texto(R.id.minutos).replace(",", ".").toFloatOrNull()?.coerceIn(0.5f, 1.5f) ?: 1f
         ajustes.palabrasPermitidas = texto(R.id.palabrasOk)
         ajustes.palabrasBloqueadas = texto(R.id.palabrasNo)
         ajustes.listaNegra = texto(R.id.listaNegra).split(",").toSet()
@@ -100,6 +100,10 @@ class MainActivity : AppCompatActivity() {
         if (!enviar) return
         if (ajustes.servidorUrl.isEmpty() || ajustes.servidorToken.isEmpty()) {
             aviso("Guardado en el teléfono. Falta la dirección o el token del servidor.")
+            return
+        }
+        if (!Filtro.urlServidorValida(ajustes.servidorUrl)) {
+            aviso("La dirección del servidor debe empezar con https:// (sin :8080).")
             return
         }
         val url = ajustes.servidorUrl
