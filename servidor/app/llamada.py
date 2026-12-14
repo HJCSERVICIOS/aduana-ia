@@ -29,6 +29,7 @@ from .correlacion import Resultado as Suscriptor, correlador
 from .horario import horario_prohibido
 from .emergencias import es_emergencia
 from .personajes import PERSONAJES, PERSONAJE_POR_DEFECTO
+from .portero import contador_troleos
 from .prompts import INSTRUCCION_POR_ACCION, instrucciones_sistema, mensaje_sistema
 from .puntaje import (
     Accion,
@@ -44,6 +45,19 @@ from .senales_audio import DetectorSilencioInicial
 # Puntaje previo desde el cual se rechaza sin contestar (spam ya confirmado por la red).
 RECHAZO_DIRECTO = 85
 SEGUNDOS_COLGO_RAPIDO = 6
+def _tema_de(texto: str, categoria: str) -> str:
+    """Para elegir la frase de ofrecimiento de los abuelitos."""
+    t = (texto or "").lower()
+    for clave, palabras in {
+        "prestamo": ("préstamo", "prestamo", "crédito", "credito"),
+        "tarjeta": ("tarjeta",), "premio": ("premio", "ganador", "sorteo"),
+        "encuesta": ("encuesta",), "seguro": ("seguro",),
+    }.items():
+        if any(p in t for p in palabras):
+            return clave
+    return "cobranza" if categoria == "cobranza" else ""
+
+
 # Segundos entre el aviso de despedida y el corte.
 AVISO_ANTES_DEL_CORTE_S = 8
 
@@ -183,8 +197,26 @@ class SesionLlamada:
         logger.info(f"[{self.id}] {self.numero} → {r.puntaje} pts, {r.accion} ({'; '.join(r.motivos)})")
 
         if r.accion == Accion.PIRATA:
+            usuario = (self.suscriptor and self.suscriptor.usuario_id) or self.cfg.titular_id
+            if not contador_troleos.queda(usuario):
+                # Tope del mes: los abuelitos grabados toman la llamada, sin IA.
+                logger.info(f"[{self.id}] Tope de troleos IA alcanzado: pasa a los abuelitos grabados")
+                await params.result_callback({"estado": "pasando a los abuelitos"})
+                self._tarea(self._pasar_a_grabados())
+                return
+            contador_troleos.sumar(usuario)
             self._tarea(self._limite_troleo())
         await params.result_callback({"accion": r.accion.value, "instruccion": INSTRUCCION_POR_ACCION[r.accion]})
+
+    async def _pasar_a_grabados(self):
+        tema = _tema_de(self.conv.texto, self.conv.categoria.value)
+        error = await self.transport.sip_refer({
+            "toEndPoint": f"sip:abuelitos-{tema or 'general'}@127.0.0.1",
+            "sipHeaders": {"X-Aduana-Llamada": self.id},
+        })
+        if error:
+            logger.error(f"[{self.id}] No se pudo pasar a los grabados: {error}")
+            await self.terminar()
 
     async def h_consultar(self, params: FunctionCallParams):
         resumen = params.arguments.get("resumen", "")

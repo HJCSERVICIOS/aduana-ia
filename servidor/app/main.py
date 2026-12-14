@@ -11,7 +11,8 @@ import asyncio
 import hmac
 
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from loguru import logger
 from pydantic import BaseModel
 
@@ -23,8 +24,16 @@ from .correlacion import correlador
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
+from .portero import Medicion, armar_escena, contador_troleos, decidir, para_playback
 
 api = FastAPI(title="Aduana IA")
+estado: dict = {"almacen": None}
+
+
+def _solo_local(req: Request):
+    """Rutas que solo usa Asterisk dentro del VPS (no pasan por Caddy)."""
+    if not req.client or req.client.host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(status_code=403, detail="Solo desde el VPS")
 
 
 def _autorizar(token: str | None):
@@ -80,6 +89,34 @@ async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     return {"ok": True}
 
 
+@api.get("/portero", response_class=PlainTextResponse)
+async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
+                  diversion: str = "", history: str = ""):
+    """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado."""
+    _solo_local(req)
+    numero = normalizar(numero)
+    sus = await correlador.resolver(numero, diversion, history)
+    usuario = sus.usuario_id or config.titular_id
+    reportes = 0
+    if estado["almacen"] is not None:
+        reportes = (await estado["almacen"].reputacion(numero, usuario)).reportes_spam
+    d = decidir(
+        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms),
+        emergencias=config.emergencias, lista_blanca=config.lista_blanca,
+        lista_negra=config.lista_negra, reportes_spam=reportes,
+        troleos_mes=contador_troleos.usados(usuario),
+    )
+    logger.info(f"Portero {numero or 'oculto'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
+    return d.accion
+
+
+@api.get("/escena", response_class=PlainTextResponse)
+async def escena(req: Request, tema: str = ""):
+    """Lista de audios de los abuelitos para Playback()."""
+    _solo_local(req)
+    return para_playback(armar_escena(tema))
+
+
 @api.get("/ajustes")
 async def ver_ajustes(x_token: str | None = Header(default=None)):
     _autorizar(x_token)
@@ -122,6 +159,7 @@ async def principal():
     if not config.api_token:
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
+    estado["almacen"] = almacen
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook)

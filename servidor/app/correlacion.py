@@ -63,13 +63,15 @@ class Correlador:
         self.telefonos = dict(telefonos or {})
         self.reloj = reloj
         self._avisos: list[Aviso] = []
-        self._nuevo_aviso = asyncio.Event()
+        # Una espera por llamada que aguarda un aviso; se crean dentro del loop que espera.
+        self._esperas: set[asyncio.Event] = set()
 
     # ---------- avisos de la app ----------
     def registrar_rechazo(self, usuario_id: str, numero: str) -> None:
         self._limpiar()
         self._avisos.append(Aviso(usuario_id, normalizar(numero), self.reloj()))
-        self._nuevo_aviso.set()
+        for e in list(self._esperas):
+            e.set()
 
     def _limpiar(self) -> None:
         limite = self.reloj() - VENTANA_S
@@ -105,11 +107,14 @@ class Correlador:
         r = self.resolver_ya(numero_entrante, diversion, history)
         if r.metodo != "sin_dato" or espera_s <= 0:
             return r
-        self._nuevo_aviso.clear()
+        espera = asyncio.Event()
+        self._esperas.add(espera)
         try:
-            await asyncio.wait_for(self._nuevo_aviso.wait(), timeout=espera_s)
+            await asyncio.wait_for(espera.wait(), timeout=espera_s)
         except asyncio.TimeoutError:
             return r
+        finally:
+            self._esperas.discard(espera)
         return self.resolver_ya(numero_entrante, diversion, history)
 
 
