@@ -1,0 +1,19 @@
+# Aduana IA: Asterisk + bot. Red "host" para que el audio RTP funcione sin NAT extra.
+services:
+  asterisk:
+    image: andrius/asterisk:22-cert
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./asterisk/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./asterisk/rtp.conf:/etc/asterisk/rtp.conf:ro
+
+  bot:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    depends_on: [asterisk]
+    volumes:
+      - ./grabaciones:/srv/grabaciones

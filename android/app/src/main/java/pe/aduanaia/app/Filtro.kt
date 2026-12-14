@@ -1,0 +1,66 @@
+package pe.aduanaia.app
+
+/**
+ * Decisión de la Capa 1 (en el teléfono, costo S/ 0).
+ * Lógica pura, sin Android, para poder probarla.
+ */
+enum class Veredicto {
+    /** Suena normal en el celular. */
+    PASA,
+    /** Se rechaza: el operador la desvía al número de la Aduana (desvío por ocupado). */
+    A_LA_ADUANA,
+    /** Se corta en silencio, no llega a ningún lado. */
+    BLOQUEADA,
+}
+
+data class EntradaFiltro(
+    val numero: String?,          // null u oculto
+    val esContacto: Boolean,
+    val numeroAduana: String,     // vacío = Aduana no configurada
+    val listaNegra: Set<String>,
+    val bloquearSerie500: Boolean,
+)
+
+object Filtro {
+
+    /** Solo dígitos y sin el 51 de Perú: "+51 999 111 222" -> "999111222". */
+    fun normalizar(numero: String?): String {
+        var d = numero.orEmpty().filter { it.isDigit() }
+        if (d.startsWith("0051")) d = d.drop(2)
+        if (d.startsWith("51") && d.length >= 10) {
+            val resto = d.drop(2)
+            // celular: 9 dígitos que empiezan con 9; fijo: se le pone el 0 del código de área
+            return if (resto.length == 9 && resto.startsWith("9")) resto else "0$resto"
+        }
+        return d
+    }
+
+    fun decidir(e: EntradaFiltro): Veredicto {
+        val n = normalizar(e.numero)
+        val aduana = normalizar(e.numeroAduana)
+
+        // Las transferencias aprobadas llegan desde el número de la Aduana: nunca bloquearlas.
+        if (aduana.isNotEmpty() && n == aduana) return Veredicto.PASA
+        if (e.esContacto) return Veredicto.PASA
+        if (n.isNotEmpty() && n in e.listaNegra) return Veredicto.BLOQUEADA
+        if (e.bloquearSerie500 && n.startsWith("500") && n.length == 9) return Veredicto.BLOQUEADA
+        // Sin Aduana configurada no se rechaza nada desconocido: nunca perder llamadas.
+        if (aduana.isEmpty()) return Veredicto.PASA
+        return Veredicto.A_LA_ADUANA
+    }
+
+    /** Códigos de desvío GSM (marcarlos en el teléfono). */
+    fun codigoDesvioOcupado(aduana: String) = "**67*${normalizarConPais(aduana)}#"
+    fun codigoDesvioNoContesta(aduana: String) = "**61*${normalizarConPais(aduana)}#"
+    fun codigoDesvioInalcanzable(aduana: String) = "**62*${normalizarConPais(aduana)}#"
+    const val CODIGO_QUITAR_DESVIOS = "##002#"
+
+    private fun normalizarConPais(n: String): String {
+        val d = normalizar(n)
+        return when {
+            d.length == 9 && d.startsWith("9") -> "+51$d"            // celular
+            d.length in 8..9 && d.startsWith("0") -> "+51${d.drop(1)}" // fijo: 01 4567890 -> +5114567890
+            else -> d
+        }
+    }
+}

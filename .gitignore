@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.pyc
+grabaciones/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.idea/

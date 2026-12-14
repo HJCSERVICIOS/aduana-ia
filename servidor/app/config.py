@@ -1,0 +1,54 @@
+"""Configuración leída de variables de entorno (.env)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def _lista(nombre: str) -> list[str]:
+    return [x.strip() for x in os.getenv(nombre, "").split(",") if x.strip()]
+
+
+@dataclass
+class Config:
+    # IA
+    google_api_key: str = os.getenv("GOOGLE_API_KEY", "")
+    modelo_gemini: str = os.getenv("GEMINI_MODEL", "models/gemini-3.8-live")
+    idioma: str = os.getenv("GEMINI_LANGUAGE", "es-US")
+
+    # SIP: el bot se registra como extensión en Asterisk
+    sip_usuario: str = os.getenv("SIP_USER", "bot")
+    sip_password: str = os.getenv("SIP_PASSWORD", "")
+    sip_dominio: str = os.getenv("SIP_DOMAIN", "127.0.0.1")
+    sip_puerto_local: int = int(os.getenv("SIP_LOCAL_PORT", "5070"))
+    llamadas_simultaneas: int = int(os.getenv("MAX_CALLS", "2"))
+    destino_transferencia: str = os.getenv("TRANSFER_URI", "sip:titular@127.0.0.1")
+
+    # Titular (MVP: un solo usuario; el esquema de Supabase ya es multiusuario)
+    titular_id: str = os.getenv("OWNER_ID", "titular-1")
+    titular_nombre: str = os.getenv("OWNER_NAME", "el titular")
+    personaje: str = os.getenv("PERSONAJE", "teofilo")
+    nivel_picardia: int = int(os.getenv("NIVEL_PICARDIA", "0"))
+    trolear_cobranza: bool = os.getenv("TROLEAR_COBRANZA", "true").lower() == "true"
+    trolear_spam: bool = os.getenv("TROLEAR_SPAM", "true").lower() == "true"
+    minutos_max_troleo: float = float(os.getenv("MINUTOS_MAX_TROLEO", "3"))
+    segundos_sala_espera: int = int(os.getenv("SEGUNDOS_SALA_ESPERA", "20"))
+    lista_blanca: list[str] = field(default_factory=lambda: _lista("LISTA_BLANCA"))
+    lista_negra: list[str] = field(default_factory=lambda: _lista("LISTA_NEGRA"))
+    palabras_permitidas: list[str] = field(default_factory=lambda: _lista("PALABRAS_PERMITIDAS"))
+    palabras_bloqueadas: list[str] = field(default_factory=lambda: _lista("PALABRAS_BLOQUEADAS"))
+
+    # Datos y avisos
+    supabase_url: str = os.getenv("SUPABASE_URL", "")
+    supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+    n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
+    api_token: str = os.getenv("API_TOKEN", "")
+    carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
+
+
+config = Config()

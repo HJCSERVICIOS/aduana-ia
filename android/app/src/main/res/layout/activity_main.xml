@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:text="@string/lema"
+            android:textSize="14sp" />
+
+        <!-- 1. Activar -->
+        <TextView style="@style/Titulo" android:text="1. Activar el filtro" />
+
+        <TextView
+            android:id="@+id/estado"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnRol"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Hacer de Aduana mi filtro de llamadas" />
+
+        <Button
+            android:id="@+id/btnContactos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Permitir leer mis contactos" />
+
+        <!-- 2. Número de la Aduana y desvío -->
+        <TextView style="@style/Titulo" android:text="2. Número de la Aduana (IA)" />
+
+        <EditText
+            android:id="@+id/numeroAduana"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Ej. 014567890 (número virtual)"
+            android:inputType="phone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/ayuda_desvio"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnDesvioOcupado"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activar desvío si rechazo (ocupado)" />
+
+        <Button
+            android:id="@+id/btnDesvioNoContesta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activar desvío si no contesto" />
+
+        <Button
+            android:id="@+id/btnQuitarDesvios"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Quitar todos los desvíos" />
+
+        <!-- 3. Modo Pirata -->
+        <TextView style="@style/Titulo" android:text="3. Modo Pirata 🏴‍☠️" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Personaje" />
+
+        <Spinner
+            android:id="@+id/personaje"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Nivel de picardía" />
+
+        <RadioGroup
+            android:id="@+id/picardia"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/picardia0"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Familiar" />
+
+            <RadioButton
+                android:id="@+id/picardia1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Criollo (doble sentido leve)" />
+        </RadioGroup>
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/trolearSpam"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Trolear telemarketing y estafas" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/trolearCobranza"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Trolear cobranzas (si no: Modo Escudo serio)" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Minutos máximos de troleo" />
+
+        <EditText
+            android:id="@+id/minutos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="numberDecimal" />
+
+        <!-- 4. Reglas -->
+        <TextView style="@style/Titulo" android:text="4. Reglas" />
+
+        <EditText
+            android:id="@+id/palabrasOk"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Siempre pasar si mencionan (separado por comas)" />
+
+        <EditText
+            android:id="@+id/palabrasNo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Siempre filtrar si mencionan (separado por comas)" />
+
+        <EditText
+            android:id="@+id/listaNegra"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Números bloqueados (separados por comas)"
+            android:inputType="text" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/serie500"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bloquear llamadas de la serie 500 (publicidad)" />
+
+        <!-- 5. Servidor -->
+        <TextView style="@style/Titulo" android:text="5. Servidor de la Aduana" />
+
+        <EditText
+            android:id="@+id/servidorUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://aduana.tudominio.com"
+            android:inputType="textUri" />
+
+        <EditText
+            android:id="@+id/servidorToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Token de la API"
+            android:inputType="textPassword" />
+
+        <Button
+            android:id="@+id/btnGuardar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Guardar y enviar al servidor" />
+
+        <!-- Registro -->
+        <TextView style="@style/Titulo" android:text="Últimas llamadas filtradas" />
+
+        <TextView
+            android:id="@+id/registro"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

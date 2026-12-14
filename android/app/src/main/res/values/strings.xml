@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aduana IA</string>
+    <string name="lema">Tus llamadas pasan por aduana. Los molestosos, por el pirata.</string>
+    <string name="ayuda_desvio">Cuando rechazo a un desconocido, el operador lo desvía a la Aduana. Toca un botón, se abre el marcador con el código listo y presiona llamar. Prueba con tu operador: no todos lo permiten igual.</string>
+</resources>

@@ -1,0 +1,153 @@
+"""Acceso a datos: reputación de números y registro de llamadas.
+
+Dos implementaciones con la misma interfaz:
+- AlmacenSupabase: producción (REST de Supabase con la service key).
+- AlmacenMemoria: pruebas y modo sin base de datos.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import defaultdict
+from dataclasses import asdict, dataclass
+
+import httpx
+from loguru import logger
+
+
+def normalizar(numero: str) -> str:
+    """Deja solo dígitos y quita el 51 de Perú: 'sip:+51999111222@x' -> '999111222'."""
+    m = re.search(r"sip:([^@;>]+)", numero or "")
+    base = m.group(1) if m else (numero or "")
+    digitos = re.sub(r"\D", "", base)
+    if digitos.startswith("0051"):
+        digitos = digitos[2:]
+    if digitos.startswith("51") and len(digitos) >= 10:
+        resto = digitos[2:]
+        # celular: 9 dígitos que empiezan con 9; fijo: se le pone el 0 del código de área
+        return resto if (len(resto) == 9 and resto.startswith("9")) else "0" + resto
+    return digitos
+
+
+@dataclass
+class Reputacion:
+    reportes_spam: int = 0
+    usuarios_distintos_ultima_hora: int = 0
+    vecinos_spam: int = 0
+    llamadas_hoy_al_usuario: int = 0
+    visto_antes: bool = False
+
+
+@dataclass
+class RegistroLlamada:
+    usuario_id: str
+    numero: str
+    categoria: str
+    puntaje: int
+    accion: str
+    motivos: list[str]
+    nombre_declarado: str = ""
+    empresa: str = ""
+    motivo_declarado: str = ""
+    silencio_inicial_ms: int | None = None
+    duracion_s: float = 0.0
+    colgo_rapido: bool = False
+    infraccion_horario: bool = False
+    transcripcion: str = ""
+    grabacion: str = ""
+    mensaje: str = ""
+
+
+class AlmacenMemoria:
+    def __init__(self):
+        self.llamadas: list[dict] = []
+        self.reportes: dict[str, int] = defaultdict(int)
+
+    async def reputacion(self, numero: str, usuario_id: str) -> Reputacion:
+        ahora = time.time()
+        propias = [l for l in self.llamadas if l["numero"] == numero]
+        hora = {l["usuario_id"] for l in propias if ahora - l["_ts"] < 3600}
+        hoy = [l for l in propias if l["usuario_id"] == usuario_id and ahora - l["_ts"] < 86400]
+        prefijo = numero[:-2]
+        vecinos = {n for n, c in self.reportes.items() if c > 0 and n != numero and n.startswith(prefijo)}
+        return Reputacion(
+            reportes_spam=self.reportes.get(numero, 0),
+            usuarios_distintos_ultima_hora=len(hora),
+            vecinos_spam=len(vecinos),
+            llamadas_hoy_al_usuario=len(hoy),
+            visto_antes=bool(propias),
+        )
+
+    async def registrar_llegada(self, numero: str, usuario_id: str):
+        self.llamadas.append({"numero": numero, "usuario_id": usuario_id, "_ts": time.time(), "accion": "entrante"})
+
+    async def guardar_llamada(self, reg: RegistroLlamada):
+        self.llamadas.append({**asdict(reg), "_ts": time.time()})
+        if reg.accion in ("pirata", "escudo", "colgar") or reg.colgo_rapido:
+            self.reportes[reg.numero] += 1
+
+    async def subir_grabacion(self, ruta_local: str, nombre: str) -> str:
+        return ruta_local
+
+
+class AlmacenSupabase:
+    def __init__(self, url: str, key: str):
+        self.base = url.rstrip("/")
+        self.cliente = httpx.AsyncClient(
+            headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=8.0
+        )
+
+    async def reputacion(self, numero: str, usuario_id: str) -> Reputacion:
+        try:
+            r = await self.cliente.post(
+                f"{self.base}/rest/v1/rpc/reputacion_numero",
+                json={"p_numero": numero, "p_usuario": usuario_id},
+            )
+            r.raise_for_status()
+            filas = r.json()
+            d = filas[0] if isinstance(filas, list) and filas else (filas or {})
+            return Reputacion(**{k: d[k] for k in Reputacion.__dataclass_fields__ if k in d})
+        except Exception as e:  # sin base de datos no se cae la llamada
+            logger.warning(f"Reputación no disponible para {numero}: {e}")
+            return Reputacion()
+
+    async def registrar_llegada(self, numero: str, usuario_id: str):
+        try:
+            await self.cliente.post(
+                f"{self.base}/rest/v1/llamadas",
+                json={"usuario_id": usuario_id, "numero": numero, "accion": "entrante"},
+                headers={"Prefer": "return=minimal"},
+            )
+        except Exception as e:
+            logger.warning(f"No se registró la llegada: {e}")
+
+    async def guardar_llamada(self, reg: RegistroLlamada):
+        try:
+            r = await self.cliente.post(
+                f"{self.base}/rest/v1/llamadas", json=asdict(reg), headers={"Prefer": "return=minimal"}
+            )
+            r.raise_for_status()
+        except Exception as e:
+            logger.error(f"No se guardó la llamada: {e}")
+
+    async def subir_grabacion(self, ruta_local: str, nombre: str) -> str:
+        try:
+            with open(ruta_local, "rb") as f:
+                r = await self.cliente.post(
+                    f"{self.base}/storage/v1/object/grabaciones/{nombre}",
+                    content=f.read(),
+                    headers={"Content-Type": "audio/wav", "x-upsert": "true"},
+                )
+            r.raise_for_status()
+            return f"grabaciones/{nombre}"
+        except Exception as e:
+            logger.error(f"No se subió la grabación: {e}")
+            return ruta_local
+
+
+def crear_almacen(url: str, key: str):
+    if url and key:
+        return AlmacenSupabase(url, key)
+    logger.warning("Sin SUPABASE_URL/KEY: se usa almacén en memoria (los datos se pierden al reiniciar).")
+    return AlmacenMemoria()

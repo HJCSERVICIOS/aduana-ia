@@ -1,0 +1,99 @@
+# Aduana IA — versión 0.1
+
+Filtro de llamadas con IA para Perú. Los desconocidos pasan por una "aduana": la IA contesta, pregunta quién es y para qué llama, y decide. Si son clientes o conocidos, te pasa la llamada. Si son telemarketing, estafas o cobranza insistente, los trolea un personaje peruano. Nunca insulta.
+
+## Cómo funciona
+
+```
+Te llaman
+ └─ App Android (Capa 1, en tu celular, costo S/ 0)
+     ├─ contacto o número de la Aduana → suena normal
+     ├─ lista negra / serie 500 (opcional) → se corta en silencio
+     └─ desconocido → se rechaza → tu operador lo desvía al número virtual
+          └─ Asterisk (VPS) → Bot de voz (pipecat + Gemini Live)
+               ├─ recepción: "¿con quién tengo el gusto y de qué se trata?"
+               ├─ motor de puntaje 0–100 → acción
+               │    ≤30 transferir · 31–60 Sala de Espera (WhatsApp ✅/❌)
+               │    61+ buzón / escudo / 🏴‍☠️ Modo Pirata
+               └─ n8n → WhatsApp (avisos, botones, resúmenes) · Supabase (reputación, grabaciones)
+```
+
+## Qué hay en cada carpeta
+
+| Carpeta | Qué es |
+|---|---|
+| `servidor/` | Bot de voz en Python: puntaje, personajes, Sala de Espera, grabación, API |
+| `servidor/asterisk/` | Configuración de la central: troncal, extensión del bot, transferencia |
+| `supabase/` | Tablas, función de reputación y vista de evidencia para INDECOPI |
+| `n8n/` | Flujo para importar: avisos por WhatsApp y botones Sí/No |
+| `android/` | App Kotlin: filtro de llamadas, desvíos, personajes y ajustes |
+
+## Los 4 personajes del Modo Pirata
+
+- **Don Teófilo**: jubilado medio sordo. Confunde todo y cuenta historias del ferrocarril.
+- **La tía Chela**: chismosa. Le saca la vida al operador.
+- **El Compadre Vendedor**: le da la vuelta y le vende al vendedor.
+- **La señora confundida**: cree que el operador es su sobrino Jorgito.
+
+Dos niveles de picardía: **Familiar** o **Criollo** (doble sentido leve, siempre sobre el personaje y nunca dirigido al operador).
+
+**Reglas de oro**, escritas en el prompt: no insulta, no dice lisuras, no promete pagos, no da datos, no se hace pasar por el titular y deja el personaje si alguien dice que es una emergencia.
+
+## Puesta en marcha
+
+### Fase 0: pruebas (antes de todo)
+1. Contratar un número virtual peruano (DID) con troncal SIP.
+2. En tu celular, desviar "si ocupado" a ese número. La app trae el botón que marca el código.
+3. Probar que el desvío funciona en tu operador y cuánto cuesta el minuto, y que la llamada transferida llega a tu celular.
+4. Consultar con un abogado el aviso de grabación y la protección de datos personales (Ley 29733).
+
+### Servidor (VPS)
+```bash
+cd servidor
+cp .env.example .env          # llenar claves
+# editar asterisk/pjsip.conf y extensions.conf (todo lo que está entre <...>)
+docker compose up -d --build
+```
+- **Firewall:** abrir 5060/UDP y 10000–10200/UDP **solo para la IP del proveedor de la troncal**.
+- La API usa el puerto 8080. n8n la llama con el encabezado `X-Token`. Si expones la API a internet para la app, ponla detrás del proxy HTTPS (443).
+
+### Supabase
+Ejecutar `supabase/001_aduana.sql` en el SQL Editor. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+
+### n8n
+1. Importar `n8n/aduana_whatsapp.json`.
+2. Llenar el bloque `CONF` en los dos nodos de código.
+3. En Meta (WhatsApp Cloud API), poner como webhook `https://n8n.paenchanchar.com/webhook/aduana-whatsapp`.
+4. En el `.env` del servidor: `N8N_WEBHOOK_URL=https://n8n.paenchanchar.com/webhook/aduana`.
+
+### App Android
+Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA-debug.apk` (versión de prueba).
+1. Tocar "Hacer de Aduana mi filtro de llamadas" y "Permitir leer mis contactos".
+2. Escribir el número de la Aduana y activar el desvío.
+3. Elegir personaje y picardía, y tocar "Guardar y enviar al servidor".
+
+## Seguridad: nunca perder una llamada
+- Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.
+- Si el bot está caído, Asterisk manda la llamada directo a tu celular.
+- La transferencia llega con el número de la Aduana, que la app siempre deja pasar (así no hay bucles).
+- Ante la duda, la IA nunca trolea: manda la llamada al buzón.
+
+## Estado de esta versión
+**Probado:**
+- Motor de puntaje, horario prohibido y feriados (14 pruebas).
+- Función SQL de reputación, en PostgreSQL 16.
+- Flujos de n8n, con la API de WhatsApp simulada.
+- App: 9 pruebas y APK compilado.
+- El pipeline de voz arma completo.
+
+**Falta probar con datos reales:**
+- Una llamada real por la troncal.
+- Gemini Live con tu clave (verificar el nombre del modelo).
+- El nivel del detector de silencio del marcador (`UMBRAL_RMS`).
+- Los códigos de desvío en tu operador.
+
+## Próximos pasos
+- Notificación propia en la app con botones ✅/❌, más rápida que WhatsApp.
+- Red compartida entre usuarios y reporte ❌ desde la app.
+- Reclamo para INDECOPI generado desde la vista `evidencia_cobranza`.
+- Panel con los troleos y el "contador de minutos robados".
