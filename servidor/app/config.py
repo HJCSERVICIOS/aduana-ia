@@ -14,6 +14,14 @@ def _lista(nombre: str) -> list[str]:
     return [x.strip() for x in os.getenv(nombre, "").split(",") if x.strip()]
 
 
+# PNP 105, SAMU 106, Bomberos 116, EsSalud 117, Minsa 113, Defensa Civil 115,
+# Policía de Carreteras 110, Línea 100, 911 (central única en implementación).
+EMERGENCIAS_PERU = ("105", "106", "116", "117", "113", "115", "110", "100", "911")
+
+# Topes que la API de ajustes no deja pasar (cuidan la plata y el corte duro).
+TOPE_MINUTOS_TROLEO = 1.5
+
+
 @dataclass
 class Config:
     # IA
@@ -36,10 +44,14 @@ class Config:
     nivel_picardia: int = int(os.getenv("NIVEL_PICARDIA", "0"))
     trolear_cobranza: bool = os.getenv("TROLEAR_COBRANZA", "true").lower() == "true"
     trolear_spam: bool = os.getenv("TROLEAR_SPAM", "true").lower() == "true"
-    minutos_max_troleo: float = float(os.getenv("MINUTOS_MAX_TROLEO", "3"))
+    minutos_max_troleo: float = float(os.getenv("MINUTOS_MAX_TROLEO", "1"))
+    # Corte duro: ninguna llamada atendida por el bot dura más que esto (salvo si se transfiere).
+    segundos_corte_duro: int = int(os.getenv("SEGUNDOS_CORTE_DURO", "60"))
     segundos_sala_espera: int = int(os.getenv("SEGUNDOS_SALA_ESPERA", "20"))
     lista_blanca: list[str] = field(default_factory=lambda: _lista("LISTA_BLANCA"))
     lista_negra: list[str] = field(default_factory=lambda: _lista("LISTA_NEGRA"))
+    # Números de emergencia de Perú: siempre pasan al titular, nunca se trolean.
+    emergencias: list[str] = field(default_factory=lambda: _lista("EMERGENCIAS") or list(EMERGENCIAS_PERU))
     palabras_permitidas: list[str] = field(default_factory=lambda: _lista("PALABRAS_PERMITIDAS"))
     palabras_bloqueadas: list[str] = field(default_factory=lambda: _lista("PALABRAS_BLOQUEADAS"))
 
@@ -48,6 +60,9 @@ class Config:
     supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
     api_token: str = os.getenv("API_TOKEN", "")
+    # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).
+    api_host: str = os.getenv("API_HOST", "127.0.0.1")
+    api_puerto: int = int(os.getenv("API_PORT", "8080"))
     carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
 
 

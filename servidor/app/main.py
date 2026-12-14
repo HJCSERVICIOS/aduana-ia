@@ -17,7 +17,9 @@ from pydantic import BaseModel
 
 from .almacen import crear_almacen
 from .avisos import Avisos, decisiones
-from .config import config
+from .config import TOPE_MINUTOS_TROLEO, config
+
+MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
 
@@ -77,6 +79,11 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
         raise HTTPException(status_code=400, detail=f"Personaje desconocido. Opciones: {list(PERSONAJES)}")
     if "nivel_picardia" in cambios and cambios["nivel_picardia"] not in (0, 1):
         raise HTTPException(status_code=400, detail="nivel_picardia debe ser 0 o 1")
+    if "minutos_max_troleo" in cambios and not 0 < cambios["minutos_max_troleo"] <= TOPE_MINUTOS_TROLEO:
+        raise HTTPException(status_code=400, detail=f"minutos_max_troleo debe estar entre 0 y {TOPE_MINUTOS_TROLEO}")
+    for lista in ("lista_blanca", "lista_negra", "palabras_permitidas", "palabras_bloqueadas"):
+        if lista in cambios and len(cambios[lista]) > MAX_ELEMENTOS_LISTA:
+            raise HTTPException(status_code=400, detail=f"{lista}: máximo {MAX_ELEMENTOS_LISTA} elementos")
     for k, v in cambios.items():
         setattr(config, k, v)
     return {"ok": True, "cambios": cambios}
@@ -100,7 +107,7 @@ async def principal():
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     avisos = Avisos(config.n8n_webhook)
-    servidor = uvicorn.Server(uvicorn.Config(api, host="0.0.0.0", port=8080, log_level="info"))
+    servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
     await asyncio.gather(servidor.serve(), *ranuras)
 

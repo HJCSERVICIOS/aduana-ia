@@ -37,4 +37,19 @@ class FiltroTest {
         assertEquals("**67*+51999111222#", Filtro.codigoDesvioOcupado("999 111 222"))
         assertEquals("**61*+5114567890#", Filtro.codigoDesvioNoContesta("014567890"))
     }
+
+    @Test fun emergenciaSiemprePasa() {
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("105")))
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("116", negra = setOf("116"))))
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("01106")))
+    }
+
+    @Test fun numeroQueEmpiezaComoEmergenciaNoEsEmergencia() =
+        assertEquals(Veredicto.A_LA_ADUANA, Filtro.decidir(entrada("+51 105 111 222")))
+
+    @Test fun servidorSoloHttps() {
+        assertEquals(true, Filtro.urlServidorValida("https://api.aduana.pe"))
+        assertEquals(false, Filtro.urlServidorValida("http://1.2.3.4:8080"))
+        assertEquals(false, Filtro.urlServidorValida("https://1.2.3.4:8080"))
+    }
 }

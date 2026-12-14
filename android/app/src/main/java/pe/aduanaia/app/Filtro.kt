@@ -41,6 +41,8 @@ object Filtro {
 
         // Las transferencias aprobadas llegan desde el número de la Aduana: nunca bloquearlas.
         if (aduana.isNotEmpty() && n == aduana) return Veredicto.PASA
+        // Emergencias (PNP, SAMU, Bomberos...): siempre suenan, aunque estén en lista negra.
+        if (esEmergencia(n)) return Veredicto.PASA
         if (e.esContacto) return Veredicto.PASA
         if (n.isNotEmpty() && n in e.listaNegra) return Veredicto.BLOQUEADA
         if (e.bloquearSerie500 && n.startsWith("500") && n.length == 9) return Veredicto.BLOQUEADA
@@ -48,6 +50,21 @@ object Filtro {
         if (aduana.isEmpty()) return Veredicto.PASA
         return Veredicto.A_LA_ADUANA
     }
+
+    /** PNP 105, SAMU 106, Bomberos 116, EsSalud 117, Minsa 113, Defensa Civil 115,
+     *  Policía de Carreteras 110, Línea 100, 911. */
+    val EMERGENCIAS = setOf("105", "106", "116", "117", "113", "115", "110", "100", "911")
+
+    fun esEmergencia(numeroNormalizado: String): Boolean {
+        val d = numeroNormalizado
+        if (d.isEmpty()) return false
+        if (d in EMERGENCIAS) return true
+        // Con código de Lima delante (01105 o 1105) también cuenta.
+        return listOf("01", "1").any { d.startsWith(it) && d.drop(it.length) in EMERGENCIAS }
+    }
+
+    /** Solo se aceptan direcciones del servidor con HTTPS. */
+    fun urlServidorValida(url: String): Boolean = url.startsWith("https://") && !url.contains(":8080")
 
     /** Códigos de desvío GSM (marcarlos en el teléfono). */
     fun codigoDesvioOcupado(aduana: String) = "**67*${normalizarConPais(aduana)}#"

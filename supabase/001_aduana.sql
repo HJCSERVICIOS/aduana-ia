@@ -80,12 +80,15 @@ $$;
 revoke all on function public.reputacion_numero(text, text) from public, anon, authenticated;
 
 -- Vista para el reclamo ante INDECOPI: llamadas de cobranza en horario prohibido
-create or replace view public.evidencia_cobranza as
+create or replace view public.evidencia_cobranza
+with (security_invoker = true) as
 select usuario_id, numero, empresa, nombre_declarado, creado at time zone 'America/Lima' as fecha_hora_lima,
        duracion_s, motivo_declarado, grabacion, transcripcion
 from public.llamadas
 where categoria = 'cobranza' and infraccion_horario
 order by creado desc;
+revoke all on public.evidencia_cobranza from public, anon, authenticated;
+grant select on public.evidencia_cobranza to service_role;
 
 -- Bucket privado para las grabaciones
 insert into storage.buckets (id, name, public)
