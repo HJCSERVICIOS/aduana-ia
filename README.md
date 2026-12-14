@@ -109,3 +109,21 @@ Varias personas desvían a un mismo número de la Aduana. El servidor sabe a qui
 
 El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
 
+
+## Post-llamada: transcripción, pito y revisión humana
+
+Las llamadas troleadas (candidatas a Radio Chacota) pasan por un servicio aparte,
+`postllamada`, que corre en el mismo VPS y no usa IA de pago:
+
+1. Al colgar, el bot avisa a `http://127.0.0.1:8090/procesar`.
+2. faster-whisper transcribe en CPU con tiempos por palabra (modelo `WHISPER_MODELO`, por defecto `small`).
+3. `postllamada/pitar.py` tapa con pito: DNI, cuentas y teléfonos (también dictados), correos,
+   nombres de quien llama y nombres de empresas. Es conservador: prefiere pitar de más.
+4. El audio queda en `servidor/revision/pendientes/<id>/` y llega un WhatsApp con el texto tapado,
+   un enlace firmado para escuchar y los botones **Publicar** / **Descartar**.
+5. La decisión mueve la carpeta a `aprobados/` o `descartados/`. Nada se publica sin pasar por `aprobados/`.
+
+Encender: completar `POSTLLAMADA_URL`, `WHISPER_MODELO` y `URL_PUBLICA_API` en `.env` y
+`docker compose up -d --build postllamada`. Está limitado a 1 CPU y 2 GB de RAM para no
+quitarle recursos a lo demás del VPS. Si se usa el Caddy de otro proyecto, agregar también
+la ruta `/revision/*` hacia `127.0.0.1:8090`.

@@ -20,6 +20,27 @@ services:
     volumes:
       - ./grabaciones:/srv/grabaciones
 
+  # Post-llamada: transcribe las llamadas troleadas, pone pito a datos personales
+  # y las deja en ./revision/pendientes para que una persona las apruebe.
+  # Limitado a 1 CPU y 2 GB para no quitarle aire al resto del VPS.
+  postllamada:
+    build:
+      context: .
+      dockerfile: Dockerfile.postllamada
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RECORDINGS_DIR: /srv/grabaciones
+      REVISION_DIR: /srv/revision
+      HF_HOME: /srv/modelos
+    cpus: 1.0
+    mem_limit: 2g
+    volumes:
+      - ./grabaciones:/srv/grabaciones:ro
+      - ./revision:/srv/revision
+      - whisper_modelos:/srv/modelos
+
   # HTTPS para la API (443). El puerto 8080 queda solo dentro del VPS.
   # Solo si el VPS NO tiene ya un proxy web (nginx, Traefik, Caddy) en 80/443:
   #   docker compose --profile caddy up -d
@@ -51,6 +72,7 @@ services:
       - crowdsec_config:/etc/crowdsec
 
 volumes:
+  whisper_modelos:
   caddy_datos:
   crowdsec_datos:
   crowdsec_config:

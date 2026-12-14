@@ -4,6 +4,10 @@
 	encode gzip
 	# Solo las rutas que usan la app y n8n.
 	@api path /salud /decision/* /ajustes /rechazo
+	# Revisión humana (escuchar y aprobar audios): servicio post-llamada
+	handle /revision/* {
+		reverse_proxy 127.0.0.1:8090
+	}
 	handle @api {
 		reverse_proxy 127.0.0.1:{$API_PORT:8080}
 	}

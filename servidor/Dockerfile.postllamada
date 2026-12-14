@@ -1,0 +1,9 @@
+# Post-llamada: faster-whisper (CPU) + FFmpeg. Solo escucha en 127.0.0.1:8090.
+FROM python:3.13-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /srv
+COPY requirements-postllamada.txt .
+RUN pip install --no-cache-dir -r requirements-postllamada.txt
+COPY postllamada ./postllamada
+CMD ["python", "-m", "postllamada.servicio"]

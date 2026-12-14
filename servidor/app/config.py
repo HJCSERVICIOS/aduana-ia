@@ -66,6 +66,8 @@ class Config:
     api_host: str = os.getenv("API_HOST", "127.0.0.1")
     api_puerto: int = int(os.getenv("API_PORT", "8080"))
     carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
+    # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
+    postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
 
 
 config = Config()
