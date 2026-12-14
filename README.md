@@ -127,4 +127,3 @@ Varias personas desvían a un mismo número de la Aduana. El servidor sabe a qui
 
 El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
 
-
