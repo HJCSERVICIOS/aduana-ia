@@ -21,7 +21,7 @@ from . import aviso_voz, minutos, tratamiento, voz
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
-from .modelos import PLANES, Ficha, Recado
+from .modelos import PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
@@ -42,6 +42,16 @@ class Mensaje(BaseModel):
     texto: str
 
 
+class Recarga(BaseModel):
+    cliente_id: str
+    paquete: str
+
+
+class _SinAvisos:
+    async def enviar(self, evento: str, datos: dict):
+        pass
+
+
 def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     """estado["libreta"] la pone main.py al arrancar."""
     r = APIRouter(prefix="/secretaria")
@@ -50,6 +60,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if estado.get("libreta") is None:
             raise HTTPException(503, "Secretaria apagada")
         return estado["libreta"]
+
+    def avisos():
+        return estado.get("avisos") or _SinAvisos()
 
     async def ficha_o_404(cliente_id: str) -> Ficha:
         f = await libreta().ficha(cliente_id)
@@ -102,6 +115,21 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         s = await minutos.saldo(libreta(), await ficha_o_404(cliente_id))
         return {"usados_min": s.usados_s // 60, "plan_min": s.plan_s // 60, "quedan_min": s.queda_s // 60}
 
+    @r.post("/recargas")
+    async def acreditar_recarga(rc: Recarga, x_token: str | None = Header(default=None)):
+        """Lo llama el panel (o n8n) cuando el pago de la recarga se confirmó."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(rc.cliente_id)
+        try:
+            s = await minutos.recargar(libreta(), ficha, rc.paquete)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        r = RECARGAS[rc.paquete]
+        await avisos().enviar("secretaria_recarga_hecha", {
+            "cliente_id": ficha.cliente_id,
+            "texto": f"✅ Se sumaron {r['minutos']} min. Ahora le quedan {minutos.decir_tiempo(s.queda_s)} este mes."})
+        return {"ok": True, "quedan_min": s.queda_s // 60, "plan_min": s.plan_s // 60}
+
     @r.post("/whatsapp")
     async def whatsapp(m: Mensaje, x_token: str | None = Header(default=None)):
         """Devuelve el texto que n8n contesta al profesional por WhatsApp."""
@@ -136,7 +164,29 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": f"🗑️ Borré {len(borrados)} recado(s)."}
         if o.tipo == "minutos":
             hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
-            return {"respuesta": await cuenta_de_minutos(lib, ficha, hoy)}
+            texto = await cuenta_de_minutos(lib, ficha, hoy)
+            desglose = await minutos.desglose_del_mes(lib, ficha)
+            return {"respuesta": texto + ("\nEste mes los usaste así:\n" + "\n".join(desglose) if desglose else "")}
+        if o.tipo == "recargar":
+            paquete = o.datos.get("paquete")
+            if paquete not in RECARGAS:
+                opciones = "\n".join(f"• recargar {k}: {r['minutos']} min por {minutos.soles(r['precio'])}"
+                                      for k, r in RECARGAS.items())
+                return {"respuesta": "¿Cuántos minutos quiere recargar?\n" + opciones}
+            r = RECARGAS[paquete]
+            await avisos().enviar("secretaria_recarga_pedida", {"cliente_id": ficha.cliente_id, "paquete": paquete,
+                                                               "minutos": r["minutos"], "precio": r["precio"]})
+            return {"respuesta": f"✅ Pedí su recarga de {r['minutos']} min por {minutos.soles(r['precio'])}. "
+                                 "Le llega el enlace de pago por aquí; apenas pague, se suman a su saldo de este mes."}
+        if o.tipo == "subir_plan":
+            sig = minutos.plan_siguiente(ficha)
+            if not sig:
+                return {"respuesta": "Ya tiene el plan más grande. Si necesita más, escriba «recargar 60»."}
+            k, p = sig
+            await avisos().enviar("secretaria_cambio_plan_pedido", {"cliente_id": ficha.cliente_id,
+                                                                   "plan_actual": ficha.plan, "plan_nuevo": k})
+            return {"respuesta": f"✅ Pedí su cambio al plan de {minutos.soles(p['precio'])} ({p['minutos']} min al mes). "
+                                 "Le llega el enlace de pago por aquí; los minutos nuevos se suman desde hoy."}
         if o.tipo == "trato":
             try:
                 tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
@@ -145,6 +195,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 return {"respuesta": f"No entendí. {e}. Ejemplo: «llámame señorita»."}
             await lib.guardar_ficha(ficha)
             return await _saludo_para_escuchar(ficha, "✅ Listo. Desde ahora contesto así:")
+        if o.tipo == "configurar":
+            ficha.configurada = False   # su próxima llamada entra en modo configuración
+            await lib.guardar_ficha(ficha)
+            await avisos().enviar("secretaria_configurar_pedida", {"cliente_id": ficha.cliente_id})
+            numero = config.secretaria_numero or "el número de su secretaria"
+            app = f"\nO descargue la app y toque «Configura tu secretaria»: {config.secretaria_app_url}" \
+                if config.secretaria_app_url else ""
+            return {"respuesta": f"🎙️ Vamos a configurar su secretaria conversando. Llámela desde este celular al "
+                                 f"{numero}: ella le cuenta lo que sabe hacer y usted le dice sí o no a cada cosa. "
+                                 f"Son unos 5 minutos.{app}"}
         if o.tipo == "escuchar_saludo":
             return await _saludo_para_escuchar(ficha, "Así contesto tus llamadas:")
         if o.tipo == "hecho":

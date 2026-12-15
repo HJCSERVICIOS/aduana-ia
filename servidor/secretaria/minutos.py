@@ -1,15 +1,22 @@
-"""Tope de minutos de IA por plan.
+"""Tope de minutos de IA por plan, recargas y aviso cuando se acaban.
 
 Idea tomada de las recepcionistas de EE. UU. (Upfirst no cobra el spam ni los
 cuelgues cortos): aquí el portero de Aduana cuelga a los robots ANTES de que
 la IA conteste, así que el spam nunca gasta minutos del cliente.
+
+Héctor 15-dic: los recordatorios que manda la secretaria también gastan minutos
+(se descuentan y salen en el resumen). Cuando se están acabando, la secretaria le
+muestra en qué los usó y le sugiere recargar o, mejor, subir de plan (más minutos
+por menos dinero).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
-from .modelos import AVISO_CONSUMO, Ficha
+from .modelos import (AVISO_CONSUMO, PLANES, RECARGAS, SEGUNDOS_RECORDATORIO, SEGUNDOS_RECORDATORIO_VOZ,
+                      Ficha, LlamadaDia)
 
 SEGUNDOS_GRATIS = 15        # una llamada que corta antes de esto no se cobra
 MAX_SEGUNDOS_LLAMADA = 240  # ninguna llamada con la secretaria pasa de 4 minutos
@@ -18,7 +25,7 @@ MAX_SEGUNDOS_LLAMADA = 240  # ninguna llamada con la secretaria pasa de 4 minuto
 @dataclass
 class Saldo:
     usados_s: int
-    plan_s: int
+    plan_s: int  # minutos del plan + recargas del mes
 
     @property
     def queda_s(self) -> int:
@@ -38,22 +45,96 @@ class Saldo:
 
 
 async def saldo(libreta, ficha: Ficha) -> Saldo:
-    return Saldo(await libreta.segundos_usados(ficha.cliente_id), ficha.minutos_plan * 60)
+    extra = await libreta.segundos_extra(ficha.cliente_id)
+    return Saldo(await libreta.segundos_usados(ficha.cliente_id), ficha.minutos_plan * 60 + extra)
 
 
 def a_cobrar(duracion_s: float) -> int:
     return 0 if duracion_s < SEGUNDOS_GRATIS else int(round(duracion_s))
 
 
-async def registrar(libreta, ficha: Ficha, duracion_s: float) -> tuple[Saldo, bool]:
-    """Suma la llamada. Devuelve el saldo nuevo y si recién cruzó el 80 % (para avisar una vez)."""
+async def _sumar(libreta, ficha: Ficha, segundos: int) -> tuple[Saldo, bool]:
     antes = await saldo(libreta, ficha)
-    await libreta.sumar_segundos(ficha.cliente_id, a_cobrar(duracion_s))
+    await libreta.sumar_segundos(ficha.cliente_id, segundos)
     despues = await saldo(libreta, ficha)
-    return despues, (despues.avisar and not antes.avisar)
+    # Avisa una vez al cruzar el 80 % y otra vez al agotarse.
+    return despues, (despues.avisar and not antes.avisar) or (despues.agotado and not antes.agotado)
+
+
+async def registrar(libreta, ficha: Ficha, duracion_s: float) -> tuple[Saldo, bool]:
+    """Suma la llamada. Devuelve el saldo nuevo y si hay que avisarle que se le acaban."""
+    return await _sumar(libreta, ficha, a_cobrar(duracion_s))
+
+
+async def cobrar_recordatorio(libreta, ficha: Ficha, texto: str, ahora: datetime,
+                              voz: bool = False) -> tuple[Saldo, bool]:
+    """Un recordatorio o la agenda de la mañana: se descuenta y queda en el registro del día."""
+    seg = SEGUNDOS_RECORDATORIO_VOZ if voz else SEGUNDOS_RECORDATORIO
+    await libreta.registrar_llamada(LlamadaDia(ficha.cliente_id, ahora, "", "recordatorio",
+                                               detalle=texto[:120], segundos=seg))
+    return await _sumar(libreta, ficha, seg)
+
+
+async def recargar(libreta, ficha: Ficha, paquete: str) -> Saldo:
+    """Suma una recarga pagada (la llama el panel de administración al confirmar el pago)."""
+    if paquete not in RECARGAS:
+        raise ValueError(f"Paquete desconocido: {paquete}. Hay: {', '.join(RECARGAS)}")
+    await libreta.sumar_recarga(ficha.cliente_id, RECARGAS[paquete]["minutos"] * 60)
+    return await saldo(libreta, ficha)
 
 
 def decir_tiempo(segundos: int) -> str:
     """'2 min 05 s', '45 s', '0 s'."""
     m, s = divmod(max(0, int(segundos)), 60)
     return f"{m} min {s:02d} s" if m else f"{s} s"
+
+
+def soles(x: float) -> str:
+    return f"S/{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+GRUPOS = (("secretaria", "llamadas atendidas por la secretaria"), ("jefe", "tus llamadas a la secretaria"),
+          ("recordatorio", "recordatorios y agendas por WhatsApp"))
+
+
+async def desglose_del_mes(libreta, ficha: Ficha) -> list[str]:
+    """En qué se fueron los minutos del mes: '• 23 llamadas atendidas por la secretaria: 41 min 10 s'."""
+    llamadas = [x for x in await libreta.llamadas_del_mes(ficha.cliente_id) if x.segundos]
+    lineas = []
+    for accion, nombre in GRUPOS:
+        grupo = [x for x in llamadas if x.accion == accion]
+        if grupo:
+            lineas.append(f"• {len(grupo)} {nombre}: {decir_tiempo(sum(x.segundos for x in grupo))}")
+    return lineas
+
+
+def plan_siguiente(ficha: Ficha) -> tuple[str, dict] | None:
+    orden = sorted(PLANES.items(), key=lambda kv: kv[1]["precio"])
+    actual = PLANES.get(ficha.plan, orden[0][1])
+    return next(((k, p) for k, p in orden if p["precio"] > actual["precio"]), None)
+
+
+async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) -> str:
+    """El WhatsApp de 'se le están acabando sus minutos' (Héctor 15-dic)."""
+    cab = (f"⚠️ {vocativo}, se le acabaron sus minutos del mes." if s.agotado else
+           f"⚠️ {vocativo}, se le están acabando sus minutos: le quedan {decir_tiempo(s.queda_s)} "
+           f"de {s.plan_s // 60} min.")
+    lineas = [cab]
+    desglose = await desglose_del_mes(libreta, ficha)
+    if desglose:
+        lineas += ["Los utilizó de esta manera:", *desglose]
+    lineas.append("Para seguir atendiendo sus llamadas puede:")
+    for k, r in RECARGAS.items():
+        lineas.append(f"• Recargar {r['minutos']} min por {soles(r['precio'])} → escriba «recargar {k}».")
+    sig = plan_siguiente(ficha)
+    if sig:
+        k, p = sig
+        actual = PLANES.get(ficha.plan, {"precio": 0, "minutos": 0})
+        mas_min = p["minutos"] - actual["minutos"]
+        mas_soles = p["precio"] - actual["precio"]
+        lineas.append(f"• Mejor aún, subir a su plan de {soles(p['precio'])}: {p['minutos']} min al mes "
+                      f"({mas_min} min más por solo {soles(mas_soles)} más). Así tiene más minutos por menos "
+                      f"dinero → escriba «subir plan».")
+    if s.agotado:
+        lineas.append("Mientras tanto, las llamadas van a su buzón y le mando los mensajes; no pierde ninguna.")
+    return "\n".join(lineas)

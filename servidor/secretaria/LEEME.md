@@ -64,6 +64,36 @@ marca un pendiente como hecho.
 cuántas llamadas no costaron nada (robots, pase directo, buzón, menos de 15 s). `minutos` por
 WhatsApp da la misma cuenta en cualquier momento.
 
+## Pendientes con hora y recordatorios (Héctor 15-dic, 7:47)
+
+"Llamar a la señora Carmen Suárez a las 3" → WhatsApp a las 2:50 ("📞 Doctor, recuerde llamar a la
+señora Carmen Suárez a las 3 de la tarde"). "Almuerzo con Ernesto García en Vivaldi de Miraflores a la 1"
+→ aviso a las 12 (una hora antes, por el tráfico). Otras cosas: 30 min antes. A las **9:00** llega la
+agenda del día en orden de hora. Pasada la hora, el pendiente sale solo de la cola.
+
+Cada recordatorio y la agenda de la mañana **descuentan 10 s** del plan y salen en el resumen
+("3 recordatorio(s) por WhatsApp (30 s)"). El resumen de la noche no cuesta.
+
+## Minutos que se acaban: recarga o subir de plan
+
+Al 80 % y al llegar a cero la secretaria manda: cuánto queda, **en qué se usaron** este mes (llamadas
+atendidas, llamadas del jefe, recordatorios) y dos salidas: `recargar 30` (S/29,90) o `recargar 60`
+(S/54,90), o `subir plan` (ej. de S/49,90 a S/69: 30 min más por S/19,10, "más minutos por menos
+dinero"). Precios de recarga PROVISIONALES. El pago confirma la recarga con `POST /secretaria/recargas`.
+Sin minutos, las llamadas van al buzón: no se pierde ninguna.
+
+## Configurar la secretaria por voz (Héctor 15-dic, 7:51)
+
+El cliente escribe `configurar` por WhatsApp (o toca "Configura tu secretaria" en la app) y llama a su
+secretaria desde su celular. Ella le pregunta su profesión, nombre y cómo quiere que lo nombre
+(doctor/doctora, señor/señora/señorita o solo su nombre), le lee el saludo para que lo apruebe y le
+ofrece cada habilidad una por una ("¿La activo?"): recados, citas, pasar llamadas urgentes, aviso al
+instante con voz, recordatorios, agenda de las 9, resumen de la noche. Las emergencias no se apagan.
+Al final le manda por WhatsApp cómo quedó. Esa llamada **no gasta minutos** (hasta 10 min). La
+primera llamada del jefe siempre entra en este modo. Ver `configuracion.py`.
+
+Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escritorio.
+
 ## Archivos
 
 | Archivo | Qué hace |
@@ -77,6 +107,7 @@ WhatsApp da la misma cuenta en cualquier momento.
 | `ordenes.py` | Las órdenes del jefe (recado, recordatorio, cita, pase directo...) y cómo se cumplen |
 | `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
 | `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
+| `configuracion.py` | Configurarla por voz: habilidades con sí/no, trato y saludo |
 | `prompts.py` | Cómo habla la secretaria y sus reglas fijas |
 | `llamada.py` | La llamada de voz (pipecat + Gemini Live) con sus herramientas |
 | `api.py` | Rutas `/secretaria/*` (en la misma API de Aduana) |
@@ -131,12 +162,15 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 4. Crear la carpeta `servidor/buzon` con permiso para el usuario de Asterisk.
 5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a
    `POST /secretaria/nota-voz?cliente_id=...` (cuerpo = audio), y los eventos `secretaria_*`
-   (resumen, agenda, cita, urgente, directo, minutos) a su WhatsApp.
+   (resumen, resumen_diario, agenda, recordatorio, cita, urgente, directo, minutos, configurada,
+   recarga_hecha) a su WhatsApp. `secretaria_recarga_pedida` y `secretaria_cambio_plan_pedido` → enlace de pago.
+6. `SECRETARIA_NUMERO` (al que llama para configurarla) y `SECRETARIA_APP_URL` (descarga de la app).
 
 ## Falta (siguientes PRs)
 
 - Google Calendar del profesional (hoy las citas se guardan en Supabase).
 - Alta en 5 minutos: armar la ficha sola desde su web o perfil de Google Maps.
 - Transcribir los mensajes del buzón (reusar la post-llamada con faster-whisper).
-- Botón "Hablar con mi secretaria" en la app y panel web para el profesional.
+- Botón "Hablar con mi secretaria" / "Configura tu secretaria" en la app y panel web para el profesional.
+- Cobro de recargas y cambio de plan (enlace de pago).
 - Un número propio por cliente VIP (opcional) si el desvío compartido no basta.

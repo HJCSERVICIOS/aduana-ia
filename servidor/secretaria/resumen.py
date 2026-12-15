@@ -1,7 +1,11 @@
 """Resumen diario y agenda de la mañana, por WhatsApp.
 
-- hora_agenda (07:30): citas de hoy, llamadas que el jefe debe hacer hoy, recados pendientes.
-- hora_resumen (20:00): quién llamó, a qué hora, qué pasó; citas y pendientes de mañana.
+- hora_agenda (09:00): citas de hoy, todo lo que el jefe debe hacer hoy (con hora), recados pendientes.
+- hora_resumen (20:00): quién llamó, a qué hora, qué pasó; citas y pendientes de mañana; minutos.
+- Recordatorios (Héctor 15-dic): 10 min antes de una llamada que debe hacer, 1 hora antes de ir a un
+  lugar (tráfico), 30 min antes de otra cosa. Pasada la hora, el pendiente se borra solo de la cola.
+- Cada recordatorio y la agenda de la mañana descuentan minutos (SEGUNDOS_RECORDATORIO) y salen
+  en el resumen. El resumen de la noche no cuesta: es la cuenta del cliente.
 """
 
 from __future__ import annotations
@@ -12,12 +16,23 @@ from datetime import date, datetime, timedelta
 from loguru import logger
 
 from . import minutos
-from .agenda import decir_dia
+from .agenda import decir_dia, decir_reloj
+from .aviso_voz import vocativo
 from .libreta import LIMA
 from .minutos import decir_tiempo
-from .modelos import Ficha
+from .modelos import Ficha, Tarea
 
-ICONO = {"directo": "📲", "secretaria": "🗣️", "buzon": "📼", "jefe": "👔", "spam": "🚫"}
+ICONO = {"directo": "📲", "secretaria": "🗣️", "buzon": "📼", "jefe": "👔", "spam": "🚫", "recordatorio": "⏰"}
+ICONO_TAREA = {"llamar": "📞", "ir": "🚗", "hacer": "✅"}
+
+
+def _linea_tarea(t: Tarea) -> str:
+    hora = f"{t.hora} " if t.hora else ""
+    return f"{ICONO_TAREA.get(t.tipo, '⏰')} {hora}{t.texto}" + (f" — {t.lugar}" if t.lugar else "")
+
+
+def _orden_tarea(t: Tarea):
+    return (t.fecha, t.hora or "99:99")
 
 
 def _hora(t: datetime) -> str:
@@ -32,13 +47,18 @@ async def _citas_del_dia(libreta, ficha: Ficha, d: date):
 
 async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
     citas = await _citas_del_dia(libreta, ficha, hoy)
-    tareas = await libreta.tareas_entre(ficha.cliente_id, hoy - timedelta(days=7), hoy)
+    tareas = sorted(await libreta.tareas_entre(ficha.cliente_id, hoy, hoy), key=_orden_tarea)
     recados = await libreta.recados(ficha.cliente_id)
+    trato = vocativo(ficha, inicio=False)
     if not (citas or tareas):
-        return f"☀️ Buenos días. Hoy {decir_dia(hoy)} no tienes citas ni llamadas pendientes."
-    lineas = [f"☀️ Buenos días. Tu agenda de hoy {decir_dia(hoy)}:"]
-    lineas += [f"🗓️ {_hora(c.inicio)} {c.nombre}" + (f" — {c.motivo}" if c.motivo else "") for c in citas]
-    lineas += [("⏰ " if t.fecha == hoy else "⏰ (atrasada) ") + t.texto for t in tareas]
+        return f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene citas ni pendientes."
+    lineas = [f"☀️ Buenos días, {trato}. Su agenda de hoy {decir_dia(hoy)}:"]
+    # Citas y pendientes juntos, en orden de hora.
+    items = [(_hora(c.inicio), f"🗓️ {_hora(c.inicio)} cita con {c.nombre}" + (f" — {c.motivo}" if c.motivo else ""))
+             for c in citas] + [(t.hora or "99:99", _linea_tarea(t)) for t in tareas]
+    lineas += [txt for _, txt in sorted(items, key=lambda x: x[0])]
+    if any(t.hora for t in tareas):
+        lineas.append("Le recuerdo cada cosa por aquí antes de la hora.")
     if recados:
         lineas.append(f"📝 {len(recados)} recado(s) esperando que llamen.")
     return "\n".join(lineas)
@@ -47,7 +67,7 @@ async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
 async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     llamadas = await libreta.llamadas_del_dia(ficha.cliente_id, hoy)
     spam = [x for x in llamadas if x.accion == "spam"]
-    reales = [x for x in llamadas if x.accion != "spam"]
+    reales = [x for x in llamadas if x.accion not in ("spam", "recordatorio")]
     lineas = [f"📋 Resumen de hoy {decir_dia(hoy)}: {len(reales)} llamada(s)"
               + (f" y {len(spam)} robot(s)/spam colgados por el portero" if spam else "") + "."]
     for x in reales:
@@ -62,7 +82,7 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     if citas or tareas:
         lineas.append(f"\nMañana {decir_dia(manana)}:")
         lineas += [f"🗓️ {_hora(c.inicio)} {c.nombre}" for c in citas]
-        lineas += [f"⏰ {t.texto}" for t in tareas]
+        lineas += [_linea_tarea(t) for t in sorted(tareas, key=_orden_tarea)]
     pend = await libreta.recados(ficha.cliente_id)
     if pend:
         lineas.append("\n📝 Recados sin entregar: " + "; ".join(r.para_nombre for r in pend))
@@ -76,14 +96,17 @@ SIN_COSTO = {"spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", 
 async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     """Transparencia (Héctor 15-dic): en qué se gastaron los minutos de hoy y cuánto queda del plan."""
     hoy_s = sum(x.segundos for x in llamadas_hoy)
-    con_costo = [x for x in llamadas_hoy if x.segundos]
+    recordatorios = [x for x in llamadas_hoy if x.accion == "recordatorio"]
+    con_costo = [x for x in llamadas_hoy if x.segundos and x.accion != "recordatorio"]
     gratis: dict[str, int] = {}
     for x in llamadas_hoy:
         if not x.segundos:
             clave = x.accion if x.accion in SIN_COSTO else "corta"
             gratis[clave] = gratis.get(clave, 0) + 1
     s = await minutos.saldo(libreta, ficha)
-    lineas = [f"⏱️ Tus minutos: hoy usaste {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria.",
+    lineas = [f"⏱️ Tus minutos: hoy usaste {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
+              + (f" y {len(recordatorios)} recordatorio(s) por WhatsApp "
+                 f"({decir_tiempo(sum(x.segundos for x in recordatorios))})" if recordatorios else "") + ".",
               f"Este mes: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min. Te quedan {decir_tiempo(s.queda_s)}."]
     if gratis:
         textos = [f"{n} {SIN_COSTO.get(k, 'llamada(s) de menos de 15 s')}" for k, n in gratis.items()]
@@ -98,7 +121,7 @@ async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datet
     while d <= hasta.date():
         llamadas += [x for x in await libreta.llamadas_del_dia(ficha.cliente_id, d) if desde <= x.hora <= hasta]
         d += timedelta(days=1)
-    reales = [x for x in llamadas if x.accion not in ("spam", "jefe")]
+    reales = [x for x in llamadas if x.accion not in ("spam", "jefe", "recordatorio")]
     if not reales:
         return f"✈️ Tu aviso («{ficha.aviso_del_dia}») terminó. Nadie llamó mientras tanto."
     lineas = [f"✈️ Tu aviso terminó. Mientras tanto te llamaron {len(reales)} persona(s), y a todas les dije: "
@@ -110,14 +133,52 @@ async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datet
     return "\n".join(lineas)
 
 
+def texto_recordatorio(ficha: Ficha, t: Tarea) -> str:
+    """'⏰ Doctor, recuerde llamar a la señora Carmen Suárez a las 3 de la tarde.'"""
+    m = t.momento()
+    a_las = f"a las {decir_reloj(m)}" if m else "hoy"
+    trato = vocativo(ficha)
+    if t.tipo == "ir":
+        donde = f" en {t.lugar}" if t.lugar else ""
+        return f"🚗 {trato}, tiene {t.texto}{donde} {a_las}. Le aviso con una hora para el tráfico."
+    if t.tipo == "llamar":
+        texto = t.texto if t.texto.lower().startswith("llamar") else f"llamar: {t.texto}"
+        return f"📞 {trato}, recuerde {texto[:1].lower() + texto[1:]} {a_las}."
+    return f"⏰ {trato}, recuerde: {t.texto} {a_las}."
+
+
+async def _enviar_cobrando(libreta, avisos, f: Ficha, evento: str, datos: dict, ahora: datetime) -> None:
+    await avisos.enviar(evento, datos)
+    s, avisar = await minutos.cobrar_recordatorio(libreta, f, datos["texto"], ahora)
+    if avisar:
+        await avisos.enviar("secretaria_minutos", {
+            "cliente_id": f.cliente_id, "minutos_quedan": s.queda_s // 60,
+            "texto": await minutos.mensaje_minutos_bajos(libreta, f, s, vocativo(f))})
+
+
+async def recordatorios(libreta, avisos, f: Ficha, ahora: datetime) -> None:
+    """Avisa lo que toca (10 min antes de llamar, 1 h antes de ir) y borra lo que ya pasó."""
+    for t in await libreta.tareas_entre(f.cliente_id, ahora.date(), ahora.date()):
+        if not f.activa("recordatorios"):
+            break
+        m = t.momento()
+        if m and not t.avisado and m - timedelta(minutes=t.avisar_min) <= ahora < m:
+            t.avisado = True
+            await libreta.guardar_tarea(t)
+            await _enviar_cobrando(libreta, avisos, f, "secretaria_recordatorio",
+                                   {"cliente_id": f.cliente_id, "texto": texto_recordatorio(f, t)}, ahora)
+    await libreta.borrar_tareas_vencidas(f.cliente_id, ahora)
+
+
 async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
-    """Manda la agenda o el resumen a quien le toque en este minuto (una sola vez por día).
+    """Corre cada minuto: recordatorios, agenda de la mañana y resumen de la noche (una vez por día).
 
     También apaga los avisos que vencieron ("aterrizo a las 9") y manda quién llamó mientras tanto;
     los avisos sin hora se apagan al terminar el día.
     """
     hhmm = ahora.strftime("%H:%M")
     for f in await libreta.todas_las_fichas():
+        await recordatorios(libreta, avisos, f, ahora)
         if f.aviso_del_dia:
             hasta = datetime.fromisoformat(f.aviso_hasta) if f.aviso_hasta else None
             desde = datetime.fromisoformat(f.aviso_desde) if f.aviso_desde else None
@@ -127,13 +188,17 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
                 f.aviso_del_dia = f.aviso_desde = f.aviso_hasta = ""
                 await libreta.guardar_ficha(f)
                 await avisos.enviar("secretaria_fin_aviso", {"cliente_id": f.cliente_id, "texto": texto})
-        for clase, hora, armar in (("agenda", f.hora_agenda, agenda_de_hoy),
-                                   ("resumen", f.hora_resumen, resumen_del_dia)):
+        for clase, hora, armar in (("agenda", f.hora_agenda if f.activa("agenda_manana") else "", agenda_de_hoy),
+                                   ("resumen", f.hora_resumen if f.activa("resumen_noche") else "", resumen_del_dia)):
             clave = (f.cliente_id, clase, ahora.date())
             if hora == hhmm and clave not in enviados:
                 enviados.add(clave)
                 texto = await armar(libreta, f, ahora.date())
-                await avisos.enviar(f"secretaria_{clase}", {"cliente_id": f.cliente_id, "texto": texto})
+                datos = {"cliente_id": f.cliente_id, "texto": texto}
+                if clase == "agenda":   # la agenda es un recordatorio: descuenta
+                    await _enviar_cobrando(libreta, avisos, f, "secretaria_agenda", datos, ahora)
+                else:                   # el resumen es la cuenta del cliente: no cuesta
+                    await avisos.enviar("secretaria_resumen_diario", datos)
 
 
 async def programador(libreta, avisos):

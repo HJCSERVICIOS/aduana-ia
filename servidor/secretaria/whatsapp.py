@@ -8,13 +8,16 @@ Sin IA, para que no cueste nada. Formatos:
   aviso borrar
   recados                                                 (lista los pendientes)
   borrar recado Carmen
-  minutos                                                 (cuánto queda del plan)
+  minutos                                                 (cuánto queda y en qué se usó)
+  recargar 30 | recargar 60                               (pide una recarga de minutos)
+  subir plan                                              (pide pasar al plan siguiente)
   hecho Carmen                                            (ya hice la llamada pendiente)
   resumen | agenda                                        (resumen de hoy | agenda de hoy)
   llámame señorita | llámame por mi nombre                (cómo te nombra la secretaria)
   mi nombre: María Suárez                                 (tu nombre para el saludo)
   mi profesión: ingeniera | sin profesión
   escuchar saludo                                         (te manda una nota de voz con el saludo)
+  configurar                                              (configurar la secretaria conversando por voz)
 Todo lo demás (y las notas de voz) lo entiende Gemini: ver voz.py.
 """
 
@@ -56,8 +59,12 @@ def interpretar(texto: str) -> Orden:
         return Orden("listar")
     if bajo.startswith("borrar recado "):
         return Orden("borrar", {"para_nombre": t[len("borrar recado "):].strip()})
-    if bajo in ("minutos", "saldo"):
+    if bajo in ("minutos", "saldo", "mis minutos"):
         return Orden("minutos")
+    if bajo.startswith("recargar") or bajo == "recarga":
+        return Orden("recargar", {"paquete": (re.findall(r"\d+", bajo) or [""])[0]})
+    if bajo in ("subir plan", "subir de plan", "mejorar plan", "cambiar plan"):
+        return Orden("subir_plan")
     if bajo.startswith(("llámame ", "llamame ")):
         return Orden("trato", {"tratamiento": t.split(" ", 1)[1].strip().removeprefix("por ").removeprefix("solo ")})
     if bajo.startswith("mi nombre"):
@@ -66,6 +73,8 @@ def interpretar(texto: str) -> Orden:
         return Orden("trato", {"profesion": t.split(":", 1)[1].strip() if ":" in t else t.split(" ", 2)[-1].strip()})
     if bajo in ("sin profesión", "sin profesion", "no tengo profesión", "no tengo profesion"):
         return Orden("trato", {"profesion": "ninguna"})
+    if bajo in ("configurar", "configurar secretaria", "configura mi secretaria", "configura tu secretaria"):
+        return Orden("configurar")
     if bajo in ("escuchar saludo", "saludo", "mi saludo"):
         return Orden("escuchar_saludo")
     if bajo.startswith("hecho "):

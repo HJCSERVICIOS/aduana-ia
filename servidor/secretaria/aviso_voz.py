@@ -34,12 +34,17 @@ def numero_hablado(numero: str) -> str:
     return " ".join(n[i:i + 3] for i in range(0, len(n), 3))
 
 
+def vocativo(ficha: Ficha, inicio: bool = True) -> str:
+    """Cómo le habla la secretaria a su jefe: 'Doctor', 'Señorita', 'María' (en minúscula a media frase)."""
+    if ficha.tratamiento == "nombre":
+        return (ficha.nombre.split() or [""])[0]
+    trato = ficha.tratamiento or perfil(ficha.rubro).titulo(ficha.genero)
+    return trato[:1].upper() + trato[1:] if inicio else trato.lower()
+
+
 def guion(ficha: Ficha, mensaje: dict, hora: datetime) -> str:
     """Lo que dice la nota de voz (y el texto del WhatsApp)."""
-    if ficha.tratamiento == "nombre":
-        trato = (ficha.nombre.split() or [""])[0]           # "María, la llamó..."
-    else:
-        trato = ficha.tratamiento or perfil(ficha.rubro).titulo(ficha.genero)
+    trato = vocativo(ficha)
     quien = mensaje.get("nombre") or "una persona que no dio su nombre"
     empresa = f", de la empresa {mensaje['empresa']}" if mensaje.get("empresa") else ""
     partes = [f"{trato[:1].upper() + trato[1:]}, lo llamó {quien}{empresa}, a las {hora.strftime('%H:%M')}."

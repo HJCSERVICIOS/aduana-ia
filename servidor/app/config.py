@@ -74,6 +74,8 @@ class Config:
     secretaria_puerto_sip: int = int(os.getenv("SECRETARIA_SIP_PORT", "5072"))
     # Sin Supabase, las fichas de los clientes se leen de este JSON.
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
+    secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
+    secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
 
 
 config = Config()

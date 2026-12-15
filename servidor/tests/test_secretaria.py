@@ -338,11 +338,11 @@ def test_resumen_diario_y_agenda():
         assert "2 min 15 s de 60 min. Te quedan 57 min 45 s" in texto
         assert "Sin costo para ti:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
-        assert "no tienes citas" in await agenda_de_hoy(lib, f, hoy)
+        assert "Buenos días, señor. Hoy martes 15 de diciembre no tiene citas" in await agenda_de_hoy(lib, f, hoy)
         manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
-        assert "⏰ llamar a Carmen" in manana
+        assert "📞 llamar a Carmen" in manana
         assert await lib.marcar_tareas_hechas("abogado-1", "Carmen") == 1
-        assert "no tienes" in await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
+        assert "no tiene citas" in await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
     correr(flujo())
 
 
@@ -359,7 +359,7 @@ def test_programador_manda_una_sola_vez():
     for minuto in (MARTES.replace(hour=7, minute=29), MARTES.replace(hour=7, minute=30),
                    MARTES.replace(hour=7, minute=30, second=40), MARTES.replace(hour=20)):
         correr(revisar(lib, Avisos(), minuto, ya))
-    assert enviados == ["secretaria_agenda", "secretaria_resumen"]
+    assert enviados == ["secretaria_agenda", "secretaria_resumen_diario"]
 
 
 # ---------- emergencias ----------
@@ -558,3 +558,132 @@ def test_voz_del_aviso_usa_el_trato_elegido():
     m = {"nombre": "Juan Pérez", "resumen": "llámelo", "urgente": False}
     assert guion(ficha(tratamiento="señorita", genero="f", nombre="María Suárez"), m, MARTES).startswith("Señorita, la llamó")
     assert guion(ficha(tratamiento="nombre", genero="f", nombre="María Suárez"), m, MARTES).startswith("María, la llamó")
+
+
+# ---------- tareas con hora, recordatorios y minutos (Héctor 15-dic 7:47) ----------
+
+def test_ordenes_con_hora_y_lugar():
+    from secretaria.ordenes import Orden, aplicar
+
+    f, lib = ficha(), LibretaMemoria([ficha()])
+    ahora = LUNES_8AM
+
+    async def flujo():
+        r = await aplicar(lib, f, [
+            Orden("llamar", nombre="Carmen Suárez", texto="llamar a la señora Carmen Suárez", fecha="2026-12-14", hora="15:00"),
+            Orden("ir", nombre="Ernesto García", texto="almuerzo con Ernesto García", lugar="Vivaldi de Miraflores",
+                  hora="13:00"),
+            Orden("llamar", texto="llamar al banco", hora="07:00"),
+        ], ahora)
+        assert "hoy a las 3 de la tarde" in r[0] and "a las 2:50 de la tarde" in r[0]
+        assert "Vivaldi de Miraflores" in r[1] and "a las 12 del mediodía" in r[1] and "tráfico" in r[1]
+        assert "ya pasó" in r[2]
+        tareas = await lib.tareas_entre("abogado-1", ahora.date(), ahora.date())
+        assert [(t.tipo, t.hora) for t in tareas] == [("llamar", "15:00"), ("ir", "13:00")]
+    correr(flujo())
+
+
+def test_recordatorios_descuentan_y_se_borran_al_pasar_la_hora():
+    from secretaria.modelos import Tarea
+    from secretaria.resumen import resumen_del_dia, revisar
+
+    f = ficha(hora_agenda="09:00", tratamiento="doctor")
+    lib = LibretaMemoria([f])
+    hoy = LUNES_8AM.date()
+    enviados = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            enviados.append((evento, datos.get("texto", "")))
+
+    async def flujo():
+        await lib.crear_tarea(Tarea("abogado-1", "llamar a la señora Carmen Suárez", hoy, hora="15:00"))
+        await lib.crear_tarea(Tarea("abogado-1", "almuerzo con Ernesto García", hoy, hora="13:00", tipo="ir",
+                                    lugar="Vivaldi de Miraflores"))
+        ya = set()
+        for h, m in ((9, 0), (11, 59), (12, 0), (12, 1), (14, 49), (14, 50), (14, 55), (15, 1)):
+            await revisar(lib, Avisos(), LUNES_8AM.replace(hour=h, minute=m), ya)
+        eventos = [e for e, _ in enviados]
+        assert eventos == ["secretaria_agenda", "secretaria_recordatorio", "secretaria_recordatorio"]
+        agenda_txt, ir, llamar = (t for _, t in enviados)
+        assert agenda_txt.index("13:00") < agenda_txt.index("15:00")            # en orden de hora
+        assert ir.startswith("🚗 Doctor, tiene almuerzo con Ernesto García en Vivaldi de Miraflores a las 1 de la tarde")
+        assert llamar == "📞 Doctor, recuerde llamar a la señora Carmen Suárez a las 3 de la tarde."
+        # Pasada la hora, salen de la cola solos.
+        assert await lib.tareas_entre("abogado-1", hoy, hoy) == []
+        # Los 3 avisos descontaron 10 s cada uno y salen en el resumen.
+        assert await lib.segundos_usados("abogado-1") == 30
+        texto = await resumen_del_dia(lib, f, hoy)
+        assert "3 recordatorio(s) por WhatsApp (30 s)" in texto and "0 llamada(s)" in texto
+    correr(flujo())
+
+
+def test_minutos_bajos_desglose_recarga_y_subir_plan():
+    from secretaria.modelos import LlamadaDia
+
+    f = ficha(plan="vip_49")
+    lib = LibretaMemoria([f])
+
+    async def flujo():
+        for _ in range(19):
+            await lib.registrar_llamada(LlamadaDia("abogado-1", datetime.now(LIMA), "9", "secretaria", segundos=150))
+        await lib.sumar_segundos("abogado-1", 19 * 150)
+        s, avisar = await minutos.registrar(lib, f, 3)          # llamada corta: no cobra, no cruza
+        assert not avisar and s.queda_s == 750
+        s, avisar = await minutos.registrar(lib, f, 120)
+        assert avisar and s.avisar
+        texto = await minutos.mensaje_minutos_bajos(lib, f, s, "Doctor")
+        assert "se le están acabando sus minutos: le quedan 10 min 30 s" in texto
+        assert "19 llamadas atendidas por la secretaria: 47 min 30 s" in texto
+        assert "Recargar 30 min por S/29,90" in texto and "«recargar 30»" in texto
+        assert "S/69,00: 90 min al mes (30 min más por solo S/19,10 más)" in texto and "menos dinero" in texto
+        s = await minutos.recargar(lib, f, "30")
+        assert s.plan_s == 90 * 60 and s.queda_s == 2430
+    correr(flujo())
+    assert interpretar("recargar 30").tipo == "recargar" and interpretar("Recargar 30").datos["paquete"] == "30"
+    assert interpretar("subir plan").tipo == "subir_plan"
+
+
+# ---------- configuración por voz (Héctor 15-dic 7:51) ----------
+
+def test_configurar_por_voz():
+    from secretaria import configuracion
+    from secretaria.prompts import instrucciones
+
+    f = ficha(nombre="", profesional="", rubro="otro")
+    saludo = configuracion.elegir_trato(f, profesion="médica", genero="f", tratamiento_elegido="título",
+                                        nombre="María Suárez")
+    assert saludo == "Buenos días, soy la asistente virtual de la doctora María Suárez."
+    assert configuracion.activar(f, "citas", False) == "❌ Agendar citas en su horario"
+    configuracion.activar(f, "pasar_llamadas", False)
+    configuracion.activar(f, "aviso_inmediato", True)
+    assert f.transferir == "nadie" and f.modo_aviso == "inmediato" and f.aviso_voz
+    assert not f.activa("citas") and f.activa("recordatorios")      # lo no preguntado queda activo
+    assert "NO agendas citas" in instrucciones(f)
+    texto = configuracion.resumen(f)
+    assert "doctora María Suárez" in texto and "❌ Agendar citas" in texto and "Emergencias" in texto
+    guia = configuracion.instrucciones_configuracion(f)
+    assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿La activo?" in guia
+    assert interpretar("configurar").tipo == "configurar"
+
+
+def test_habilidades_apagadas_no_mandan_avisos():
+    from secretaria.modelos import Tarea
+    from secretaria.resumen import revisar
+
+    f = ficha(hora_agenda="09:00", habilidades={"recordatorios": False, "agenda_manana": False})
+    lib = LibretaMemoria([f])
+    enviados = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            enviados.append(evento)
+
+    async def flujo():
+        await lib.crear_tarea(Tarea("abogado-1", "llamar a Carmen Suárez", LUNES_8AM.date(), hora="15:00"))
+        ya = set()
+        for h, m in ((9, 0), (14, 50), (15, 1)):
+            await revisar(lib, Avisos(), LUNES_8AM.replace(hour=h, minute=m), ya)
+        assert enviados == [] and await lib.segundos_usados("abogado-1") == 0
+        assert await lib.tareas_entre("abogado-1", LUNES_8AM.date(), LUNES_8AM.date()) == []  # igual se borra
+    correr(flujo())

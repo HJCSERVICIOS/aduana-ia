@@ -17,13 +17,11 @@ import re
 import unicodedata
 import uuid
 from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import httpx
 from loguru import logger
-
-from datetime import date
 
 from .modelos import Cita, Ficha, LlamadaDia, Recado, Tarea
 
@@ -70,6 +68,12 @@ def clave_correcta(dicha: str, esperada: str) -> bool:
     return bool(esperada) and _palabras(dicha) == _palabras(esperada)
 
 
+def vencida(t: Tarea, ahora: datetime) -> bool:
+    """Con hora: pasó la hora. Sin hora: pasó el día."""
+    m = t.momento()
+    return (m is not None and ahora > m) or (m is None and ahora.date() > t.fecha)
+
+
 def vigente(r: Recado, momento: datetime | None = None) -> bool:
     return r.pendiente and (r.vence is None or r.vence > (momento or ahora()))
 
@@ -85,6 +89,7 @@ class LibretaMemoria:
         self.citas: list[Cita] = []
         self.segundos: dict[tuple[str, str], int] = {}
         self.tareas: list[Tarea] = []
+        self.extra: dict[tuple[str, str], int] = {}
         self.llamadas: list[LlamadaDia] = []
 
     @classmethod
@@ -115,6 +120,17 @@ class LibretaMemoria:
     async def tareas_entre(self, cliente_id: str, desde: date, hasta: date) -> list[Tarea]:
         return sorted((t for t in self.tareas if t.cliente_id == cliente_id and not t.hecha
                        and desde <= t.fecha <= hasta), key=lambda t: t.fecha)
+
+    async def guardar_tarea(self, t: Tarea):
+        pass  # en memoria la tarea ya es el mismo objeto
+
+    async def borrar_tareas_vencidas(self, cliente_id: str, ahora: datetime) -> int:
+        """Lo que ya debió hacerse sale de la cola (Héctor: pasada la hora, se borra)."""
+        n = 0
+        for t in self.tareas:
+            if t.cliente_id == cliente_id and not t.hecha and vencida(t, ahora):
+                t.hecha, n = True, n + 1
+        return n
 
     async def marcar_tareas_hechas(self, cliente_id: str, nombre: str) -> int:
         n = 0
@@ -181,6 +197,18 @@ class LibretaMemoria:
         k = (cliente_id, mes())
         self.segundos[k] = self.segundos.get(k, 0) + max(0, int(segundos))
         return self.segundos[k]
+
+    async def segundos_extra(self, cliente_id: str, en_mes: str | None = None) -> int:
+        return self.extra.get((cliente_id, en_mes or mes()), 0)
+
+    async def sumar_recarga(self, cliente_id: str, segundos: int) -> int:
+        k = (cliente_id, mes())
+        self.extra[k] = self.extra.get(k, 0) + max(0, int(segundos))
+        return self.extra[k]
+
+    async def llamadas_del_mes(self, cliente_id: str, en_mes: str | None = None) -> list[LlamadaDia]:
+        m = en_mes or mes()
+        return [x for x in self.llamadas if x.cliente_id == cliente_id and x.hora.strftime("%Y-%m") == m]
 
 
 def _fecha(v):
@@ -250,6 +278,37 @@ class LibretaSupabase:
         return [Tarea(**{**{k: v for k, v in f.items() if k in Tarea.__dataclass_fields__},
                          "fecha": date.fromisoformat(f["fecha"]), "id": str(f["id"])})
                 for f in filas if date.fromisoformat(f["fecha"]) <= hasta]
+
+    async def guardar_tarea(self, t: Tarea):
+        await self.c.patch(f"{self.base}/secretaria_tareas", params={"id": f"eq.{t.id}"},
+                           json={"hecha": t.hecha, "avisado": t.avisado})
+
+    async def borrar_tareas_vencidas(self, cliente_id, ahora):
+        n = 0
+        for t in await self.tareas_entre(cliente_id, date(2000, 1, 1), ahora.date()):
+            if vencida(t, ahora):
+                t.hecha = True
+                await self.guardar_tarea(t)
+                n += 1
+        return n
+
+    async def segundos_extra(self, cliente_id, en_mes=None):
+        filas = await self._get("secretaria_uso", cliente_id=f"eq.{cliente_id}", mes=f"eq.{en_mes or mes()}")
+        return int(filas[0].get("extra", 0)) if filas else 0
+
+    async def sumar_recarga(self, cliente_id, segundos):
+        r = await self.c.post(f"{self.base}/rpc/secretaria_sumar_recarga",
+                              json={"p_cliente": cliente_id, "p_mes": mes(), "p_segundos": int(segundos)})
+        return int(r.json() or 0) if r.is_success else 0
+
+    async def llamadas_del_mes(self, cliente_id, en_mes=None):
+        m = en_mes or mes()
+        anio, mm = map(int, m.split("-"))
+        sig = f"{anio + (mm == 12)}-{(mm % 12) + 1:02d}"
+        filas = await self._get("secretaria_llamadas", cliente_id=f"eq.{cliente_id}", order="hora",
+                                **{"and": f"(hora.gte.{m}-01T00:00:00-05:00,hora.lt.{sig}-01T00:00:00-05:00)"})
+        return [LlamadaDia(**{**{k: v for k, v in f.items() if k in LlamadaDia.__dataclass_fields__},
+                              "hora": _fecha(f["hora"])}) for f in filas]
 
     async def marcar_tareas_hechas(self, cliente_id, nombre):
         n = 0

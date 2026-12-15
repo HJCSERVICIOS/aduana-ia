@@ -22,7 +22,9 @@ from . import agenda, tratamiento
 from .libreta import LIMA, mismo_nombre, mismo_nombre_completo, nombre_completo
 from .modelos import Cita, Ficha, Recado, Tarea
 
-TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "cita", "aviso", "contacto", "trato")
+TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "ir", "hacer", "cita", "aviso", "contacto",
+         "trato")
+PENDIENTES = ("llamar", "ir", "hacer")  # cosas que el JEFE tiene que hacer: se le recuerdan antes
 VIGENCIA_RECADO = timedelta(days=30)
 
 
@@ -35,6 +37,7 @@ class Orden:
     fecha: str = ""   # AAAA-MM-DD
     hora: str = ""    # HH:MM
     clave: str = ""
+    lugar: str = ""   # para "ir": "Vivaldi de Miraflores"
 
     @classmethod
     def de_dict(cls, d: dict) -> "Orden":
@@ -71,6 +74,35 @@ def _fecha(o: Orden, hoy: date) -> date | None:
     return f if f >= hoy else None
 
 
+def _hora_valida(h: str) -> str:
+    try:
+        return time.fromisoformat(h).strftime("%H:%M") if h else ""
+    except ValueError:
+        return ""
+
+
+async def _pendiente(libreta, ficha: Ficha, o: Orden, numero: str, ahora: datetime) -> str:
+    """'Llamar a Carmen Suárez a las 3' → aviso a las 2:50; 'almuerzo en Vivaldi a la 1' → aviso a las 12."""
+    hoy = ahora.date()
+    hora = _hora_valida(o.hora)
+    f = _fecha(o, hoy) or (hoy if hora and not o.fecha else None)
+    if not f:
+        return f"⚠️ No entendí la fecha para: {o.texto}."
+    t = Tarea(ficha.cliente_id, o.texto, f, o.nombre, numero, hora=hora, tipo=o.tipo, lugar=o.lugar)
+    momento = t.momento()
+    if momento and momento <= ahora:
+        return f"⚠️ Esa hora ya pasó: {o.texto} ({agenda.decir_hora(momento)}). Dime otra."
+    await libreta.crear_tarea(t)
+    donde = f" en {o.lugar}" if o.lugar else ""
+    if not momento:
+        return f"Te recuerdo el {agenda.decir_dia(f)} en tu agenda de la mañana: {o.texto}{donde}."
+    aviso = momento - timedelta(minutes=t.avisar_min)
+    cuando = "hoy" if f == hoy else f"el {agenda.decir_dia(f)}"
+    return (f"Anotado {cuando} a las {agenda.decir_reloj(momento)}: {o.texto}{donde}. "
+            f"Te aviso por WhatsApp a las {agenda.decir_reloj(aviso)}"
+            + (" (una hora antes, por el tráfico)." if t.tipo == "ir" else "."))
+
+
 async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime | None = None) -> list[str]:
     """Ejecuta las órdenes y devuelve una confirmación por cada una (se lee o se manda por WhatsApp)."""
     ahora = ahora or datetime.now(LIMA)
@@ -86,13 +118,8 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             if not nombre_completo(o.nombre):
                 extra += " ⚠️ Dime también su apellido: identifico a quien llama por nombre y apellido."
             hechas.append(f"Recado para {o.nombre}: «{o.texto}».{extra}")
-        elif o.tipo == "llamar" and o.texto:
-            f = _fecha(o, hoy)
-            if not f:
-                hechas.append(f"⚠️ No entendí la fecha para: {o.texto}.")
-                continue
-            await libreta.crear_tarea(Tarea(ficha.cliente_id, o.texto, f, o.nombre, numero))
-            hechas.append(f"Te recuerdo el {agenda.decir_dia(f)}: {o.texto}" + (f" ({o.nombre})." if o.nombre else "."))
+        elif o.tipo in PENDIENTES and o.texto:
+            hechas.append(await _pendiente(libreta, ficha, o, numero, ahora))
         elif o.tipo == "cita" and o.nombre:
             f = _fecha(o, hoy)
             try:

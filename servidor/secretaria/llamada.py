@@ -34,7 +34,7 @@ from app.avisos import Avisos
 from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
-from . import agenda, aviso_voz, minutos
+from . import agenda, aviso_voz, configuracion, minutos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo
 from .modelos import Ficha, LlamadaDia
@@ -78,6 +78,7 @@ class SesionSecretaria:
         self.urgente = False
         self.ordenes_jefe: list[str] = []
         self.en_emergencia = False
+        self.configurando = False  # la llamada de configuración no gasta minutos
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
@@ -108,8 +109,11 @@ class SesionSecretaria:
             self.jefe, self.nombre = True, self.ficha.profesional
             self.jefe_verificado = not self.ficha.clave_jefe
             await self.decir_sistema(instrucciones_jefe(self.ficha), responder=False)
+            if not self.ficha.configurada:  # primera vez, o pidió «configurar» por WhatsApp
+                self.configurando = True
+                await self.decir_sistema(configuracion.instrucciones_configuracion(self.ficha), responder=False)
             await self.decir_sistema(f"Hoy es {agenda.decir_hora(ahora)} ({ahora.date().isoformat()}).", responder=False)
-            self._tarea(self.corte(minutos.MAX_SEGUNDOS_LLAMADA))
+            self._tarea(self.corte(configuracion.MAX_SEGUNDOS if self.configurando else minutos.MAX_SEGUNDOS_LLAMADA))
             return
         await self.decir_sistema(instrucciones(self.ficha), responder=False)
         await self.decir_sistema(contexto_inicial(self.ficha, ahora, numero), responder=False)
@@ -138,6 +142,9 @@ class SesionSecretaria:
             inicio = datetime.fromisoformat(a["inicio_iso"])
         except (KeyError, ValueError):
             await p.result_callback({"error": "hora inválida; usa una de ver_horarios_libres"})
+            return
+        if not self.ficha.activa("citas"):
+            await p.result_callback({"error": "el cliente no agenda citas por teléfono; toma mensaje"})
             return
         cita = await agenda.reservar(self.libreta, self.ficha, inicio, self.nombre or a.get("nombre", ""),
                                      normalizar(a.get("celular", "") or self.numero), a.get("motivo", ""))
@@ -181,6 +188,8 @@ class SesionSecretaria:
                                              "identificar_persona con respuesta_control."})
             return
         listos = [r for r in recados if not r.clave or clave_correcta(respuesta_control, r.clave)]
+        if not self.ficha.activa("recados"):
+            listos = []
         await p.result_callback({
             "nombre": nombre,
             "recados": [recado_para_entregar(r) for r in listos] or "ninguno",
@@ -271,6 +280,56 @@ class SesionSecretaria:
         await p.result_callback({"agenda": await agenda_de_hoy(self.libreta, self.ficha, hoy),
                                  "llamadas": await resumen_del_dia(self.libreta, self.ficha, hoy)})
 
+    # ---------- configuración por voz ----------
+    def _es_jefe(self) -> bool:
+        return self.jefe and self.jefe_verificado
+
+    async def h_config_empezar(self, p: FunctionCallParams):
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        self.configurando = True
+        await p.result_callback({"instrucciones": configuracion.instrucciones_configuracion(self.ficha)})
+
+    async def h_trato(self, p: FunctionCallParams):
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        a = p.arguments
+        try:
+            nuevo = configuracion.elegir_trato(self.ficha, profesion=a.get("profesion") or None,
+                                               genero=a.get("genero") or None,
+                                               tratamiento_elegido=a.get("tratamiento") or None,
+                                               nombre=a.get("nombre") or None)
+        except ValueError as e:
+            await p.result_callback({"error": str(e)})
+            return
+        await self.libreta.guardar_ficha(self.ficha)
+        await p.result_callback({"saludo_para_leer": nuevo})
+
+    async def h_habilidad(self, p: FunctionCallParams):
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        try:
+            hecho = configuracion.activar(self.ficha, p.arguments.get("clave", ""), bool(p.arguments.get("activar")))
+        except ValueError as e:
+            await p.result_callback({"error": str(e)})
+            return
+        await self.libreta.guardar_ficha(self.ficha)
+        self.ordenes_jefe.append(hecho)
+        await p.result_callback({"ok": hecho})
+
+    async def h_config_fin(self, p: FunctionCallParams):
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        self.ficha.configurada = True
+        await self.libreta.guardar_ficha(self.ficha)
+        texto = configuracion.resumen(self.ficha)
+        await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
+        await p.result_callback({"leer": texto})
+
     async def h_colgar(self, p: FunctionCallParams):
         await p.result_callback({"estado": "colgando"})
         self._tarea(self.terminar(demora=3.0))
@@ -282,7 +341,8 @@ class SesionSecretaria:
         if not self.ficha:
             return
         duracion = time.monotonic() - self.inicio
-        saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, duracion)
+        cobrable = 0 if self.configurando else duracion   # configurarla por voz no gasta minutos
+        saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, cobrable)
         partes = ((["le di tu aviso"] if self.ficha.aviso_del_dia and not self.jefe else [])
                   + [f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
                   + [(f"de {m['empresa']}, " if m.get("empresa") else "") + f"mensaje: {m.get('resumen') or m['mensaje']}"
@@ -291,7 +351,7 @@ class SesionSecretaria:
         await self.libreta.registrar_llamada(LlamadaDia(
             self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
             nombre=self.nombre, detalle="; ".join(partes) or "colgó sin dejar mensaje", urgente=self.urgente,
-            segundos=minutos.a_cobrar(duracion)))
+            segundos=minutos.a_cobrar(cobrable)))
         await self.avisos.enviar("secretaria_resumen", {
             "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "nombre": self.nombre, "numero": self.numero,
             "duracion_s": round(duracion), "recados_entregados": self.entregados, "citas": self.citas,
@@ -299,8 +359,10 @@ class SesionSecretaria:
             "minutos_quedan": saldo.queda_s // 60,
         })
         if cruzo_80:
+            texto = await minutos.mensaje_minutos_bajos(self.libreta, self.ficha, saldo,
+                                                        aviso_voz.vocativo(self.ficha))
             await self.avisos.enviar("secretaria_minutos", {
-                "cliente_id": self.ficha.cliente_id, "minutos_quedan": saldo.queda_s // 60})
+                "cliente_id": self.ficha.cliente_id, "minutos_quedan": saldo.queda_s // 60, "texto": texto})
 
 
 def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
@@ -332,9 +394,24 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
                 "tipo": {"type": "string", "enum": list(TIPOS)}, "nombre": {"type": "string"},
                 "numero": {"type": "string"}, "texto": {"type": "string"},
                 "fecha": {"type": "string", "description": "AAAA-MM-DD"},
-                "hora": {"type": "string", "description": "HH:MM"}, "clave": {"type": "string"}},
+                "hora": {"type": "string", "description": "HH:MM"}, "clave": {"type": "string"},
+                "lugar": {"type": "string", "description": "Para ir: adónde"}},
                 "required": ["tipo"]}}}, ["ordenes"], handler=s.h_ordenes),
         FunctionSchema("leer_mi_dia", "Solo con el jefe: su agenda y quién llamó hoy.", {}, [], handler=s.h_mi_dia),
+        FunctionSchema("empezar_configuracion", "Solo con el jefe: guía para configurarte por voz.", {}, [],
+                       handler=s.h_config_empezar),
+        FunctionSchema("elegir_trato", "Solo con el jefe: cómo quiere que lo nombres. Devuelve el saludo para leérselo.", {
+            "profesion": {"type": "string", "description": "medico, abogado, ingeniero, contador, arquitecto, "
+                                                           "psicologo, odontologo, empresario o ninguna"},
+            "genero": {"type": "string", "enum": ["m", "f"]},
+            "tratamiento": {"type": "string", "description": "doctor, doctora, señor, señora, señorita, "
+                                                             "titulo (su profesión) o nombre (solo su nombre)"},
+            "nombre": {"type": "string", "description": "Su nombre completo"}}, [], handler=s.h_trato),
+        FunctionSchema("activar_habilidad", "Solo con el jefe: activa o apaga una habilidad tras su sí o no.", {
+            "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE)},
+            "activar": {"type": "boolean"}}, ["clave", "activar"], handler=s.h_habilidad),
+        FunctionSchema("terminar_configuracion", "Solo con el jefe: guarda y devuelve lo que quedó, para leerlo.",
+                       {}, [], handler=s.h_config_fin),
         FunctionSchema("emergencia", "Quien llama tiene una emergencia: pasa la llamada al profesional YA.",
                        {"motivo": {"type": "string"}}, [], handler=s.h_emergencia),
         FunctionSchema("colgar", "Termina la llamada después de despedirte.", {}, [], handler=s.h_colgar),

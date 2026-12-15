@@ -14,6 +14,11 @@ PLANES = {
     "vip_99": {"precio": 99.00, "minutos": 130},
 }
 PLAN_POR_DEFECTO = "vip_49"
+# Recargas del mes (provisional): más caras por minuto que subir de plan, para que convenga subir.
+RECARGAS = {"30": {"precio": 29.90, "minutos": 30}, "60": {"precio": 54.90, "minutos": 60}}
+# Lo que descuenta cada aviso que la secretaria manda por su cuenta (Héctor 15-dic: también gastan).
+SEGUNDOS_RECORDATORIO = 10        # recordatorio o aviso por WhatsApp en texto
+SEGUNDOS_RECORDATORIO_VOZ = 20    # con nota de voz
 AVISO_CONSUMO = 0.8  # se avisa al cliente cuando gastó el 80 % de sus minutos
 
 DIAS = ("lun", "mar", "mie", "jue", "vie", "sab", "dom")
@@ -72,7 +77,10 @@ class Ficha:
     # "inmediato": cada mensaje llega apenas cuelga quien llamó (para quien está en ruta o sin señal).
     modo_aviso: str = "resumen"
     aviso_voz: bool = False     # además del texto, una nota de voz de la secretaria
-    hora_agenda: str = "07:30"   # WhatsApp con lo que tiene que hacer hoy
+    # Habilidades que el cliente aceptó al configurarla por voz ({"citas": False}); lo que falta = activa.
+    habilidades: dict[str, bool] = field(default_factory=dict)
+    configurada: bool = False   # False = la próxima vez que el jefe llame, entra en modo configuración
+    hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
 
     def tramos(self, dia_semana: int) -> list[Tramo]:
@@ -81,6 +89,9 @@ class Ficha:
     @property
     def minutos_plan(self) -> int:
         return PLANES.get(self.plan, PLANES[PLAN_POR_DEFECTO])["minutos"]
+
+    def activa(self, habilidad: str) -> bool:
+        return self.habilidades.get(habilidad, True)
 
     def tiene(self, producto: str) -> bool:
         return producto in self.productos
@@ -115,9 +126,14 @@ class Cita:
     id: str = ""
 
 
+# Cuánto antes se avisa cada tipo de pendiente (Héctor 15-dic): una llamada se hace en 10 minutos;
+# ir a un lugar necesita una hora por el tráfico.
+AVISO_ANTES_MIN = {"llamar": 10, "ir": 60, "hacer": 30}
+
+
 @dataclass
 class Tarea:
-    """Algo que el PROFESIONAL tiene que hacer: "llamar a Carmen Suárez el viernes por su sentencia"."""
+    """Algo que el PROFESIONAL tiene que hacer: "llamar a Carmen Suárez el viernes a las 3 de la tarde"."""
     cliente_id: str
     texto: str
     fecha: date
@@ -125,6 +141,20 @@ class Tarea:
     numero: str = ""
     hecha: bool = False
     id: str = ""
+    hora: str = ""        # "15:00"; vacío = en algún momento del día
+    tipo: str = "llamar"  # llamar | ir | hacer
+    lugar: str = ""       # "Vivaldi de Miraflores"
+    avisado: bool = False
+
+    @property
+    def avisar_min(self) -> int:
+        return AVISO_ANTES_MIN.get(self.tipo, 30)
+
+    def momento(self) -> datetime | None:
+        if not self.hora:
+            return None
+        from zoneinfo import ZoneInfo
+        return datetime.combine(self.fecha, time.fromisoformat(self.hora), ZoneInfo("America/Lima"))
 
 
 @dataclass

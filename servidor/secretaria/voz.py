@@ -26,8 +26,12 @@ Tipos de orden:
 - recado: cuando llame <nombre>, decirle <texto>. El nombre va con apellido, tal como lo dijo
   ("Juan García"): la secretaria reconoce a quien llama por nombre y apellido. Escribe el texto como lo diría la secretaria
   ("el doctor le indica que..."). Si dice un número o una clave, ponlos.
-- llamar: el JEFE tiene que llamar o hacer algo un día: nombre, texto ("llamar a Carmen Suárez por su
-  sentencia"), fecha. Si dice "yo me comunico con ella el viernes", eso es un 'llamar' además del recado.
+- llamar: el JEFE tiene que llamar a alguien: nombre, texto ("llamar a Carmen Suárez por su sentencia"),
+  fecha y, si la dice, hora (HH:MM, 24 h). "Yo me comunico con ella el viernes a las 3" es un 'llamar'
+  además del recado. Se le recuerda 10 minutos antes.
+- ir: el JEFE tiene que ir a un lugar: texto ("almuerzo con Ernesto García"), lugar ("Vivaldi de
+  Miraflores"), nombre si hay alguien, fecha y hora. Se le recuerda una hora antes por el tráfico.
+- hacer: cualquier otra cosa que el JEFE debe hacer un día (texto, fecha, hora si la dice).
 - cita: agendar a alguien: nombre, fecha, hora (HH:MM, 24 h), texto = motivo.
 - pase_directo: cuando llame <nombre>, pasarle la llamada directo. UNA orden por persona
   (ej. "mis hijos Ernesto, María y Juan" = tres órdenes; agrega el parentesco al nombre: "Ernesto (hijo)").
@@ -49,6 +53,7 @@ ESQUEMA = {
             "tipo": {"type": "STRING", "enum": list(TIPOS)},
             "nombre": {"type": "STRING"}, "numero": {"type": "STRING"}, "texto": {"type": "STRING"},
             "fecha": {"type": "STRING"}, "hora": {"type": "STRING"}, "clave": {"type": "STRING"},
+            "lugar": {"type": "STRING"},
         },
         "required": ["tipo"],
     },

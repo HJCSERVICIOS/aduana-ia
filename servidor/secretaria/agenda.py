@@ -56,12 +56,18 @@ async def reservar(libreta, ficha: Ficha, inicio: datetime, nombre: str, telefon
     return await libreta.guardar_cita(cita)
 
 
+def decir_reloj(t: datetime) -> str:
+    """'3:30 de la tarde', '1 de la tarde', '9 de la mañana'."""
+    h = t.hour % 12 or 12
+    parte = ("de la mañana" if t.hour < 12 else "del mediodía" if t.hour == 12
+             else "de la tarde" if t.hour < 19 else "de la noche")
+    minutos = f":{t.minute:02d}" if t.minute else ""
+    return f"{h}{minutos} {parte}"
+
+
 def decir_hora(t: datetime) -> str:
     """Como lo diría una secretaria: 'martes 16 a las 3:30 de la tarde'."""
-    h = t.hour % 12 or 12
-    parte = "de la mañana" if t.hour < 12 else ("de la tarde" if t.hour < 19 else "de la noche")
-    minutos = f":{t.minute:02d}" if t.minute else ""
-    return f"{DIAS_ES[t.weekday()]} {t.day} a las {h}{minutos} {parte}"
+    return f"{DIAS_ES[t.weekday()]} {t.day} a las {decir_reloj(t)}"
 
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",

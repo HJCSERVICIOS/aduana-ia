@@ -31,7 +31,9 @@ create table if not exists public.secretaria_clientes (
   pase_directo      jsonb not null default '[]'::jsonb,   -- [{"nombre":"Luisa (esposa)","numero":"9..."}]
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',
-  hora_agenda       text not null default '07:30',
+  habilidades       jsonb not null default '{}'::jsonb,  -- {"citas": false}: lo que el cliente apagó por voz
+  configurada       boolean not null default false,       -- false = la próxima llamada del jefe es para configurar
+  hora_agenda       text not null default '09:00',
   hora_resumen      text not null default '20:00',
   creado            timestamptz not null default now()
 );
@@ -64,7 +66,8 @@ create index if not exists secretaria_citas_rango on public.secretaria_citas (cl
 create table if not exists public.secretaria_uso (
   cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
   mes         text not null,                  -- '2026-12'
-  segundos    int not null default 0,
+  segundos    int not null default 0,          -- usados (llamadas + recordatorios)
+  extra       int not null default 0,          -- recargas compradas este mes
   primary key (cliente_id, mes)
 );
 
@@ -76,7 +79,11 @@ create table if not exists public.secretaria_tareas (
   fecha       date not null,
   contacto    text default '',
   numero      text default '',
-  hecha       boolean not null default false,
+  hecha       boolean not null default false,  -- hecha o vencida (pasada la hora sale de la cola)
+  hora        text default '',                 -- '15:00'; vacío = en algún momento del día
+  tipo        text not null default 'llamar' check (tipo in ('llamar', 'ir', 'hacer')),
+  lugar       text default '',
+  avisado     boolean not null default false,  -- ya se mandó el recordatorio
   creado      timestamptz not null default now()
 );
 create index if not exists secretaria_tareas_pend on public.secretaria_tareas (cliente_id, fecha) where not hecha;
@@ -104,6 +111,15 @@ returns int language sql security invoker as $$
   returning segundos;
 $$;
 
+-- Suma una recarga pagada al mes actual.
+create or replace function public.secretaria_sumar_recarga(p_cliente text, p_mes text, p_segundos int)
+returns int language sql security invoker as $$
+  insert into public.secretaria_uso (cliente_id, mes, extra)
+  values (p_cliente, p_mes, greatest(p_segundos, 0))
+  on conflict (cliente_id, mes) do update set extra = secretaria_uso.extra + excluded.extra
+  returning extra;
+$$;
+
 alter table public.secretaria_clientes enable row level security;
 alter table public.secretaria_recados  enable row level security;
 alter table public.secretaria_citas    enable row level security;
@@ -116,3 +132,5 @@ revoke all on public.secretaria_clientes, public.secretaria_recados,
               public.secretaria_tareas, public.secretaria_llamadas from public, anon, authenticated;
 revoke execute on function public.secretaria_sumar_segundos(text, text, int) from public, anon, authenticated;
 grant execute on function public.secretaria_sumar_segundos(text, text, int) to service_role;
+revoke execute on function public.secretaria_sumar_recarga(text, text, int) from public, anon, authenticated;
+grant execute on function public.secretaria_sumar_recarga(text, text, int) to service_role;
