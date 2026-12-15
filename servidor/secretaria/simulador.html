@@ -252,20 +252,30 @@ function escucharNavegador(boton, alTerminar, siFalla){
   if (OYENDO) { try { OYENDO.stop(); } catch (e) {} OYENDO = null; return; }
   if (window.speechSynthesis) speechSynthesis.cancel();
   const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  let final = '', oyo = false, arranco = false; OYENDO = rec; $(boton).textContent = '⏺️';
-  rec.onstart = () => { arranco = true; estadoMic('🎙️ Escuchando… hable ahora.'); };
-  const vigia = setTimeout(() => { if (!arranco && siFalla) { try { rec.abort(); } catch (e) {} OYENDO = null; siFalla(); } }, 3000);
-  rec.onresult = e => { oyo = true; let t = ''; for (const r of e.results) t += r[0].transcript; estadoMic('🎙️ ' + t);
-    if (e.results[e.results.length - 1].isFinal) final = t; };
-  rec.onerror = e => { clearTimeout(vigia);
-    if (siFalla && ['network','service-not-allowed','language-not-supported','audio-capture'].includes(e.error)) { OYENDO = null; $(boton).textContent = '🎙️'; siFalla(); return; }
+  let final = '', ultimo = '', oyo = false, arranco = false, cambio = false, sordo = null; OYENDO = rec; $(boton).textContent = '⏺️';
+  // Si el dictado del navegador se queda «escuchando» sin oír nada (Chrome en algunas PC: micrófono equivocado
+  // o servicio de Google sin respuesta), a los 7 s se pasa solo a GRABAR y transcribir en el servidor.
+  const cambiar = (msg) => { if (cambio) return; cambio = true; clearTimeout(vigia); clearTimeout(sordo);
+    try { rec.abort(); } catch (e) {} OYENDO = null; $(boton).textContent = '🎙️';
+    if (siFalla) { estadoMic(msg); siFalla(); } };
+  rec.onstart = () => { arranco = true; estadoMic('🎙️ Escuchando… hable ahora.');
+    sordo = setTimeout(() => { if (!oyo) cambiar('🎙️ El dictado del navegador no me oía; ahora grabo yo. Hable de nuevo, por favor.'); }, 7000); };
+  const vigia = setTimeout(() => { if (!arranco) cambiar('🎙️ Grabando… hable ahora.'); }, 3000);
+  rec.onresult = e => { oyo = true; clearTimeout(sordo); let t = ''; for (const r of e.results) t += r[0].transcript; ultimo = t;
+    estadoMic('🎙️ ' + t); if (e.results[e.results.length - 1].isFinal) final = t; };
+  rec.onerror = e => { if (cambio) return; clearTimeout(vigia); clearTimeout(sordo);
+    if (siFalla && ['network','service-not-allowed','language-not-supported','audio-capture','no-speech'].includes(e.error)) {
+      cambiar(e.error === 'no-speech' ? '🎙️ No le oí por el dictado; ahora grabo yo. Hable de nuevo, por favor.' : '🎙️ Grabando… hable ahora.'); return; }
     const m = {'not-allowed':'El navegador no tiene permiso para el micrófono. Toque el candado 🔒 junto a la dirección → Permisos → Micrófono → Permitir, y recargue la página.',
       'service-not-allowed':'El navegador no deja usar el dictado. En iPhone: Ajustes → General → Teclado → activar Dictado, y use Safari.',
       'no-speech':'No le oí. Toque 🎙️ y hable apenas aparezca «Escuchando».', 'audio-capture':'No encuentro micrófono en este equipo.',
       'network':'El dictado del navegador necesita internet; revise la conexión.', 'aborted':''}[e.error];
     estadoMic(m === undefined ? 'Error del micrófono: ' + e.error : m, m !== ''); };
-  rec.onend = () => { clearTimeout(vigia); $(boton).textContent = '🎙️'; OYENDO = null; const t = final.trim();
-    if (t) { estadoMic(''); alTerminar(t); } else if (oyo) estadoMic(''); };
+  rec.onend = () => { clearTimeout(vigia); clearTimeout(sordo); if (cambio) return; $(boton).textContent = '🎙️'; OYENDO = null;
+    const t = (final || ultimo).trim();   // a veces Chrome corta sin marcar «final»: vale lo último que oyó
+    if (t) { estadoMic(''); alTerminar(t); }
+    else if (siFalla && arranco) cambiar('🎙️ No le oí por el dictado; ahora grabo yo. Hable de nuevo, por favor.');
+    else estadoMic(''); };
   try { rec.start(); } catch (e) { estadoMic('No pude abrir el micrófono: ' + e.message, true); OYENDO = null; $(boton).textContent = '🎙️'; }
 }
 // 🎙️ Graba con el micrófono del celular y el servidor lo transcribe (funciona en Chrome, Safari y otros).
