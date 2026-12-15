@@ -494,6 +494,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 "audio": await aviso_voz.sintetizar(texto)}
 
     async def _ordenes_con_ia(ficha: Ficha, texto: str = "", audio: bytes = b"", tipo_audio: str = "") -> dict:
+        if texto and not audio:   # las órdenes de siempre se entienden sin IA (gratis, al instante)
+            from .ordenes_simples import interpretar as sin_ia
+            simples = sin_ia(texto, datetime.now(LIMA))
+            if simples:
+                hechas = await aplicar(libreta(), ficha, simples)
+                return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
         if not config.google_api_key:
             raise HTTPException(503, "Falta GOOGLE_API_KEY para entender órdenes libres")
         ordenes = await voz.interpretar(config.google_api_key, ficha, datetime.now(LIMA),

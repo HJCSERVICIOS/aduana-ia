@@ -1080,3 +1080,22 @@ def test_vendedor_da_de_alta_por_whatsapp():
     assert "ya usó su prueba" in r.json()["respuesta"]
     assert "Listo para cobrar" in c.post("/secretaria/vendedor/whatsapp",
                                          json={"celular": "955111222", "texto": "mi cuenta"}).json()["respuesta"]
+
+
+def test_ordenes_sin_ia_por_whatsapp():
+    from fastapi.testclient import TestClient
+    from secretaria import simulador
+    simulador._qr_de_ejemplo()
+    c = TestClient(simulador.crear_app())
+    c.post("/secretaria/fichas", json={"cliente_id": "a", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+                                       "tratamiento": "doctor", "movil": "911111111", "dni": "11111111", "plan": "prueba"})
+    r = c.post("/secretaria/whatsapp", json={"cliente_id": "a", "texto": "Si me llama Carmen Suárez dile que la "
+                                             "sentencia sale el jueves; yo la llamo el viernes a las 10"}).json()
+    assert "Recado para Carmen Suárez" in r["respuesta"] and "a las 10" in r["respuesta"]
+    r = c.post("/secretaria/whatsapp", json={"cliente_id": "a", "texto": "pase directo a mi esposa Luisa Pérez 987654321"})
+    assert "Luisa Pérez" in r.json()["respuesta"]
+    g = c.post("/simulador/llamada", json={"cliente_id": "a", "numero": "987654321", "segundos": 30}).json()["guion"]
+    assert "Pase directo" in g[0]
+    g = c.post("/simulador/llamada", json={"cliente_id": "a", "numero": "944", "nombre": "Carmen Suárez",
+                                           "segundos": 40}).json()["guion"]
+    assert any("la sentencia sale el jueves" in x for x in g)

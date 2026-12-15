@@ -117,9 +117,10 @@
   <section class="telefonos">
     <div class="tel"><div class="barra">📱 Cliente <select id="sel_cliente" onchange="pintar()"></select></div>
       <div class="chat" id="chat_cliente"></div>
-      <div class="escribir"><input id="wa_texto" placeholder="Escribir a la secretaria… (ej. plan 59)" onkeydown="if(event.key==='Enter')wa()"><button onclick="wa()">➤</button></div>
+      <div class="escribir"><input id="wa_texto" placeholder="Escribir a la secretaria… (ej. plan 59)" onkeydown="if(event.key==='Enter')wa()"><button onclick="wa()">➤</button><button id="wa_mic" title="Nota de voz (dictar)" onclick="dictar()">🎙️</button></div>
       <div class="ayuda" style="color:#bbb;padding:6px 4px">Pruebe: <i>minutos</i>, <i>plan 75</i>, <i>recargar 30</i>, <i>subir plan</i>, <i>llámame ingeniero</i>, <i>escuchar saludo</i>,
-        <i>recado para Carmen Suárez: su sentencia sale el martes</i>, <i>aviso: viajo a Chiclayo, regreso a las 9 pm</i>, <i>resumen</i>, <i>agenda</i></div></div>
+        <i>Si me llama Carmen Suárez dile que su sentencia sale el jueves; yo la llamo el viernes a las 10</i>, <i>recuérdame llamar a Pedro Ruiz mañana a las 3 pm</i>,
+        <i>pase directo a mi esposa Luisa Pérez 987654321</i>, <i>hoy no atiendo, estoy en Chiclayo hasta las 6 pm</i>, <i>resumen</i>, <i>agenda</i>. 🎙️ = nota de voz.</div></div>
     <div class="tel"><div class="barra">📱 Vendedor <select id="sel_vend" onchange="pintar()"></select></div>
       <div class="chat" id="chat_vend"></div>
       <div class="escribir"><input id="wv_texto" placeholder="alta Juan Guevara, ingeniero, 987654321, 41234567" onkeydown="if(event.key==='Enter')wv()"><button onclick="wv()">➤</button></div>
@@ -205,6 +206,12 @@ async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre
 async function cfgResponder(texto){ const c = cliente(); const t = (texto || $('cfg_txt').value).trim(); if (!t || !c) return; $('cfg_txt').value='';
   if (window.speechSynthesis) speechSynthesis.cancel();
   const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); await cargar(); }
+function dictar(){
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) return alert('Este navegador no reconoce voz. Use Chrome, o escriba.');
+  const rec = new R(); rec.lang = 'es-PE'; $('wa_mic').textContent = '⏺️';
+  rec.onresult = e => { $('wa_texto').value = e.results[0][0].transcript; wa(); }; rec.onend = () => $('wa_mic').textContent = '🎙️'; rec.start();
+}
 function cfgMic(){
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!R) return alert('Este navegador no reconoce voz. Use Chrome, o escriba la respuesta.');
