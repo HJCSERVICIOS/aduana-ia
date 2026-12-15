@@ -714,7 +714,7 @@ def test_prueba_gratis_15_min_7_dias():
     vencida = correr(minutos.saldo(lib, f, LUNES_8AM + timedelta(days=7)))
     assert vencida.agotado                                     # a los 7 días, al buzón
     texto = correr(minutos.mensaje_minutos_bajos(lib, f, vencida, "Doctor"))
-    assert "terminó su prueba gratis" in texto and "45 min al mes por S/59,90" in texto
+    assert "terminó la prueba gratis de su secretaria personal" in texto and "45 min al mes por S/59,90" in texto
 
 
 # ---------- comisiones de vendedores (Héctor 15-dic 8:24) ----------
@@ -858,7 +858,7 @@ def test_yape_se_concilia_solo_con_captura_y_aviso():
     # 2) El doctor manda la captura desde su celular (aquí la "lectura" de Gemini ya hecha).
     correr(lib.guardar_yapeo(yape.Yapeo(75.90, "Juan C. Guevara R.", "987654321", "", datetime.now(LIMA), "captura")))
     hechos = _conciliar_para_prueba(cli)
-    assert hechos and hechos[0]["plan"] == "vip_75" and "activa hasta" in hechos[0]["al_doctor"]
+    assert hechos and hechos[0]["plan"] == "vip_75" and "Su secretaria personal queda activa 30 días" in hechos[0]["al_doctor"] and "con 57 minutos" in hechos[0]["al_doctor"]
     comision = [d for e, d in eventos if e == "secretaria_comision"][-1]["texto"]
     assert comision.startswith("💼 Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90.")
     assert "residual de S/3,22 ya está en su lista" in comision

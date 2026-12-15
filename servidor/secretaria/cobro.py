@@ -76,7 +76,7 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     cuando = "hoy" if vence == hoy else f"el {vence.strftime('%d/%m')}"
     a_quien = f" a nombre de {YAPE_TITULAR}" if YAPE_TITULAR else ""
     numero = f" ({YAPE_NUMERO})" if YAPE_NUMERO else ""
-    texto = (f"💜 {vocativo}, su asistente virtual vence {cuando}. Para que siga contestando sus llamadas, "
+    texto = (f"💜 {vocativo}, su secretaria personal vence {cuando}. Para que siga contestando sus llamadas, "
              f"yapee {monto} al Yape de la imagen{numero}{a_quien} y mándeme aquí la captura del Yapeo. "
              f"Apenas la vea, le activo su mes. ¡Gracias!")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto, "imagen": YAPE_QR,

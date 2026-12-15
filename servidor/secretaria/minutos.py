@@ -126,8 +126,8 @@ async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) 
     """El WhatsApp de 'se le están acabando sus minutos' (Héctor 15-dic)."""
     if PLANES.get(ficha.plan, {}).get("prueba"):
         vip = PLANES["vip_59"]
-        return (f"⏳ {vocativo}, {'terminó' if s.agotado else 'está por terminar'} su prueba gratis de su "
-                f"asistente virtual. Para que siga contestando sus llamadas, pase a VIP: {vip['minutos']} min al mes "
+        return (f"⏳ {vocativo}, {'terminó' if s.agotado else 'está por terminar'} la prueba gratis de su "
+                f"secretaria personal. Para que siga contestando sus llamadas, pase a VIP: {vip['minutos']} min al mes "
                 f"por {soles(vip['precio'])} → escriba «subir plan». Mientras tanto, las llamadas van a su buzón.")
     ilimitado = PLANES.get(ficha.plan, {}).get("ilimitado")
     if ilimitado:   # uso justo: no se le vende nada, se le avisa y se revisa su caso

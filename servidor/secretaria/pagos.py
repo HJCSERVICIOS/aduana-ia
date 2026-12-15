@@ -19,15 +19,21 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
     plan_base = ficha.plan if recarga else plan
     movs = comisiones.calcular(ficha, plan_base, monto, previos, ahora, recarga=bool(recarga))
     await lib.registrar_pago(ficha.cliente_id, "recarga_" + recarga if recarga else plan, monto, ahora, movs, operacion)
+    from .aviso_voz import vocativo
+    from .modelos import PLANES, RECARGAS
+    trato = vocativo(ficha)
     if recarga:
-        await minutos.recargar(lib, ficha, recarga)
-        al_doctor = f"✅ Recibí su Yape de {minutos.soles(monto)}. Se sumaron sus minutos de recarga."
+        s = await minutos.recargar(lib, ficha, recarga)
+        al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. Le sumé {RECARGAS[recarga]['minutos']} "
+                     f"minutos; ahora tiene {minutos.decir_tiempo(s.queda_s)} para este mes.")
     else:
         ficha.plan = plan
         ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)
         await lib.guardar_ficha(ficha)
-        hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m")
-        al_doctor = f"✅ Recibí su Yape de {minutos.soles(monto)}. Su asistente virtual queda activa hasta el {hasta}."
+        hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y")
+        mins = PLANES[plan]["minutos"]
+        al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. Su secretaria personal queda activa "
+                     f"30 días, hasta el {hasta}, con {mins} minutos para atender sus llamadas.")
     await avisos.enviar("secretaria_pago_recibido", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
                                                      "texto": al_doctor})
     if movs:
