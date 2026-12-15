@@ -76,6 +76,8 @@ class Config:
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
+    # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
+    secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")
 
 
 config = Config()

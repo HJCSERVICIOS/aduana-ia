@@ -119,6 +119,8 @@ class Conversacion:
     dialogo: list[dict] = field(default_factory=list)
     terminada: bool = False
     orden: str = ""                             # indicación del jefe que el simulador debe ejecutar
+    j: int = 0                                  # pago que se está preguntando
+    pago_si: bool = False                       # dijo que sí, falta el día
 
     def dice(self, quien: str, texto: str):
         self.dialogo.append({"de": quien, "texto": texto})
@@ -249,6 +251,15 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
                 c.paso = "hora"
                 return c
             configuracion.activar(ficha, h.clave, r)
+            if h.clave == "cumpleanos" and r:
+                c.dice("secretaria", "Perfecto. ¿Me dice el cumpleaños de algún familiar o amigo? Por ejemplo: «mi "
+                                     "mamá, el 3 de mayo». Si prefiere después, diga «después».")
+                c.paso = "cumple"
+                return c
+            if h.clave == "pagos" and r:     # Héctor 22:50: uno por uno, sí/no y qué día
+                c.dice("secretaria", "Perfecto. Le voy a preguntar por sus pagos, uno por uno.")
+                c.paso, c.j = "pagos", 0
+                return _preguntar_pago(c)
             if h.clave == "citas":
                 c.dice("secretaria", "Perfecto: las agendo yo y le aviso." if r else
                        "Entendido: antes de confirmar cada una se la consulto, para que me diga la hora, el lugar "
@@ -260,6 +271,24 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             _ofrecer(c, ficha)
             return c
         return _cerrar_habilidades(c, ficha)
+    if c.paso == "cumple":
+        from . import cumpleanos
+        dato = cumpleanos.leer(texto, suelto=True)
+        if dato:
+            c.dice("secretaria", cumpleanos.anotar(ficha, *dato)[2:] + ". ¿Otro?")
+            return c
+        if _es_no_mas(texto) or re.search(r"despues|luego|otro dia|mas tarde", _llano(texto)):
+            c.dice("secretaria", "Listo. De a pocos le iré pidiendo más fechas.")
+            c.paso = "habilidad"
+            c.i += 1
+            if c.i < len(configuracion.HABILIDADES):
+                _ofrecer(c, ficha)
+                return c
+            return _cerrar_habilidades(c, ficha)
+        c.dice("secretaria", "No le entendí la fecha. Dígame, por ejemplo: «mi hermana Rosa, el 12 de marzo».")
+        return c
+    if c.paso == "pagos":
+        return _responder_pago(c, ficha, texto)
     if c.paso == "hora":
         h = configuracion.HABILIDADES[c.i]
         hhmm = configuracion.leer_hora(texto)
@@ -285,6 +314,69 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.orden = texto          # el simulador la ejecuta y contesta con lo que anotó
         return c
     c.dice("secretaria", "La configuración ya terminó. Para cambiar algo, vuelva a escribir «configurar».")
+    return c
+
+
+def _de(cosa: str) -> str:
+    return "del " + cosa[3:] if cosa.startswith("el ") else "de " + cosa
+
+
+def _preguntar_pago(c: Conversacion) -> Conversacion:
+    from .pagos_mes import COMUNES
+    if c.j < len(COMUNES):
+        c.dice("secretaria", f"¿Le recuerdo {COMUNES[c.j][1]}? Si es sí, dígame qué día del mes lo paga.")
+    else:
+        c.dice("secretaria", "¿Qué otros pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un "
+                             "día antes. Por ejemplo: «el gimnasio el 20». Si no hay más, diga «no».")
+    return c
+
+
+def _responder_pago(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
+    from .pagos_mes import COMUNES
+    t = _llano(texto)
+    m = re.search(r"\b(\d{1,2})\b", t)
+    dia = int(m.group(1)) if m and 1 <= int(m.group(1)) <= 31 else None
+    if c.j >= len(COMUNES):                    # «otro pago»: texto libre con su día
+        if _es_no_mas(texto) and not dia:
+            c.dice("secretaria", "Listo. Y el sueldo de su secretaria se lo recuerdo yo sola, unos días antes.")
+            c.paso = "habilidad"
+            c.i += 1
+            if c.i < len(configuracion.HABILIDADES):
+                _ofrecer(c, ficha)
+                return c
+            return _cerrar_habilidades(c, ficha)
+        if not dia:
+            c.dice("secretaria", "¿Qué día del mes lo paga?")
+            return c
+        que = re.sub(r"(?i)\b(el\s+)?(d[ií]a\s+)?\d{1,2}\b|\bde cada mes\b|\bcada\b", "", texto).strip(" ,.")
+        que = re.sub(r"(?i)^(s[ií],?\s*)?(el pago de(l)?|pagar|pago( de(l)?)?)\s*", "", que).strip()
+        c.dice("secretaria", configuracion.anotar_pago(ficha, dia, "pagar " + que if que else "su pago")[2:] + ". ¿Otro más?")
+        return c
+    if re.search(r"no (me )?acuerdo|no (lo )?se\b|no recuerdo|no tengo la fecha|despues te digo|luego le digo", t):
+        if COMUNES[c.j][0] not in ficha.pagos_sin_fecha:      # Héctor 22:51: mañana se la vuelvo a pedir
+            ficha.pagos_sin_fecha.append(COMUNES[c.j][0])
+        ficha.habilidades["pagos"] = True
+        c.dice("secretaria", f"No se preocupe: mañana le recuerdo que me dé la fecha {_de(COMUNES[c.j][1])}.")
+        c.j += 1
+        c.pago_si = False
+        return _preguntar_pago(c)
+    r = si_o_no(texto)
+    if r is False and not dia:
+        c.j += 1
+        c.pago_si = False
+        return _preguntar_pago(c)
+    if dia:
+        configuracion.anotar_pago(ficha, dia, COMUNES[c.j][2])
+        c.dice("secretaria", f"Anotado: el {dia} de cada mes.")
+        c.j += 1
+        c.pago_si = False
+        return _preguntar_pago(c)
+    if r or c.pago_si:
+        c.pago_si = True
+        c.dice("secretaria", "¿Qué día del mes lo paga? Si no se acuerda, dígame «no me acuerdo» y mañana se lo "
+                             "vuelvo a preguntar.")
+        return c
+    c.dice("secretaria", f"¿Le recuerdo {COMUNES[c.j][1]}? Dígame sí y el día, o no.")
     return c
 
 

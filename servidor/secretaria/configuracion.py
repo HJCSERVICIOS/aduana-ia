@@ -57,9 +57,20 @@ HABILIDADES: tuple[Habilidad, ...] = (
               "ejemplo, si un amigo lo llama para la pichanga de mañana, yo le pregunto a usted qué le digo y se lo "
               "hago llegar.",
               "Enviar mensajes por orden suya a clientes, amistades y familia", _marcar("enviar_mensajes")),
-    Habilidad("filtro", "Activo la función de cortar las llamadas de bots de cobranza, vendedores de telefonía, "
-              "de seguros y demás llamadas que solo le quitan tiempo y no son productivas.",
-              "Cortar bots, cobranzas y vendedores", _marcar("filtro")),
+    Habilidad("filtro", "Activo la función de cortar las llamadas grabadas y los robots de cobranza y de ventas, "
+              "que solo le quitan tiempo.",
+              "Cortar robots y llamadas grabadas", _marcar("filtro")),
+    Habilidad("empresas", "Activo la función de atender a los bancos, seguros y empresas que lo llamen: les "
+              "pregunto para qué llaman y se lo cuento en su resumen. Si la misma empresa llama varias veces, le "
+              "pregunto a usted qué les digo.",
+              "Atender bancos, seguros y empresas", _marcar("empresas")),
+    Habilidad("pagos", "Yo soy también su recordatoria. Activo la función para recordarle sus pagos de cada mes, "
+              "un día antes, en la mañana: teléfono, internet, luz, pensión de sus hijos y lo que "
+              "usted me diga.",
+              "Recordarle sus pagos de cada mes", _marcar("pagos")),
+    Habilidad("cumpleanos", "Activo la función para recordarle los cumpleaños de sus familiares y amigos, un día "
+              "antes y el mismo día. De a pocos le iré pidiendo las fechas.",
+              "Recordarle cumpleaños de familia y amigos", _marcar("cumpleanos")),
     Habilidad("aviso_inmediato", "Activo la función para mandarle por WhatsApp, apenas alguien deje un mensaje, "
               "una nota de voz mía con el mensaje. Si no, se lo doy en el resumen de la noche.",
               "Avisarle al instante, con nota de voz", _al_instante),
@@ -180,6 +191,27 @@ def resumen(ficha: Ficha) -> str:
     return "\n".join(lineas)
 
 
+from .pagos_mes import COMUNES as COMUNES_PAGOS  # noqa: E402
+
+
+def anotar_pago(ficha: Ficha, dia: int, texto: str, solo: bool = False) -> str:
+    dia = int(dia)
+    if dia == 0:            # no recuerda la fecha: se le pide otra vez mañana (Héctor 22:51)
+        from .pagos_mes import COMUNES
+        clave = next((c for c, _, hacer in COMUNES if hacer == texto.strip() or c in texto.lower()), "")
+        if clave and clave not in ficha.pagos_sin_fecha:
+            ficha.pagos_sin_fecha.append(clave)
+        ficha.habilidades["pagos"] = True
+        return f"❓ {texto.strip()}: mañana le pido la fecha"
+    if not 1 <= dia <= 31 or not texto.strip():
+        raise ValueError("Necesito el día (1 a 31) y qué hay que pagar")
+    nuevo = {"dia": dia, "texto": texto.strip(), **({"solo": True} if solo else {})}
+    ficha.pagos_mes = [p for p in ficha.pagos_mes if p.get("texto") != texto.strip()] + [nuevo]
+    ficha.habilidades["pagos"] = True
+    cuando = "ese día en la mañana" if solo else "un día antes, en la mañana"
+    return f"💳 El {dia} de cada mes: {texto.strip()} (se lo recuerdo {cuando})"
+
+
 def instrucciones_configuracion(ficha: Ficha) -> str:
     ofertas = "\n".join(f"   {i}. [{h.clave}] \"{oferta(h, ficha)}\"" for i, h in enumerate(HABILIDADES, 1))
     return f"""\
@@ -202,6 +234,12 @@ y espera su respuesta antes de seguir. Frases cortas.
    Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
    La de agenda es la MÁS importante: sé redundante. Si duda, explícale otra vez que tú manejas su agenda y
    que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo sola o se las consulto a usted?".
+   Si activó "pagos", recorre UNO POR UNO: {", ".join(x[1] for x in COMUNES_PAGOS)}: "¿Le recuerdo {{el pago}}?
+   ¿Qué día del mes lo paga?". Con cada sí y su día llama a anotar_pago (dia, texto). Si no recuerda la fecha,
+   llama a anotar_pago con dia 0 y dile "mañana le recuerdo que me dé la fecha". Luego pregunta: "¿Qué otros
+   pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un día antes." Dile que el sueldo de su secretaria se lo recuerdas tú sola, unos días antes.
+   Si activó "cumpleanos", pídele uno o dos ("¿Me dice el cumpleaños de algún familiar? Por ejemplo, el de su
+   mamá") y anótalos con anotar_cumpleanos; dile que de a pocos le irás pidiendo más.
 4. Cuéntale: "{EMERGENCIAS}" y repítele: "{recordatorio_agenda(ficha)}"
 5. Pregúntale si quiere dejarte alguna indicación (una cita de alguien, un recado, un pendiente) y tómala
    con dar_ordenes. Repite hasta que diga que no.

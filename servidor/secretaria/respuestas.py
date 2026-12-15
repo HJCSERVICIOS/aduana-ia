@@ -75,8 +75,20 @@ def _saludo_hora(ahora: datetime) -> str:
 
 async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, ahora: datetime) -> bool:
     """Después de una llamada: si el mensaje trae preguntas, se las pasa al jefe. True si preguntó."""
-    if not nombre or nombre == "usted" or not tiene_pregunta(mensaje) or not f.activa("recados"):
+    if not nombre or nombre == "usted" or not f.activa("recados"):
         return False
+    from . import pagos_mes
+    empresa = pagos_mes.empresa_de(f"{nombre} {mensaje}")
+    if empresa:
+        return await _anotar_empresa(lib, avisos, f, empresa, numero, mensaje, ahora)
+    if not tiene_pregunta(mensaje):
+        oferta = ofrecer_recordatorio(f, mensaje, nombre)   # "los 12 la pensión de los chicos" → ¿le recuerdo el 11?
+        if not oferta:
+            return False
+        await lib.guardar_ficha(f)
+        texto = f"{vocativo(f)}, llamó {la_persona(nombre)} y dijo: «{mensaje}».{oferta}"
+        await _mandar_pregunta(lib, avisos, f, nombre, numero, texto, ahora)
+        return True
     f.por_responder = [x for x in f.por_responder if x.get("respuesta") == ""][-MAX_PENDIENTES + 1:]
     personal = es_personal(mensaje)
     f.por_responder.append({"nombre": nombre, "numero": numero, "mensaje": mensaje[:300],
@@ -88,6 +100,11 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     else:
         texto = (f"{vocativo(f)}, lo llamó {la_persona(nombre)} a las {ahora:%H:%M} y dejó este mensaje: «{mensaje}». "
                  f"¿Qué le respondo cuando vuelva a llamar? Deme esa orden, por favor: escríbame o mándeme un audio.")
+    await _mandar_pregunta(lib, avisos, f, nombre, numero, texto, ahora)
+    return True
+
+
+async def _mandar_pregunta(lib, avisos, f: Ficha, nombre: str, numero: str, texto: str, ahora: datetime):
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP, ventana_abierta
     extra = 0 if ventana_abierta(f, ahora) else SEGUNDOS_PLANTILLA_WHATSAPP
     await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA + extra)
@@ -95,6 +112,28 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
                                                     "texto": texto, "plantilla": bool(extra),
                                                     # en la ventana va también como nota de voz: se prefiere oír
                                                     **({} if extra else {"voz": texto})})
+    return True
+
+
+async def _anotar_empresa(lib, avisos, f: Ficha, empresa: str, numero: str, mensaje: str, ahora: datetime) -> bool:
+    """Héctor 22:49: bancos y seguros no se cortan; van al resumen. Si la misma empresa llama 3 veces en 30 días,
+    se le pregunta qué decirles («córtales» o, por ejemplo, «que pago el 14 de cada mes»)."""
+    from datetime import timedelta
+    from . import pagos_mes
+    if not f.activa("empresas") or empresa in f.respuestas_empresa or \
+            any(x.get("empresa") and x["nombre"] == empresa for x in f.por_responder):
+        return False
+    veces = sum(1 for x in await lib.llamadas_desde(f.cliente_id, ahora - timedelta(days=30))
+                if pagos_mes.empresa_de(f"{x.nombre} {x.detalle}") == empresa)
+    if veces < pagos_mes.VECES_PARA_PREGUNTAR:
+        return False
+    tema = " por el tema de sus tarjetas de crédito" if re.search(r"(?i)tarjeta", mensaje) else f" («{mensaje}»)"
+    f.por_responder.append({"nombre": empresa, "numero": numero, "mensaje": mensaje[:300], "fecha": ahora.isoformat(),
+                            "respuesta": "", "empresa": True})
+    await lib.guardar_ficha(f)
+    texto = (f"{vocativo(f)}, he recibido {veces} llamadas de {empresa}{tema}. ¿Qué les digo cuando llamen? Por "
+             "ejemplo: «córtales», o «que pago el 14 de cada mes».")
+    await _mandar_pregunta(lib, avisos, f, empresa, numero, texto, ahora)
     return True
 
 
@@ -128,6 +167,9 @@ async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: b
     porque llamó): no se espera a que vuelva a llamar. «Llámala y dile que…» = la central la llama.
     libre=False: solo atiende la dirección que se le pidió (el texto libre puede ser otra orden)."""
     trato = vocativo(f)
+    r = await _pagos(lib, f, texto, ahora)
+    if r:
+        return r
     if f.por_confirmar:
         r = await _confirmar(lib, avisos, f, texto, ahora)
         if r:
@@ -153,6 +195,20 @@ async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: b
                    r"(\s+(a\s+)?(ella|[eé]l))?\s+)?(que\s+)?", "", _LLAMALA.sub("", texto)).strip()
     if len(dicho) < 3 and not re.match(r"(?i)^(s[ií]|no)[.!]*$", dicho):
         return None
+    if pendiente.get("empresa"):
+        f.por_responder = [x for x in f.por_responder if x is not pendiente]
+        emp = pendiente["nombre"]
+        if re.search(r"(?i)c[oó]rta|cuelga|no les respondas|no les digas nada|no contestes|b[oó]tal", dicho):
+            f.respuestas_empresa[emp] = "córtales"
+            r = f"Listo. Cuando llame {emp}, les digo que usted no atiende esa llamada y corto."
+        else:
+            dicho = dicho[:1].upper() + dicho[1:]
+            f.respuestas_empresa[emp] = dicho
+            r = f"Listo. Cuando llame {emp}, les diré: «{dicho}»." + ofrecer_recordatorio(
+                f, f"{dicho} {pendiente['mensaje']}", emp)
+        await lib.guardar_ficha(f)
+        await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+        return {"respuesta": r, "voz": r}
     if re.match(r"(?i)^(que\s+)?(me\s+llame|llame|me\s+devuelva|p[aá]same\s+su\s+llamada|pasa(me|la)\b)", dicho):
         # "dile que me llame": se le avisa y su próxima llamada pasa directo, sin secretaria (hasta mañana)
         from datetime import timedelta
@@ -171,6 +227,7 @@ async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: b
                    r"confirme|est[eé])\b", lambda m: ". Por favor, " + m.group(1).lower(), dicho)
     dicho = dicho.rstrip() + ("" if dicho.rstrip().endswith((".", "!", "?")) else ".")
     pendiente["respuesta"], pendiente["llamar"] = dicho, llamar
+    pendiente["oferta_pago"] = ofrecer_recordatorio(f, f"{dicho} {pendiente['mensaje']}", pendiente["nombre"])
     lugar = _lugar(f, dicho)
     if lugar:
         pendiente["respuesta"] += f" Dirección: {lugar}."
@@ -205,8 +262,9 @@ async def _avisar(lib, avisos, f: Ficha, p: dict, ahora: datetime) -> dict:
         r = await devolver_llamada(lib, avisos, f, p, ahora)
     else:
         r = await avisar_por_whatsapp(lib, avisos, f, p, ahora)
-    if pase:
-        r = {**r, "respuesta": r["respuesta"] + pase, "voz": r["voz"] + pase}
+    extra = pase + p.get("oferta_pago", "")
+    if extra:
+        r = {**r, "respuesta": r["respuesta"] + extra, "voz": r["voz"] + extra}
     return r
 
 
@@ -384,8 +442,69 @@ async def insistir(lib, avisos, f: Ficha, ahora: datetime, cada_min: int | None 
                                                         "numero": pregunta["numero"], "texto": texto, "voz": texto})
         return True
     texto = frase_seguimiento(f)
+    if f.activa("cumpleanos") and f.pidio_cumple != ahora.date().isoformat():
+        from . import cumpleanos
+        extra = cumpleanos.pedido(f)
+        if extra:
+            texto += extra
+            f.pidio_cumple = ahora.date().isoformat()
+            await lib.guardar_ficha(f)
     if SEGUNDOS_SEGUIMIENTO:
         await minutos.cobrar_lectura(lib, f, texto, ahora, "seguimiento «¿cómo vamos?»", SEGUNDOS_SEGUIMIENTO)
     await avisos.enviar("secretaria_seguimiento", {"cliente_id": f.cliente_id, "texto": texto, "voz": texto,
                                                    "botones": BOTONES_SEGUIMIENTO})
     return True
+
+
+# ---------------- pagos de cada mes y empresas (Héctor 22:49–22:51) ----------------
+
+async def _pagos(lib, f: Ficha, texto: str, ahora: datetime) -> dict | None:
+    from . import configuracion, pagos_mes
+    t = _llano(re.sub(r"^[^\w¡¿]+", "", texto))
+    if f.ofrecer_pago:
+        o = f.ofrecer_pago
+        if re.match(r"^(si|claro|ok|dale|ya|por favor|hazme recordar|recuerdame|perfecto)", t):
+            f.ofrecer_pago = {}
+            hecho = configuracion.anotar_pago(f, o["dia"], o["texto"], solo=True)
+            await lib.guardar_ficha(f)
+            r = f"Listo, {vocativo(f, inicio=False)}. {hecho[2:]}."
+            await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+            return {"respuesta": r, "voz": r}
+        if re.match(r"^(no|no gracias|ahora no|nada)\b", t):
+            f.ofrecer_pago = {}
+            await lib.guardar_ficha(f)
+            r = "Entendido, no se lo recuerdo."
+            return {"respuesta": r, "voz": r}
+    from . import cumpleanos
+    cumple = cumpleanos.leer(texto)
+    if cumple:
+        hecho = cumpleanos.anotar(f, *cumple)
+        await lib.guardar_ficha(f)
+        r = f"Listo, {vocativo(f, inicio=False)}. {hecho[2:]}."
+        await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+        return {"respuesta": r, "voz": r}
+    orden = pagos_mes.leer_orden(texto)
+    hecho = None
+    if orden:
+        hecho = configuracion.anotar_pago(f, orden[0], orden[1], solo=True)
+    else:
+        hecho = pagos_mes.completar_fecha(f, texto)
+    if not hecho:
+        return None
+    await lib.guardar_ficha(f)
+    r = f"Listo, {vocativo(f, inicio=False)}. {hecho[2:]}."
+    await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+    return {"respuesta": r, "voz": r}
+
+
+def ofrecer_recordatorio(f: Ficha, texto: str, quien: str = "") -> str:
+    """Si en la respuesta o el mensaje hay un pago con día, ofrece recordárselo cada mes el día antes."""
+    from . import pagos_mes
+    dia = pagos_mes.dia_de_pago(texto)
+    if not dia or not f.activa("pagos"):
+        return ""
+    aviso = dia - 1 if dia > 1 else dia
+    que = pagos_mes.concepto(texto, quien)
+    hacer = ("pasar " if que.startswith("la pensión") else "pagar ") + que
+    f.ofrecer_pago = {"dia": aviso, "texto": hacer}
+    return f" ¿Desea que le recuerde el día {aviso} de cada mes que tiene que {hacer}, para que no se le olvide?"

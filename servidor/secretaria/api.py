@@ -466,6 +466,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
         if r_:   # la dirección de la cita que le pidió la secretaria: con eso le escribe a quien llamó
             return r_
+        if re.fullmatch(r"(mi )?(calendario|agenda en (mi )?calendario|google calendar)[.!?]*", m.texto.strip().lower()):
+            from . import calendario
+            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token)
+            return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
+                                 f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
+                                 "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo."}
         if m.texto.strip() == "👍 Todo bien":
             return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}
         if m.texto.strip() == "⏱️ Mis minutos":
@@ -688,6 +694,21 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         hoy = datetime.now(LIMA).date()
         return {"agenda": await agenda_de_hoy(libreta(), ficha, hoy),
                 "resumen": await resumen_del_dia(libreta(), ficha, hoy)}
+
+    @r.get("/calendario/{cliente_id}.ics")
+    async def calendario_ics(cliente_id: str, k: str = ""):
+        """Calendario de solo lectura para Google Calendar / iPhone. La clave va en el enlace (no el API_TOKEN)."""
+        import hmac as _hmac
+        from datetime import timedelta
+        from . import calendario
+        if not _hmac.compare_digest(k, calendario.clave(cliente_id, config.api_token)):
+            raise HTTPException(404, "No existe")
+        ficha = await ficha_o_404(cliente_id)
+        lib = libreta()
+        ahora = datetime.now(LIMA)
+        citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))
+        tareas = await lib.tareas_entre(cliente_id, ahora.date() - timedelta(days=7), ahora.date() + timedelta(days=120))
+        return Response(calendario.armar(ficha, citas, tareas, ahora.date()), media_type="text/calendar; charset=utf-8")
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):

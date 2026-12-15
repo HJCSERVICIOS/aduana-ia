@@ -85,6 +85,14 @@ class Ficha:
     # Citas o reuniones que pidieron y esperan el OK del jefe: [{"cita_id", "nombre", "numero", "inicio", "motivo",
     #   "fecha"}]
     por_confirmar: list[dict] = field(default_factory=list)
+    # Pagos de cada mes que la secretaria le recuerda la mañana de ese día: [{"dia": 11, "texto": "pagar la
+    # pensión de sus hijos"}] (pagos_mes.py). Y lo que se les dice a empresas que llaman: {"BBVA": "córtales"|texto}
+    pagos_mes: list[dict] = field(default_factory=list)
+    respuestas_empresa: dict[str, str] = field(default_factory=dict)
+    ofrecer_pago: dict = field(default_factory=dict)
+    pagos_sin_fecha: list[str] = field(default_factory=list)
+    cumpleanos: list[dict] = field(default_factory=list)   # [{"nombre": "su mamá", "dia": 3, "mes": 5}]
+    pidio_cumple: str = ""      # AAAA-MM-DD: ese día ya le pidió un cumpleaños (de a pocos, uno al día)   # claves de pagos_mes.COMUNES: se le pide la fecha   # {"dia": 13, "texto": ...} esperando su «sí»
     ultimo_insistir: str = ""   # ISO: la última vez que le preguntó por sus pendientes (cada 2 h en la ventana)
     # Agenda de contactos del profesional (de la app o de vCards por WhatsApp): {"Carmen Suárez": "987..."}
     contactos: dict[str, str] = field(default_factory=dict)

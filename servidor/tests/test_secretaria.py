@@ -1385,10 +1385,12 @@ def test_como_vamos_cada_hora_y_media_solo_con_la_ventana_abierta():
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=9)))         # escribió hace 1 h
     assert correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=9, minute=30)))
     e, d = eventos[-1]
-    assert e == "secretaria_seguimiento" and d["voz"] == "Doctor, disculpe que lo interrumpa. ¿Cómo vamos? " \
-                                                         "¿Tiene nuevas órdenes para mí?"
+    assert e == "secretaria_seguimiento" and d["voz"].startswith(
+        "Doctor, disculpe que lo interrumpa. ¿Cómo vamos? ¿Tiene nuevas órdenes para mí?")
+    assert "¿me da el cumpleaños de algún familiar o amigo?" in d["voz"]          # de a pocos, una vez al día
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=10, minute=30)))   # cada 1 h 30
     assert correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=11)))
+    assert "cumpleaños" not in eventos[-1][1]["voz"]
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=20, minute=30)))   # de noche no
     f.ordenes_no = t.date().isoformat()
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=13)))              # dijo «no»
@@ -1445,7 +1447,8 @@ def test_amigo_por_la_pichanga_y_configuracion_afirmando():
     # configuración: afirma, y si no quiere la agenda a las 9 se le ofrece otra hora
     g = ficha(rubro="medico")
     guia = configuracion.instrucciones_configuracion(g)
-    assert "Activo la función de cortar las llamadas de bots de cobranza" in guia
+    assert "Activo la función de cortar las llamadas grabadas y los robots" in guia
+    assert "atender a los bancos, seguros y empresas" in guia and "recordarle sus pagos de cada mes" in guia
     assert "a sus pacientes, a las personas que lo llaman por trabajo y también a sus amistades" in guia
     c = cs.Conversacion()
     c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("agenda_manana")
@@ -1459,3 +1462,78 @@ def test_amigo_por_la_pichanga_y_configuracion_afirmando():
     assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "secretaria"
     g.habilidades["filtro"] = True
     assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "colgar"
+
+
+def test_pagos_cumpleanos_empresas_y_calendario():
+    """Héctor 22:49–22:53: bancos no se cortan (3 llamadas → ¿qué les digo?), pagos de cada mes (un día antes),
+    cumpleaños, y todo en un calendario."""
+    from datetime import date
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import calendario, config_simulada as cs, configuracion, pagos_mes, respuestas
+    from secretaria.api import crear_router
+    from secretaria.modelos import LlamadaDia
+
+    f = ficha(tratamiento="doctor", configurada=True, movil="977725034", ultimo_mensaje=datetime.now(LIMA).isoformat())
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    ahora = datetime.now(LIMA)
+    for _ in range(3):
+        correr(lib.registrar_llamada(LlamadaDia("abogado-1", ahora, "014000000", "secretaria", nombre="Carla",
+                                                detalle="de BBVA, mensaje: pago de su tarjeta de crédito")))
+    assert pagos_mes.empresa_de("Carla del BBVA") == "BBVA"
+    assert correr(respuestas.anotar(lib, Avisos(), f, "Carla del BBVA", "014000000",
+                                    "Llamamos por el pago de su tarjeta de crédito", ahora))
+    assert "he recibido 3 llamadas de BBVA por el tema de sus tarjetas de crédito" in eventos[-1][1]["texto"]
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    wa = lambda t: TestClient(app).post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    r = wa("Dile que yo pago todos los meses el 14")
+    assert "Cuando llame BBVA, les diré" in r["respuesta"]
+    assert "¿Desea que le recuerde el día 13 de cada mes que tiene que pagar su tarjeta de crédito BBVA" in r["respuesta"]
+    r = wa("Sí, hazme recordar")
+    assert "El 13 de cada mes: pagar su tarjeta de crédito BBVA" in r["respuesta"]
+    assert f.respuestas_empresa["BBVA"].startswith("Yo pago")
+    # orden directa y cumpleaños
+    assert "El 11 de cada mes" in wa("Recuérdame el 11 de cada mes pasar la pensión de mis hijos")["respuesta"]
+    assert "Cumpleaños de su mamá: 3 de mayo" in wa("El cumpleaños de mi mamá es el 3 de mayo")["respuesta"]
+    # en la agenda: pago "solo" el mismo día; pagos de la config un día antes; cumpleaños un día antes y el día
+    configuracion.anotar_pago(f, 15, "pagar el internet")
+    assert pagos_mes.lineas_de_hoy(f.pagos_mes, date(2027, 1, 14)) == ["💳 Mañana 15 toca pagar el internet."]
+    assert pagos_mes.lineas_de_hoy(f.pagos_mes, date(2027, 1, 11)) == ["💳 Hoy toca pasar la pensión de sus hijos."]
+    from secretaria import cumpleanos
+    assert cumpleanos.lineas_de_hoy(f.cumpleanos, date(2027, 5, 2)) == ["🎂 Mañana es el cumpleaños de su mamá."]
+    # configuración de pagos: sí/no uno por uno; sin fecha → mañana se la pido
+    g = ficha(rubro="medico")
+    c = cs.Conversacion()
+    c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("pagos")
+    cs.responder(c, g, "sí")
+    assert "¿Le recuerdo el pago de su teléfono celular?" in c.dialogo[-1]["texto"]
+    cs.responder(c, g, "sí, el 20")
+    cs.responder(c, g, "sí")
+    cs.responder(c, g, "no me acuerdo")
+    assert "mañana le recuerdo que me dé la fecha del pago del internet" in c.dialogo[-2]["texto"]
+    for _ in range(6):
+        cs.responder(c, g, "no")
+    assert "¿Qué otros pagos desea que le recuerde" in c.dialogo[-1]["texto"]
+    cs.responder(c, g, "el gimnasio el 5")
+    cs.responder(c, g, "no")
+    assert {"dia": 20, "texto": "pagar su teléfono"} in g.pagos_mes and any(p["dia"] == 5 for p in g.pagos_mes)
+    assert g.pagos_sin_fecha == ["internet"]
+    assert "Me falta la fecha de pago de: el pago del internet de su casa" in pagos_mes.pedir_fechas(g)
+    assert pagos_mes.completar_fecha(g, "el internet lo pago el 8") and not g.pagos_sin_fecha
+    # calendario .ics con clave
+    url = calendario.enlace("https://x.pe", "abogado-1", "")
+    assert "/secretaria/calendario/abogado-1.ics?k=" in url
+    cliente = TestClient(app)
+    assert cliente.get("/secretaria/calendario/abogado-1.ics?k=mala").status_code == 404
+    from app.config import config
+    ics = cliente.get("/secretaria/calendario/abogado-1.ics?k=" + calendario.clave("abogado-1", config.api_token)).text
+    assert "BEGIN:VCALENDAR" in ics and "RRULE:FREQ=MONTHLY;BYMONTHDAY=13" in ics and "RRULE:FREQ=YEARLY" in ics
+    assert "Cumpleaños de su mamá" in ics and all(len(x.encode()) <= 75 for x in ics.split("\r\n"))
+    assert "calendario" in wa("calendario")["respuesta"]

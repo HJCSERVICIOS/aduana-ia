@@ -303,6 +303,36 @@ class SesionSecretaria:
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"saludo_para_leer": nuevo})
 
+    async def h_pago(self, p: FunctionCallParams):
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        try:
+            hecho = configuracion.anotar_pago(self.ficha, p.arguments.get("dia", 0), p.arguments.get("texto", ""))
+        except (ValueError, TypeError) as e:
+            await p.result_callback({"error": str(e)})
+            return
+        await self.libreta.guardar_ficha(self.ficha)
+        self.ordenes_jefe.append(hecho)
+        await p.result_callback({"ok": hecho})
+
+    async def h_cumple(self, p: FunctionCallParams):
+        from . import cumpleanos
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        a = p.arguments
+        try:
+            from datetime import date as _d
+            _d(2024, int(a.get("mes", 0)), int(a.get("dia", 0)))
+            hecho = cumpleanos.anotar(self.ficha, a.get("nombre", "").strip(), int(a["dia"]), int(a["mes"]))
+        except (ValueError, TypeError, KeyError):
+            await p.result_callback({"error": "fecha inválida"})
+            return
+        await self.libreta.guardar_ficha(self.ficha)
+        self.ordenes_jefe.append(hecho)
+        await p.result_callback({"ok": hecho})
+
     async def h_habilidad(self, p: FunctionCallParams):
         if not self._es_jefe():
             await p.result_callback({"error": "no autorizado"})
@@ -416,6 +446,14 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             "activar": {"type": "boolean"},
             "hora": {"type": "string", "description": "Solo agenda/resumen: otra hora que pidió, ej. '18:00'"}},
             ["clave", "activar"], handler=s.h_habilidad),
+        FunctionSchema("anotar_pago", "Solo con el jefe: un pago de cada mes que le recordarás.", {
+            "dia": {"type": "integer", "description": "Día del mes en que paga (1-31)"},
+            "texto": {"type": "string", "description": "Qué paga, en infinitivo: 'pagar el internet'"}},
+            ["dia", "texto"], handler=s.h_pago),
+        FunctionSchema("anotar_cumpleanos", "Solo con el jefe: un cumpleaños que le recordarás.", {
+            "nombre": {"type": "string", "description": "De quién, como lo dijo: 'su mamá', 'Juan Pérez'"},
+            "dia": {"type": "integer"}, "mes": {"type": "integer", "description": "1-12"}},
+            ["nombre", "dia", "mes"], handler=s.h_cumple),
         FunctionSchema("terminar_configuracion", "Solo con el jefe: guarda y devuelve lo que quedó, para leerlo.",
                        {}, [], handler=s.h_config_fin),
         FunctionSchema("emergencia", "Posible emergencia: avisa YA al profesional por WhatsApp (no pasa la llamada).",

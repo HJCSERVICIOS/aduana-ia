@@ -51,13 +51,20 @@ async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
     tareas = sorted(await libreta.tareas_entre(ficha.cliente_id, hoy, hoy), key=_orden_tarea)
     recados = await libreta.recados(ficha.cliente_id)
     trato = vocativo(ficha, inicio=False)
+    from .pagos_mes import lineas_de_hoy
+    from .pagos_mes import pedir_fechas
+    from . import cumpleanos
+    pagos = (lineas_de_hoy(ficha.pagos_mes, hoy) + ([pedir_fechas(ficha)] if ficha.pagos_sin_fecha else [])
+             if ficha.activa("pagos") else []) + (
+        cumpleanos.lineas_de_hoy(ficha.cumpleanos, hoy) if ficha.activa("cumpleanos") else [])
     if not (citas or tareas):
-        return f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene compromisos ni llamadas pendientes."
+        return (f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene compromisos ni llamadas pendientes."
+                + ("\n" + "\n".join(pagos) if pagos else ""))
     lineas = [f"☀️ Buenos días, {trato}. Su agenda de hoy {decir_dia(hoy)}, compromisos y llamadas pendientes:"]
     # Citas y pendientes juntos, en orden de hora.
     items = [(_hora(c.inicio), f"🗓️ {_hora(c.inicio)} cita con {c.nombre}" + (f" — {c.motivo}" if c.motivo else ""))
              for c in citas] + [(t.hora or "99:99", _linea_tarea(t)) for t in tareas]
-    lineas += [txt for _, txt in sorted(items, key=lambda x: x[0])]
+    lineas += [txt for _, txt in sorted(items, key=lambda x: x[0])] + pagos
     if any(t.hora for t in tareas):
         lineas.append("Le recuerdo cada cosa por aquí antes de la hora.")
     if recados:
@@ -303,6 +310,12 @@ async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
     """Agenda solo si hay citas o pendientes hoy; resumen solo si hubo llamadas o hay algo mañana."""
     dia = hoy if clase == "agenda" else hoy + timedelta(days=1)
     if await _citas_del_dia(libreta, f, dia) or await libreta.tareas_entre(f.cliente_id, dia, dia):
+        return True
+    from .pagos_mes import lineas_de_hoy
+    if clase == "agenda" and f.activa("pagos") and (lineas_de_hoy(f.pagos_mes, dia) or f.pagos_sin_fecha):
+        return True
+    from . import cumpleanos
+    if clase == "agenda" and f.activa("cumpleanos") and cumpleanos.lineas_de_hoy(f.cumpleanos, dia):
         return True
     if clase == "agenda":
         return False

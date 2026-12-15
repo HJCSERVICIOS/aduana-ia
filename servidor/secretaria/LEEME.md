@@ -265,6 +265,23 @@ Llamadas personales (pichanga, cumpleaños…): "Ingeniero, lo llamó Juan Carlo
 apuntas…?». ¿Qué le digo?" → «dile que sí» / «dile que no» / «que me llame» (se le avisa y su próxima
 llamada pasa directo hasta mañana).
 
+## Empresas, pagos, cumpleaños y calendario (Héctor 22:49–22:53)
+
+- Los robots y llamadas grabadas los corta el portero de Aduana (`filtro`). Bancos, seguros y empresas con
+  PERSONA no se cortan (`empresas`): motivo al resumen; si la misma empresa llama 3 veces en 30 días, "he
+  recibido 3 llamadas de BBVA por sus tarjetas, ¿qué les digo?" → «córtales» o un texto (`respuestas_empresa`,
+  va en el prompt). Código: `pagos_mes.py`, `respuestas.py`.
+- Pagos de cada mes (`pagos`): en la configuración se pregunta uno por uno (teléfono, internet, luz, agua,
+  alquiler, tarjeta, pensión de hijos, colegio) y "¿qué otros pagos…?"; se recuerdan UN DÍA ANTES en la
+  agenda de la mañana. Sin fecha → "mañana le pido la fecha" (`pagos_sin_fecha`). Si una respuesta o un
+  mensaje trae un pago con día ("pago el 14", "los 12 la pensión"), ofrece recordarlo el día anterior.
+  Orden directa: «recuérdame el 11 de cada mes pagar…» (ese mismo día).
+- Cumpleaños (`cumpleanos.py`): un día antes y el mismo día; los va pidiendo de a pocos (uno al día, en el
+  «¿cómo vamos?») hasta tener 15. «el cumpleaños de mi mamá es el 3 de mayo».
+- Calendario (`calendario.py`): `GET /secretaria/calendario/{id}.ics?k=…` (clave HMAC con API_TOKEN) con
+  citas, compromisos, pagos (mensuales) y cumpleaños (anuales). Se agrega una vez en Google Calendar
+  («Desde URL») o iPhone. WhatsApp «calendario» da el enlace. Falta `SECRETARIA_URL_PUBLICA` al encender.
+
 ## Agenda: sola o consultando (Héctor 22:20)
 
 En la configuración la secretaria explica, y repite (redundante a propósito), que ella maneja su agenda
