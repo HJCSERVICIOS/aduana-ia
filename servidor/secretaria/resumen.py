@@ -282,7 +282,7 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
     if await _dio_ordenes_hace_poco(libreta, f, ahora):
         return                                   # ya le dio órdenes hace poco: no hace falta recordarle
     if ventana_abierta(f, ahora):
-        await enviar_tarjeta_ordenes(libreta, avisos, f, ahora)
+        return                 # con la ventana abierta lo atiende el «¿cómo vamos?» (respuestas.insistir)
     elif hhmm == HORAS_TARJETA_ORDENES[0] and not TIMBRAZO and not (
             f.activa("agenda_manana") and f.hora_agenda == hhmm and await hay_algo(libreta, f, "agenda", ahora.date())):
         # sin llamadas de coordinación: se pregunta con una plantilla pagada
@@ -344,7 +344,7 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
         await tarjeta_ordenes(libreta, avisos, f, ahora, enviados)
         await llamadas_de_coordinacion(libreta, avisos, f, ahora, enviados)
         from .respuestas import insistir
-        await insistir(libreta, avisos, f, ahora)   # pendientes por nota de voz, cada 2 h con la ventana abierta
+        await insistir(libreta, avisos, f, ahora)   # «¿cómo vamos?» / pendientes, nota de voz cada 1 h 30 en la ventana
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
             f.ultimo_cobro = ahora.date().isoformat()
             await libreta.guardar_ficha(f)

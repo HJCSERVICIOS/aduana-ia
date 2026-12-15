@@ -17,6 +17,7 @@ reunión sin lugar, antes pregunta la dirección (la del consultorio u oficina s
 """
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from datetime import datetime
@@ -298,28 +299,54 @@ async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict
     return None
 
 
-async def insistir(lib, avisos, f: Ficha, ahora: datetime, cada_horas: int = 2) -> bool:
-    """Héctor 22:20: no dejarlo abandonado. Con la ventana de WhatsApp abierta (gratis), cada 2 horas de 8 am a
-    8 pm le pregunta por nota de voz por lo que siga pendiente (citas por confirmar, «¿qué le respondo?»)."""
+# Héctor 22:26: "súper pendiente": con la ventana abierta, cada hora y media le pregunta cómo va.
+CADA_MIN = int(os.getenv("SECRETARIA_SEGUIMIENTO_MIN", "90"))
+# Lo que descuenta cada «¿cómo vamos?» (en la ventana WhatsApp no cobra y la voz es nuestra). Por decidir.
+SEGUNDOS_SEGUIMIENTO = int(os.getenv("SECRETARIA_SEGUNDOS_SEGUIMIENTO", "0"))
+BOTONES_SEGUIMIENTO = ["🎙️ Dar órdenes", "👍 Todo bien"]
+
+
+def frase_seguimiento(f: Ficha) -> str:
+    return f"{vocativo(f)}, disculpe que lo interrumpa. ¿Cómo vamos? ¿Tiene nuevas órdenes para mí?"
+
+
+async def insistir(lib, avisos, f: Ficha, ahora: datetime, cada_min: int | None = None) -> bool:
+    """Héctor 22:20 y 22:26: no dejarlo abandonado. SOLO con la ventana de WhatsApp abierta (él nos escribió
+    en las últimas 24 h; nunca iniciamos nosotros), de 8 am a 8 pm, cada hora y media le habla por NOTA DE VOZ:
+    si hay algo pendiente (cita por confirmar, «¿qué le respondo?») se lo pregunta; si no, «¿cómo vamos?».
+    No lo interrumpe si nos escribió o le hablamos hace menos de hora y media, ni si ese día dijo «no»."""
     from .resumen import ventana_abierta
     from datetime import timedelta
-    if not (8 <= ahora.hour < 20) or not ventana_abierta(f, ahora):
+    cada = timedelta(minutes=cada_min or CADA_MIN)
+    if not (8 <= ahora.hour < 20) or not f.configurada or not ventana_abierta(f, ahora):
         return False
-    if f.ultimo_insistir and ahora - datetime.fromisoformat(f.ultimo_insistir) < timedelta(hours=cada_horas):
+    for marca in (f.ultimo_insistir, f.ultimo_mensaje):
+        if marca and ahora - datetime.fromisoformat(marca) < cada:
+            return False
+    if f.ordenes_no == ahora.date().isoformat() or (await minutos.saldo(lib, f, ahora)).agotado:
+        return False
+    if any(ahora - x.hora < cada and (x.accion == "jefe" or (x.detalle or "").startswith(
+            ("lectura de sus órdenes", "pregunta de su secretaria", "tarjeta")))
+           for x in await lib.llamadas_desde(f.cliente_id, ahora - cada)):
         return False
     antiguos = lambda x: ahora - datetime.fromisoformat(x["fecha"]) >= timedelta(hours=1)  # noqa: E731
     cita = next((x for x in f.por_confirmar if antiguos(x)), None)
     pregunta = next((x for x in f.por_responder if not x.get("respuesta") and antiguos(x)), None)
-    if not cita and not pregunta:
-        return False
     f.ultimo_insistir = ahora.isoformat()
     await lib.guardar_ficha(f)
     if cita:
         await _preguntar_cita(lib, avisos, f, cita, ahora, insistiendo=True)
         return True
-    texto = (f"{vocativo(f)}, {la_persona(pregunta['nombre'])} sigue esperando su respuesta: «{pregunta['mensaje']}». "
-             "¿Qué le respondo, por favor?")
-    await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA)
-    await avisos.enviar("secretaria_que_respondo", {"cliente_id": f.cliente_id, "nombre": pregunta["nombre"],
-                                                    "numero": pregunta["numero"], "texto": texto, "voz": texto})
+    if pregunta:
+        texto = (f"{vocativo(f)}, {la_persona(pregunta['nombre'])} sigue esperando su respuesta: "
+                 f"«{pregunta['mensaje']}». ¿Qué le respondo, por favor?")
+        await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA)
+        await avisos.enviar("secretaria_que_respondo", {"cliente_id": f.cliente_id, "nombre": pregunta["nombre"],
+                                                        "numero": pregunta["numero"], "texto": texto, "voz": texto})
+        return True
+    texto = frase_seguimiento(f)
+    if SEGUNDOS_SEGUIMIENTO:
+        await minutos.cobrar_lectura(lib, f, texto, ahora, "seguimiento «¿cómo vamos?»", SEGUNDOS_SEGUIMIENTO)
+    await avisos.enviar("secretaria_seguimiento", {"cliente_id": f.cliente_id, "texto": texto, "voz": texto,
+                                                   "botones": BOTONES_SEGUIMIENTO})
     return True

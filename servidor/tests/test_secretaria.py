@@ -1368,3 +1368,29 @@ def test_cita_por_confirmar_y_secretaria_insiste():
     _, decir = correr(respuestas.pedir_cita(lib, Avisos(), f, "Luis Paz", "966000333", LUNES_8AM.replace(hour=10, minute=30),
                                             "", LUNES_8AM))
     assert decir.startswith("Listo, queda agendada") and eventos[-1][0] == "secretaria_cita"
+
+
+def test_como_vamos_cada_hora_y_media_solo_con_la_ventana_abierta():
+    """Héctor 22:26: «Doctor, disculpe que lo interrumpa. ¿Cómo vamos? ¿Tiene nuevas órdenes para mí?»"""
+    from secretaria import respuestas
+    f = ficha(tratamiento="doctor", configurada=True, ultimo_mensaje=LUNES_8AM.isoformat())
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    t = LUNES_8AM
+    assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=9)))         # escribió hace 1 h
+    assert correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=9, minute=30)))
+    e, d = eventos[-1]
+    assert e == "secretaria_seguimiento" and d["voz"] == "Doctor, disculpe que lo interrumpa. ¿Cómo vamos? " \
+                                                         "¿Tiene nuevas órdenes para mí?"
+    assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=10, minute=30)))   # cada 1 h 30
+    assert correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=11)))
+    assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=20, minute=30)))   # de noche no
+    f.ordenes_no = t.date().isoformat()
+    assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=13)))              # dijo «no»
+    f.ordenes_no, f.ultimo_mensaje = "", (t - timedelta(days=2)).isoformat()
+    assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=14)))              # ventana cerrada

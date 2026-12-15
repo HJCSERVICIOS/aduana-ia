@@ -261,8 +261,14 @@ y necesita órdenes constantes, y pregunta si agenda sola o consulta (`Ficha.age
 "consultar"). Consultando: separa la hora, le dice a quien llama "se la consulto y le aviso por
 WhatsApp" y al jefe "llamó Greco Contratistas y pidió una reunión para el viernes 10… ¿Se la confirmo?"
 (`secretaria_confirmar_cita`, botones ✅/❌). ✅ → pide la dirección si falta → WhatsApp a quien llamó.
-❌ → se borra y pregunta "¿qué le digo?". Con la ventana abierta, cada 2 h (8 am–8 pm) le vuelve a
-preguntar por lo pendiente con NOTA DE VOZ (`respuestas.insistir`): la gente prefiere oír a leer.
+❌ → se borra y pregunta "¿qué le digo?".
+
+"Súper pendiente" (Héctor 22:26): SOLO con la ventana abierta, de 8 am a 8 pm, cada 1 h 30
+(`SECRETARIA_SEGUIMIENTO_MIN`) le habla por NOTA DE VOZ (`respuestas.insistir`): primero lo pendiente
+(cita por confirmar, «¿qué le respondo?»); si no hay nada, "Doctor, disculpe que lo interrumpa. ¿Cómo
+vamos? ¿Tiene nuevas órdenes para mí?" (`secretaria_seguimiento`). No interrumpe si escribió o se le
+habló hace menos de 1 h 30, ni si dijo «no» ese día. Con la ventana abierta reemplaza a la tarjeta de
+órdenes. Descuento del «¿cómo vamos?»: `SECRETARIA_SEGUNDOS_SEGUIMIENTO` (0 = gratis, por decidir).
 
 ## Recados por nombre y apellido
 
