@@ -254,6 +254,17 @@ que lo moleste…". Se detiene apenas escribe. Nunca notas de voz ni WhatsApp pa
 `POST /secretaria/ordenes-voz`: ella le lee lo que entendió (se cobra) y pregunta el apellido si falta
 o si tiene varios contactos con ese nombre.
 
+## Configuración que AFIRMA (Héctor 22:45)
+
+Nunca "¿puedo…?": "Activo la función para mandarle cada mañana, a las 9, su agenda… ¿Está de acuerdo?".
+Si dice que no a la agenda o al resumen, ofrece otra hora ("a las 6 de la tarde") o «ninguna». Funciones:
+recados, agenda (sola o consultando), `enviar_mensajes` (por orden suya, a clientes/pacientes, gente de
+trabajo, amistades y familia), `filtro` (cortar bots de cobranza y vendedores; apagado = también los
+atiende la secretaria, `ruteo.py`), aviso inmediato, recordatorios, agenda de la mañana y resumen de la noche.
+Llamadas personales (pichanga, cumpleaños…): "Ingeniero, lo llamó Juan Carlos por un asunto personal: «¿te
+apuntas…?». ¿Qué le digo?" → «dile que sí» / «dile que no» / «que me llame» (se le avisa y su próxima
+llamada pasa directo hasta mañana).
+
 ## Agenda: sola o consultando (Héctor 22:20)
 
 En la configuración la secretaria explica, y repite (redundante a propósito), que ella maneja su agenda

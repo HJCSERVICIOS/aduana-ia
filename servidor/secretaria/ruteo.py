@@ -43,6 +43,10 @@ def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = 
     p = es_pase_directo_por_numero(ficha, numero)
     if p:
         return Decision("directo", f"pase directo: {p.get('nombre', '')}")
+    if not ficha.activa("filtro") and (d.accion == "colgar" or d.spam):
+        # apagó el filtro (Héctor 22:45, se pregunta en la configuración): también los atiende la secretaria
+        return Decision("buzon" if saldo is not None and saldo.agotado else "secretaria",
+                        f"{d.motivo}; el cliente apagó el filtro de bots y vendedores")
     if d.accion == "colgar":
         return d
     if d.spam:

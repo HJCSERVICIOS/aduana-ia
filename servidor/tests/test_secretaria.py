@@ -672,7 +672,7 @@ def test_configurar_por_voz():
     texto = configuracion.resumen(f)
     assert "doctora María Suárez" in texto and "se la consulto antes de confirmarla" in texto and "yo manejo su agenda" in texto and "Emergencias" in texto
     guia = configuracion.instrucciones_configuracion(f)
-    assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿La activo?" in guia
+    assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿Está de acuerdo?" in guia and "Puedo " not in guia
     assert interpretar("configurar").tipo == "configurar"
 
 
@@ -1401,3 +1401,61 @@ def test_whisper_no_inventa_en_silencio():
     assert alucinacion("Llamada a la secretaria de un profesional en Lima, Perú.")
     assert alucinacion("Subtítulos realizados por la comunidad de Amara.org")
     assert not alucinacion("Dile a la señora Juana que venga mañana") and not alucinacion("Sí, gracias, eso es todo")
+
+
+def test_amigo_por_la_pichanga_y_configuracion_afirmando():
+    """Héctor 22:45: no todo es trabajo; la config AFIRMA ("Activo la función…"), otra hora si dice no,
+    filtro de bots/vendedores y permiso para enviar mensajes a clientes, amistades y familia."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import configuracion, respuestas
+    from secretaria import config_simulada as cs
+    from secretaria.api import crear_router
+    from secretaria.ruteo import Decision, rutear
+
+    f = ficha(rubro="ingeniero", tratamiento="ingeniero", nombre="Luis Soto", profesional="el ingeniero Luis Soto",
+              configurada=True, movil="977725034", ultimo_mensaje=datetime.now(LIMA).isoformat())
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    ahora = datetime.now(LIMA)
+    assert correr(respuestas.anotar(lib, Avisos(), f, "Juan Carlos Ríos", "955111222",
+                                    "Oye Luis, ¿te apuntas a la pichanga de mañana?", ahora))
+    assert "por un asunto personal" in eventos[-1][1]["texto"] and "«dile que sí»" in eventos[-1][1]["texto"]
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    wa = lambda t: TestClient(app).post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    wa("Dile que sí")
+    e, d = eventos[-1]
+    assert e == "secretaria_aviso_whatsapp" and d["texto"].endswith("Dice que sí.") and "consulta" not in d["texto"]
+    correr(respuestas.anotar(lib, Avisos(), f, "Juan Carlos Ríos", "955111222", "¿Vienes al cumpleaños?", ahora))
+    r = wa("Dile que me llame")
+    assert "Él le pide que lo llame." in eventos[-1][1]["texto"] and "le paso la llamada directo" in r["respuesta"]
+    assert any(p["nombre"] == "Juan Carlos Ríos" and p["hasta"] for p in lib.fichas["abogado-1"].pase_directo)
+    # sin permiso para enviar mensajes: queda como recado
+    f.habilidades["enviar_mensajes"] = False
+    n = len(eventos)
+    correr(respuestas.anotar(lib, Avisos(), f, "Ana Paz", "955333444", "¿Puede revisar mis planos?", ahora))
+    assert "función de enviarle mensajes está apagada" in wa("Que el viernes")["respuesta"]
+    assert not [x for x, _ in eventos[n:] if x == "secretaria_aviso_whatsapp"]
+    # configuración: afirma, y si no quiere la agenda a las 9 se le ofrece otra hora
+    g = ficha(rubro="medico")
+    guia = configuracion.instrucciones_configuracion(g)
+    assert "Activo la función de cortar las llamadas de bots de cobranza" in guia
+    assert "a sus pacientes, a las personas que lo llaman por trabajo y también a sus amistades" in guia
+    c = cs.Conversacion()
+    c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("agenda_manana")
+    cs.responder(c, g, "no")
+    assert "¿A qué hora prefiere" in c.dialogo[-1]["texto"]
+    cs.responder(c, g, "a las 7 de la noche")
+    assert g.hora_agenda == "19:00" and g.activa("agenda_manana") and "7 de la noche" in c.dialogo[-2]["texto"]
+    assert c.dialogo[-1]["texto"].startswith("Activo la función para mandarle cada noche")
+    # filtro apagado: el vendedor lo atiende la secretaria (no se cuelga)
+    g.habilidades["filtro"] = False
+    assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "secretaria"
+    g.habilidades["filtro"] = True
+    assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "colgar"

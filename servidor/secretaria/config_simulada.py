@@ -134,7 +134,7 @@ def empezar(ficha: Ficha) -> Conversacion:
 
 def _ofrecer(c: Conversacion, ficha: Ficha):
     h = configuracion.HABILIDADES[c.i]
-    pregunta = "" if h.clave == "citas" else " ¿La activo?"
+    pregunta = "" if h.clave == "citas" else " ¿Está de acuerdo?"
     c.dice("secretaria", f"{configuracion.oferta(h, ficha)}{pregunta}")
 
 
@@ -241,7 +241,12 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
                                          "consulto a usted primero?")
                     return c
                 c.dice("secretaria", f"Le explico: sirve para «{configuracion.corto(h, ficha).lower()}». "
-                                     "¿La activo, sí o no?")
+                                     "¿Está de acuerdo, sí o no?")
+                return c
+            if r is False and h.clave in configuracion.CON_HORA:   # Héctor 22:45: ofrecer otro horario
+                c.dice("secretaria", "¿A qué hora prefiere que se lo mande? Por ejemplo, a las 6 de la tarde o a las "
+                                     "11 de la noche. Si no lo quiere, diga «ninguna».")
+                c.paso = "hora"
                 return c
             configuracion.activar(ficha, h.clave, r)
             if h.clave == "citas":
@@ -254,13 +259,25 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         if c.i < len(configuracion.HABILIDADES):
             _ofrecer(c, ficha)
             return c
-        c.dice("secretaria", configuracion.EMERGENCIAS)
-        c.dice("secretaria", configuracion.recordatorio_agenda(ficha))
-        ficha.configurada = True
-        c.dice("secretaria", "Por último, ¿quiere dejarme alguna indicación? Por ejemplo: «María del Carmen tiene "
-                             "cita médica el jueves a las 10», un recado o un pendiente. Si no, diga «no».")
-        c.paso = "ordenes"
-        return c
+        return _cerrar_habilidades(c, ficha)
+    if c.paso == "hora":
+        h = configuracion.HABILIDADES[c.i]
+        hhmm = configuracion.leer_hora(texto)
+        if hhmm:
+            configuracion.activar(ficha, h.clave, True, hhmm)
+            c.dice("secretaria", f"Listo: se lo mando a las {configuracion.decir_hhmm(hhmm)}.")
+        elif si_o_no(texto) is False or re.search(r"ningun|no lo quiero|nada", _llano(texto)):
+            configuracion.activar(ficha, h.clave, False)
+            c.dice("secretaria", "Entendido, no se lo mando.")
+        else:
+            c.dice("secretaria", "No le entendí la hora. Dígame, por ejemplo, «a las 7 de la noche», o «ninguna».")
+            return c
+        c.i += 1
+        c.paso = "habilidad"
+        if c.i < len(configuracion.HABILIDADES):
+            _ofrecer(c, ficha)
+            return c
+        return _cerrar_habilidades(c, ficha)
     if c.paso == "ordenes":
         if _es_no_mas(texto):
             _terminar(c, ficha)
@@ -268,6 +285,16 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.orden = texto          # el simulador la ejecuta y contesta con lo que anotó
         return c
     c.dice("secretaria", "La configuración ya terminó. Para cambiar algo, vuelva a escribir «configurar».")
+    return c
+
+
+def _cerrar_habilidades(c: Conversacion, ficha: Ficha) -> Conversacion:
+    c.dice("secretaria", configuracion.EMERGENCIAS)
+    c.dice("secretaria", configuracion.recordatorio_agenda(ficha))
+    ficha.configurada = True
+    c.dice("secretaria", "Por último, ¿quiere dejarme alguna indicación? Por ejemplo: «María del Carmen tiene "
+                         "cita médica el jueves a las 10», un recado o un pendiente. Si no, diga «no».")
+    c.paso = "ordenes"
     return c
 
 

@@ -2,7 +2,7 @@
 
 El cliente no marca casillas. Escribe «configurar» por WhatsApp (o toca "Configura tu secretaria" en
 la app) y llama a su secretaria desde su celular. Ella se presenta y le ofrece, una por una, cada cosa
-que sabe hacer: "Puedo recordarle sus llamadas 10 minutos antes por WhatsApp. ¿La activo?". El cliente
+que sabe hacer: "Activo la función para recordarle sus llamadas 10 minutos antes. ¿Está de acuerdo?". El cliente
 dice sí o no y queda guardado. Antes le pregunta cómo quiere que lo nombre (doctor o doctora según su
 profesión y sexo, señor/señora/señorita o solo su nombre) y le lee el saludo para que lo apruebe.
 
@@ -43,27 +43,62 @@ def _al_instante(ficha: Ficha, si: bool):
     ficha.habilidades["aviso_inmediato"] = si
 
 
+# Héctor 15-dic 22:45: nunca "¿puedo…?". Se AFIRMA ("Activo la función para…") y se pide su acuerdo.
 HABILIDADES: tuple[Habilidad, ...] = (
-    Habilidad("recados", "Cuando alguien llame, puedo entregarle los recados que usted me deje para esa "
-              "persona; la reconozco por su nombre y apellido, llame del número que llame.",
+    Habilidad("recados", "Activo la función para entregarle los recados que usted me deje a quien llame; "
+              "la reconozco por su nombre y apellido, llame del número que llame.",
               "Entregar sus recados por nombre y apellido", _marcar("recados")),
     Habilidad("citas", "Yo voy a manejar su agenda: sus {citas}, sus compromisos y sus llamadas. Para eso "
               "necesito que usted me dé órdenes constantemente. Cuando alguien me pida {una_cita}, ¿me permite "
               "agendarla yo sola? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
               "y el motivo.", "Agendar {citas}", _agendar),
-    Habilidad("aviso_inmediato", "Apenas alguien deja un mensaje, puedo mandárselo al instante por WhatsApp, "
-              "con una nota de voz mía. Si no, se lo doy en el resumen de la noche.",
+    Habilidad("enviar_mensajes", "Activo la función para enviar, por orden suya, mensajes a sus contactos: a sus "
+              "{clientes}, a las personas que lo llaman por trabajo y también a sus amistades y su familia. Por "
+              "ejemplo, si un amigo lo llama para la pichanga de mañana, yo le pregunto a usted qué le digo y se lo "
+              "hago llegar.",
+              "Enviar mensajes por orden suya a clientes, amistades y familia", _marcar("enviar_mensajes")),
+    Habilidad("filtro", "Activo la función de cortar las llamadas de bots de cobranza, vendedores de telefonía, "
+              "de seguros y demás llamadas que solo le quitan tiempo y no son productivas.",
+              "Cortar bots, cobranzas y vendedores", _marcar("filtro")),
+    Habilidad("aviso_inmediato", "Activo la función para mandarle por WhatsApp, apenas alguien deje un mensaje, "
+              "una nota de voz mía con el mensaje. Si no, se lo doy en el resumen de la noche.",
               "Avisarle al instante, con nota de voz", _al_instante),
-    Habilidad("recordatorios", "Puedo recordarle por WhatsApp sus llamadas 10 minutos antes y sus compromisos "
-              "una hora antes.",
+    Habilidad("recordatorios", "Activo la función para recordarle por WhatsApp sus llamadas 10 minutos antes y "
+              "sus compromisos una hora antes.",
               "Recordarle llamadas (10 min antes) y compromisos (1 hora antes)", _marcar("recordatorios")),
-    Habilidad("agenda_manana", "Puedo mandarle cada mañana, a las 9 de la mañana, su agenda del día: sus "
-              "compromisos y sus llamadas pendientes.",
-              "Agenda del día a las 9 de la mañana", _marcar("agenda_manana")),
-    Habilidad("resumen_noche", "Puedo mandarle cada noche, a las 8 de la noche, la relación de sus llamadas y "
-              "los mensajes que le dejaron.",
-              "Llamadas y mensajes del día a las 8 de la noche", _marcar("resumen_noche")),
+    Habilidad("agenda_manana", "Activo la función para mandarle cada mañana, a las {hora_agenda}, su agenda del "
+              "día: sus compromisos y sus llamadas pendientes.",
+              "Agenda del día a las {hora_agenda}", _marcar("agenda_manana")),
+    Habilidad("resumen_noche", "Activo la función para mandarle cada noche, a las {hora_resumen}, la relación de "
+              "sus llamadas y los mensajes que le dejaron.",
+              "Llamadas y mensajes del día a las {hora_resumen}", _marcar("resumen_noche")),
 )
+CON_HORA = {"agenda_manana": "hora_agenda", "resumen_noche": "hora_resumen"}   # si dice no, se le ofrece otra hora
+
+
+def decir_hhmm(hhmm: str) -> str:
+    from datetime import datetime
+    from .agenda import decir_reloj
+    return decir_reloj(datetime.strptime(hhmm, "%H:%M"))
+
+
+def leer_hora(texto: str) -> str:
+    """'a las 6 de la tarde' → '18:00'; 'a las 11 de la noche' → '23:00'; '7:30 am' → '07:30'; '' si no hay."""
+    import re
+    t = (texto or "").lower()
+    m = re.search(r"(\d{1,2})(?:[:.](\d{2}))?\s*(?:y\s+(media))?\s*(de la mañana|de la manana|am|a\.m\.|"
+                  r"de la tarde|de la noche|pm|p\.m\.|del mediod[ií]a)?", t)
+    if not m:
+        return ""
+    h, mi = int(m.group(1)), int(m.group(2) or (30 if m.group(3) else 0))
+    parte = m.group(4) or ""
+    if parte and ("tarde" in parte or "noche" in parte or "pm" in parte or "p.m" in parte) and h < 12:
+        h += 12
+    if h > 23 or mi > 59:
+        return ""
+    return f"{h:02d}:{mi:02d}"
+
+
 # Héctor 15-dic: un ingeniero o un empresario no agenda citas, agenda reuniones.
 REUNIONES = ("ingeniero", "arquitecto", "empresario", "contador")
 
@@ -72,9 +107,16 @@ def citas_o_reuniones(ficha: Ficha) -> str:
     return "reuniones" if ficha.rubro in REUNIONES else "citas"
 
 
-def oferta(h: Habilidad, ficha: Ficha) -> str:
+def _llenar(texto: str, ficha: Ficha) -> str:
     from .modelos import una_cita
-    return h.oferta.replace("{citas}", citas_o_reuniones(ficha)).replace("{una_cita}", una_cita(ficha))
+    clientes = "pacientes" if ficha.rubro in ("medico", "psicologo", "odontologo") else "clientes"
+    return (texto.replace("{citas}", citas_o_reuniones(ficha)).replace("{una_cita}", una_cita(ficha))
+            .replace("{clientes}", clientes).replace("{hora_agenda}", decir_hhmm(ficha.hora_agenda))
+            .replace("{hora_resumen}", decir_hhmm(ficha.hora_resumen)))
+
+
+def oferta(h: Habilidad, ficha: Ficha) -> str:
+    return _llenar(h.oferta, ficha)
 
 
 def corto(h: Habilidad, ficha: Ficha) -> str:
@@ -82,7 +124,7 @@ def corto(h: Habilidad, ficha: Ficha) -> str:
         c = citas_o_reuniones(ficha)
         return (f"Manejo su agenda: agendo sus {c} yo sola" if ficha.agendar == "sola"
                 else f"Manejo su agenda: cada una de sus {c} se la consulto antes de confirmarla")
-    return h.corto.replace("{citas}", citas_o_reuniones(ficha))
+    return _llenar(h.corto, ficha)
 
 
 def recordatorio_agenda(ficha: Ficha) -> str:
@@ -101,10 +143,16 @@ POR_CLAVE = {h.clave: h for h in HABILIDADES}
 MAX_SEGUNDOS = 600  # la llamada de configuración dura hasta 10 min y es lo único que no se cobra
 
 
-def activar(ficha: Ficha, clave: str, si: bool) -> str:
+def activar(ficha: Ficha, clave: str, si: bool, hora: str = "") -> str:
     h = POR_CLAVE.get(clave)
     if not h:
         raise ValueError(f"No conozco esa habilidad. Hay: {', '.join(POR_CLAVE)}")
+    if hora and clave in CON_HORA:      # "no a las 9: mándemela a las 7" = activa, a otra hora
+        hhmm = leer_hora(hora) if not hora[:2].isdigit() or ":" not in hora else hora
+        if not hhmm:
+            raise ValueError("No entendí la hora. Ejemplo: «a las 7 de la mañana»")
+        setattr(ficha, CON_HORA[clave], hhmm)
+        si = True
     h.aplicar(ficha, si)
     return f"{'✅' if ficha.activa(clave) else '❌'} {corto(h, ficha)}"
 
@@ -145,9 +193,12 @@ y espera su respuesta antes de seguir. Frases cortas.
    Luego: "¿Cómo quiere que se le denomine? Por ejemplo doctor, ingeniero, licenciada, señor, señora o solo
    su nombre." Acepta lo que diga. Llama a elegir_trato y LEE EN VOZ ALTA el saludo que te devuelve
    (solo el saludo, sin "¿me dice su nombre?"): "Así voy a contestar: ... ¿Le parece bien?".
-3. Ofrece cada habilidad, EN ESTE ORDEN, una por una, y termina cada una con "¿La activo?":
+3. Presenta cada función, EN ESTE ORDEN, una por una, AFIRMANDO (nunca "¿puedo…?") y termina cada una con
+   "¿Está de acuerdo?":
 {ofertas}
    Con su respuesta llama a activar_habilidad (clave, activar = sí o no) y sigue con la siguiente.
+   Si dice que no a la agenda de la mañana o al resumen de la noche, ofrécele otra hora ("¿A qué hora prefiere?
+   Por ejemplo a las 6 de la tarde o a las 11 de la noche") y llama a activar_habilidad con esa hora.
    Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
    La de agenda es la MÁS importante: sé redundante. Si duda, explícale otra vez que tú manejas su agenda y
    que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo sola o se las consulto a usted?".

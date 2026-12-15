@@ -33,13 +33,24 @@ MAX_PENDIENTES = 10
 
 _PREGUNTA = re.compile(
     r"\?|¿|\b(quiero saber|quisiera saber|quiere saber|pregunta|consulta|cu[aá]ndo|cu[aá]nto|d[oó]nde|"
-    r"a qu[eé] hora|qu[eé] d[ií]a|puede|podr[ií]a|si ya|ya est[aá]|est[aá] list[oa]|me confirma|necesito saber)\b",
+    r"a qu[eé] hora|qu[eé] d[ií]a|puede|podr[ií]a|si ya|ya est[aá]|est[aá] list[oa]|me confirma|necesito saber|"
+    r"te apuntas|se apunta|te animas|se anima|vienes|viene|vas a ir|va a ir|nos acompa[ñn]a[s]?)\b",
     re.I)
 
 
 def _llano(t: str) -> str:
     t = unicodedata.normalize("NFD", (t or "").lower())
     return "".join(c for c in t if unicodedata.category(c) != "Mn").strip(" .!¡,")
+
+
+# Héctor 22:45: no todo es trabajo. Un amigo que llama por la pichanga también recibe respuesta.
+_PERSONAL = re.compile(r"(?i)\b(pichanga|fulbito|f[uú]tbol|partido|pelota|juerga|fiesta|cumplea[ñn]os|cumple|"
+                       r"parrilla|chela|chelas|tomar unas|almuerzo familiar|reuni[oó]n familiar|tu (mam[aá]|pap[aá]|"
+                       r"hermano|hermana|t[ií]o|t[ií]a)|compadre|comadre|causa|pata|primo|prima)\b")
+
+
+def es_personal(mensaje: str) -> bool:
+    return bool(_PERSONAL.search(mensaje or ""))
 
 
 def tiene_pregunta(mensaje: str) -> bool:
@@ -67,11 +78,16 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     if not nombre or nombre == "usted" or not tiene_pregunta(mensaje) or not f.activa("recados"):
         return False
     f.por_responder = [x for x in f.por_responder if x.get("respuesta") == ""][-MAX_PENDIENTES + 1:]
+    personal = es_personal(mensaje)
     f.por_responder.append({"nombre": nombre, "numero": numero, "mensaje": mensaje[:300],
-                            "fecha": ahora.isoformat(), "respuesta": ""})
+                            "fecha": ahora.isoformat(), "respuesta": "", "personal": personal})
     await lib.guardar_ficha(f)
-    texto = (f"{vocativo(f)}, lo llamó {la_persona(nombre)} a las {ahora:%H:%M} y dejó este mensaje: «{mensaje}». "
-             f"¿Qué le respondo cuando vuelva a llamar? Deme esa orden, por favor: escríbame o mándeme un audio.")
+    if personal:
+        texto = (f"{vocativo(f)}, lo llamó {nombre} por un asunto personal, a las {ahora:%H:%M}: «{mensaje}». "
+                 "¿Qué le digo? Por ejemplo: «dile que sí», «dile que no» o «que me llame».")
+    else:
+        texto = (f"{vocativo(f)}, lo llamó {la_persona(nombre)} a las {ahora:%H:%M} y dejó este mensaje: «{mensaje}». "
+                 f"¿Qué le respondo cuando vuelva a llamar? Deme esa orden, por favor: escríbame o mándeme un audio.")
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP, ventana_abierta
     extra = 0 if ventana_abierta(f, ahora) else SEGUNDOS_PLANTILLA_WHATSAPP
     await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA + extra)
@@ -135,8 +151,20 @@ async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: b
     llamar = bool(_LLAMALA.match(texto))
     dicho = re.sub(r"(?i)^\s*((d[ií]gale|dile|resp[oó]ndale|cont[eé]stale|com[uú]n[ií]quele|av[ií]sele|av[ií]sale)"
                    r"(\s+(a\s+)?(ella|[eé]l))?\s+)?(que\s+)?", "", _LLAMALA.sub("", texto)).strip()
-    if len(dicho) < 3:
+    if len(dicho) < 3 and not re.match(r"(?i)^(s[ií]|no)[.!]*$", dicho):
         return None
+    if re.match(r"(?i)^(que\s+)?(me\s+llame|llame|me\s+devuelva|p[aá]same\s+su\s+llamada|pasa(me|la)\b)", dicho):
+        # "dile que me llame": se le avisa y su próxima llamada pasa directo, sin secretaria (hasta mañana)
+        from datetime import timedelta
+        f.pase_directo.append({"nombre": pendiente["nombre"], "numero": pendiente.get("numero", ""),
+                               "hasta": (ahora + timedelta(days=1)).date().isoformat()})
+        el = "Ella" if f.genero == "f" else "Él"
+        dicho = f"{el} le pide que lo llame." if f.genero != "f" else f"{el} le pide que la llame."
+        pendiente["pase"] = True
+    elif re.match(r"(?i)^s[ií][.!]*$", dicho):
+        dicho = "Dice que sí."
+    elif re.match(r"(?i)^no[.!]*$", dicho):
+        dicho = "Dice que no."
     dicho = dicho[:1].upper() + dicho[1:]
     # "…, que venga 20 minutos antes" → "… Por favor, venga 20 minutos antes" (así se le dice a ella)
     dicho = re.sub(r"(?i)[,.]?\s+y?\s*que\s+(venga|traiga|pase|recoja|llame|se apersone|ap[eé]rsonese|no olvide|"
@@ -162,14 +190,24 @@ async def _avisar(lib, avisos, f: Ficha, p: dict, ahora: datetime) -> dict:
     p["recado_id"] = rec.id
     f.por_responder = [x for x in f.por_responder if x is not p]
     await lib.guardar_ficha(f)
+    pase = (f" Si {la_persona(p['nombre'])} llama, le paso la llamada directo." if p.get("pase") else "")
+    if not f.activa("enviar_mensajes"):
+        r = (f"Listo, {vocativo(f, inicio=False)}. Cuando vuelva a llamar {la_persona(p['nombre'])} le diré "
+             f"«{p['respuesta']}» (la función de enviarle mensajes está apagada).{pase}")
+        await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+        return {"respuesta": r, "voz": r}
     if not p.get("numero"):
         r = (f"Listo, {vocativo(f, inicio=False)}. No tengo el número de {la_persona(p['nombre'])}: "
              f"cuando vuelva a llamar le diré «{p['respuesta']}»")
         await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
         return {"respuesta": r, "voz": r}
     if p.get("llamar"):
-        return await devolver_llamada(lib, avisos, f, p, ahora)
-    return await avisar_por_whatsapp(lib, avisos, f, p, ahora)
+        r = await devolver_llamada(lib, avisos, f, p, ahora)
+    else:
+        r = await avisar_por_whatsapp(lib, avisos, f, p, ahora)
+    if pase:
+        r = {**r, "respuesta": r["respuesta"] + pase, "voz": r["voz"] + pase}
+    return r
 
 
 async def devolver_llamada(lib, avisos, f: Ficha, p: dict, ahora: datetime) -> dict:
@@ -193,9 +231,10 @@ async def avisar_por_whatsapp(lib, avisos, f: Ficha, p: dict, ahora: datetime) -
     y no se le vuelve a contestar por ahí: si tiene dudas, llama o escribe al número del profesional y la
     secretaria le responde por teléfono con lo ordenado (el recado sigue anotado)."""
     numero = _numero_publico(f)
-    escrito = (f"{_saludo_hora(ahora)}. Le escribe la secretaria virtual {de_quien(f)}. {p['respuesta']}"
-               + f" Para cualquier consulta, comuníquese al teléfono o WhatsApp {de_quien(f)}"
-               + (f": {numero}." if numero else "."))
+    escrito = f"{_saludo_hora(ahora)}. Le escribe la secretaria virtual {de_quien(f)}. {p['respuesta']}"
+    if not p.get("personal"):   # a un amigo no se le da "para consultas…": ya tiene su número
+        escrito += f" Para cualquier consulta, comuníquese al teléfono o WhatsApp {de_quien(f)}" + (
+            f": {numero}." if numero else ".")
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP
     await minutos.cobrar_lectura(lib, f, escrito, ahora, f"WhatsApp a {p['nombre']} de su parte",
                                  SEGUNDOS_PLANTILLA_WHATSAPP)

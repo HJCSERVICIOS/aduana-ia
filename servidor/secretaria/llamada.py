@@ -308,7 +308,8 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         try:
-            hecho = configuracion.activar(self.ficha, p.arguments.get("clave", ""), bool(p.arguments.get("activar")))
+            hecho = configuracion.activar(self.ficha, p.arguments.get("clave", ""), bool(p.arguments.get("activar")),
+                                          p.arguments.get("hora", ""))
         except ValueError as e:
             await p.result_callback({"error": str(e)})
             return
@@ -412,7 +413,9 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             "nombre": {"type": "string", "description": "Su nombre completo"}}, [], handler=s.h_trato),
         FunctionSchema("activar_habilidad", "Solo con el jefe: activa o apaga una habilidad tras su sí o no.", {
             "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE)},
-            "activar": {"type": "boolean"}}, ["clave", "activar"], handler=s.h_habilidad),
+            "activar": {"type": "boolean"},
+            "hora": {"type": "string", "description": "Solo agenda/resumen: otra hora que pidió, ej. '18:00'"}},
+            ["clave", "activar"], handler=s.h_habilidad),
         FunctionSchema("terminar_configuracion", "Solo con el jefe: guarda y devuelve lo que quedó, para leerlo.",
                        {}, [], handler=s.h_config_fin),
         FunctionSchema("emergencia", "Posible emergencia: avisa YA al profesional por WhatsApp (no pasa la llamada).",
