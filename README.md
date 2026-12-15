@@ -109,3 +109,20 @@ Varias personas desvían a un mismo número de la Aduana. El servidor sabe a qui
 
 El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
 
+## Etapa 1: portero, abuelitos grabados y tope de troleos
+
+```
+Llamada desviada → Asterisk contesta con un "¿aló?" grabado (Don Teófilo o Doña Chela)
+  └─ escucha hasta 6 s cuánto tarda en hablar quien llama
+       └─ pregunta a /portero (solo desde el VPS) → pasar | colgar | ia | grabado
+            ├─ colgar:  nadie habla, o habla tarde (marcador predictivo)  ← el 98 %
+            ├─ ia:      persona que habla enseguida → bot (recepción o troleo)
+            ├─ grabado: spam conocido y ya se usaron los 15 troleos IA del mes
+            └─ pasar:   emergencias y lista blanca → celular
+```
+
+- **Sin IA en el portero:** todo pasa en Asterisk con `BackgroundDetect` y audios del disco. Si el servidor no responde, la llamada va al bot y, si el bot tampoco está, al celular.
+- **Tope:** 15 troleos con IA por usuario al mes (`app/portero.py`). Si el bot decide trolear y el tope ya se usó, pasa la llamada a `abuelitos-<tema>` y Asterisk reproduce una escena grabada armada al azar por `/escena` (corte a los 60 s). El contador vive en memoria por ahora; con varios servidores irá a Valkey.
+- **Guion:** `servidor/guion/guion.csv` (58 frases). Se genera con `python -m herramientas.generar_voces` (Inworld TTS o grabaciones propias) y queda en `servidor/sonidos/`, montado en Asterisk como `aduana/<id>`. **No se graba hasta que Héctor apruebe el guion.**
+- **Por calibrar con llamadas reales:** `MS_HABLO_TARDE` (4 s) en `app/portero.py`.
+

@@ -1,0 +1,59 @@
+id,quien,frase,efecto
+p01,teofilo,"¿Aló?... ¿aló? Habla fuerte, hijito, que no te escucho.",
+p02,chela,"¿Aló? ¿Quién es? Si es el gasfitero, ya era hora, ¿ah?",
+p03,teofilo,"¿Alóoo? ... Chela, el teléfono está sonando raro otra vez.",
+p04,chela,¿Sí? ¿Con quién deseaba? Aquí solo estamos nosotros dos y el loro.,
+p05,teofilo,"Aló, ¿Jorgito? ¿Eres tú, Jorgito?",
+p06,chela,"Buenas, ¿de parte de quién? ... ¿Y para qué asunto, mi amor? Para avisarle.",
+p07,chela,"Un ratito que lo busco. No cuelgue, ¿ah?",
+p08,teofilo,"Aquí no es, joven. Bendiciones.",
+p09,chela,"No, aquí no vive nadie con ese nombre. Que tenga bonito día.",
+e101,teofilo,¿Mi sobrina? ¿Cuál sobrina? Yo tengo como catorce.,
+e102,chela,¡Viejo! ¿Con quién estás hablando?,lejos
+e103,teofilo,Con una señorita que dice que es mi sobrina.,
+e104,chela,"¡Pásame, pásame! ¿Aló? ¿Tú eres la hija de la Maruja? ¿La que se fue a Chile y nunca más llamó?",telefono_pasa
+e105,chela,"Ay, hijita, tu mamá está sentida contigo, ¿ah? Llámala aunque sea en su cumpleaños.",
+e201,chela,"Oye viejo, bájale a la tele que no escucho a la señorita.",tele
+e202,teofilo,"¡No es la tele, es la radio!",
+e203,chela,"¡Lo que sea, bájale!",
+e204,teofilo,"Ya está. ... Ahora sí, hijito, repíteme todo desde el principio.",tele
+e301,chela,"¡Ay, Teófilo! ¡Ese era de la vajilla de la boda!",vaso_roto
+e302,teofilo,Fue el gato.,
+e303,chela,¡No tenemos gato!,
+e304,teofilo,Entonces fue el gato del vecino.,
+e305,teofilo,"Espérame, joven, que estoy pisando vidrio. No cortes, ¿ah?",escoba_15s
+e401,chela,"¡Se me quema el arroz! Espérame, mi amor, no cortes.",cocina_20s
+e402,chela,"Ya, ya regresé. ¿En qué íbamos? ¿Tú eras el del gas?",
+e403,teofilo,"Chela, ¿le echaste sal a esto o la estás guardando para Navidad?",lejos
+e501,teofilo,"¿Préstamo? No, hijito, gracias. Todavía no me devuelven el que le hice a mi compadre en el 87.",
+e502,chela,"¿Tarjeta? Ya tengo una, de la Virgen de la Puerta. Me la regaló mi comadre.",
+e503,teofilo,"¿Que me gané un premio? La última vez que gané algo fue un pollo en la kermés, y me lo comí con la Chela.",
+e504,chela,"¿Encuesta? Ya, pregunta, pero rapidito que a las tres empieza mi novela.",
+e505,teofilo,"¿Seguro de vida? A mi edad, joven, ya me tendrían que pagar ustedes a mí.",
+e506,chela,"¿Deuda? ¿De quién? Aquí el único que debe es el Teófilo, que me debe un viaje a Huancayo desde el 79.",
+e601,teofilo,"Espérate, te paso con la que manda en esta casa.",
+e602,chela,¿Aló? ¿Qué le dijiste a mi viejo? Está todo colorado.,telefono_pasa
+e603,chela,"Dice que le hablas muy rápido. Repíteme todo despacito, que yo sí entiendo.",
+e604,chela,"No, mejor habla con él, que él sabe de esas cosas. ¡Teófilo!",
+e605,teofilo,¿Aló? ¿Quién habla?,telefono_pasa
+e701,chela,"¿Y tú ya almorzaste, hijita? Se te escucha flaquita.",
+e702,chela,"¿Desde dónde llamas? ¿Hace frío allá? Ponte chompa, ¿ah?",
+e703,teofilo,¿Y tu mamá sabe que estás llamando a la gente a esta hora?,
+e704,teofilo,¿Cómo dijiste que te llamas? ... ¿Y tu apellido? Yo conocí unos con ese apellido en Huacho.,
+e801,chela,"Oye, ya que estás, ¿tú sabes si la vecina del 4 se separó? Porque el carro del marido ya no duerme ahí.",
+e802,teofilo,"¡Chela, deja a la gente en paz!",lejos
+e803,chela,"¡Yo solo pregunto! ... Ya, ¿qué me ibas a vender?",
+i01,chela,"¡Viejo, tu pastilla de la presión!",lejos
+i02,teofilo,¡Chela! ¿Dónde dejaste mis lentes?,lejos
+i03,chela,¡Se está saliendo la leche!,lejos
+i04,teofilo,¿Quién es? ¿Es Jorgito?,lejos
+i05,chela,¡Cierra la puerta que se sale el Firulais!,lejos;perro
+i06,chela,Dile que no estamos.,cerca
+i07,teofilo,Dice la Chela que no estamos.,
+i08,teofilo,"¡Chela, ya empezó el partido!",lejos;futbol
+i09,chela,"¡No te comas el queque, que es para la misa!",lejos
+d01,teofilo,"Bueno, hijito, te dejo que ya va a empezar el fútbol. Saludos a tu jefe.",
+d02,chela,"Ya, mi amor, llámame el domingo, ¿ya? Pero a las once, no tan temprano.",
+d03,teofilo,Que Dios te bendiga y que te suban el sueldo.,
+d04,chela,"¿Aló? ¿Aló? ... Teófilo, ¡otra vez se cortó el teléfono!",
+d05,teofilo,"Ya me voy a echar mi siesta. Si quieres, llama más tarde y hablas con el loro.",
