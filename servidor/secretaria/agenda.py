@@ -62,3 +62,12 @@ def decir_hora(t: datetime) -> str:
     parte = "de la mañana" if t.hour < 12 else ("de la tarde" if t.hour < 19 else "de la noche")
     minutos = f":{t.minute:02d}" if t.minute else ""
     return f"{DIAS_ES[t.weekday()]} {t.day} a las {h}{minutos} {parte}"
+
+
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+         "septiembre", "octubre", "noviembre", "diciembre")
+
+
+def decir_dia(d: date) -> str:
+    """'viernes 18 de diciembre'."""
+    return f"{DIAS_ES[d.weekday()]} {d.day} de {MESES[d.month - 1]}"

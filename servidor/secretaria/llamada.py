@@ -35,8 +35,11 @@ from app.llamada import REINICIO_SIN_LLAMADAS_S
 
 from . import agenda, minutos
 from .libreta import LIMA, clave_correcta
-from .modelos import Ficha
-from .prompts import contexto_inicial, instrucciones, recado_para_entregar
+from .modelos import Ficha, LlamadaDia
+from .ordenes import TIPOS, Orden, aplicar, es_pase_directo_por_nombre
+from .prompts import contexto_inicial, instrucciones, instrucciones_jefe, recado_para_entregar
+from .resumen import agenda_de_hoy, resumen_del_dia
+from .ruteo import es_el_jefe
 
 AVISO_ANTES_DEL_CORTE_S = 10
 VOZ_SECRETARIA = "Aoede"  # voz femenina, seria y cálida de Gemini Live (cambiable)
@@ -53,6 +56,11 @@ class SesionSecretaria:
         self.citas: list[str] = []
         self.mensajes: list[dict] = []
         self.transferida = False
+        self.jefe = False
+        self.jefe_verificado = False
+        self.nombre = ""        # quien llama, para el resumen diario
+        self.urgente = False
+        self.ordenes_jefe: list[str] = []
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
@@ -79,6 +87,13 @@ class SesionSecretaria:
         if not self.ficha:
             return
         ahora = datetime.now(LIMA)
+        if es_el_jefe(self.ficha, numero):
+            self.jefe, self.nombre = True, self.ficha.profesional
+            self.jefe_verificado = not self.ficha.clave_jefe
+            await self.decir_sistema(instrucciones_jefe(self.ficha), responder=False)
+            await self.decir_sistema(f"Hoy es {agenda.decir_hora(ahora)} ({ahora.date().isoformat()}).", responder=False)
+            self._tarea(self.corte(minutos.MAX_SEGUNDOS_LLAMADA))
+            return
         await self.decir_sistema(instrucciones(self.ficha), responder=False)
         await self.decir_sistema(contexto_inicial(self.ficha, ahora, numero), responder=False)
         for r in await self.libreta.recados_para_numero(self.ficha.cliente_id, numero):
@@ -115,6 +130,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "esa hora ya no está libre; ofrece otra"})
             return
         self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.nombre} · {cita.motivo}")
+        self.nombre = self.nombre or cita.nombre
         await self.avisos.enviar("secretaria_cita", {"cliente_id": self.ficha.cliente_id, "llamada_id": self.id,
                                  "inicio": cita.inicio.isoformat(), "nombre": cita.nombre,
                                  "celular": cita.telefono, "motivo": cita.motivo})
@@ -125,6 +141,8 @@ class SesionSecretaria:
         m = {"nombre": a.get("nombre", ""), "mensaje": a.get("mensaje", ""), "urgente": bool(a.get("urgente")),
              "celular": normalizar(a.get("celular", "") or self.numero)}
         self.mensajes.append(m)
+        self.nombre = self.nombre or m["nombre"]
+        self.urgente = self.urgente or m["urgente"]
         if m["urgente"]:  # lo urgente no espera al resumen
             await self.avisos.enviar("secretaria_urgente", {"cliente_id": self.ficha.cliente_id, **m})
         await p.result_callback({"ok": True})
@@ -147,10 +165,15 @@ class SesionSecretaria:
         r = await self.libreta.marcar_entregado(p.arguments.get("id", ""))
         if r:
             self.entregados.append(f"{r.para_nombre}: {r.texto}")
+            self.nombre = self.nombre or r.para_nombre
         await p.result_callback({"ok": bool(r)})
 
     async def h_transferir(self, p: FunctionCallParams):
-        if self.ficha.transferir == "nadie" or not self.ficha.movil:
+        nombre = p.arguments.get("nombre_de_quien_llama", "")
+        directo = es_pase_directo_por_nombre(self.ficha, nombre) if nombre else None
+        if nombre:
+            self.nombre = self.nombre or nombre
+        if not self.ficha.movil or (self.ficha.transferir == "nadie" and not directo):
             await p.result_callback({"error": "este cliente no recibe transferencias; toma mensaje"})
             return
         await p.result_callback({"estado": "transfiriendo"})
@@ -165,6 +188,28 @@ class SesionSecretaria:
             self.transferida = False
             await self.decir_sistema("La transferencia falló. Discúlpate y toma el mensaje.")
 
+    # ---------- modo jefe ----------
+    async def h_clave(self, p: FunctionCallParams):
+        self.jefe_verificado = self.jefe and clave_correcta(p.arguments.get("clave", ""), self.ficha.clave_jefe)
+        await p.result_callback({"ok": self.jefe_verificado})
+
+    async def h_ordenes(self, p: FunctionCallParams):
+        if not (self.jefe and self.jefe_verificado):
+            await p.result_callback({"error": "no autorizado"})
+            return
+        ordenes = [Orden.de_dict(o) for o in p.arguments.get("ordenes", []) if o.get("tipo") in TIPOS]
+        hechas = await aplicar(self.libreta, self.ficha, ordenes)
+        self.ordenes_jefe += hechas
+        await p.result_callback({"confirmaciones": hechas})
+
+    async def h_mi_dia(self, p: FunctionCallParams):
+        if not (self.jefe and self.jefe_verificado):
+            await p.result_callback({"error": "no autorizado"})
+            return
+        hoy = datetime.now(LIMA).date()
+        await p.result_callback({"agenda": await agenda_de_hoy(self.libreta, self.ficha, hoy),
+                                 "llamadas": await resumen_del_dia(self.libreta, self.ficha, hoy)})
+
     async def h_colgar(self, p: FunctionCallParams):
         await p.result_callback({"estado": "colgando"})
         self._tarea(self.terminar(demora=3.0))
@@ -177,6 +222,12 @@ class SesionSecretaria:
             return
         duracion = time.monotonic() - self.inicio
         saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, duracion)
+        partes = ([f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
+                  + [f"mensaje: {m['mensaje']}" for m in self.mensajes] + (["te pasé la llamada"] if self.transferida else [])
+                  + ([f"órdenes: {len(self.ordenes_jefe)}"] if self.jefe else []))
+        await self.libreta.registrar_llamada(LlamadaDia(
+            self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
+            nombre=self.nombre, detalle="; ".join(partes) or "colgó sin dejar mensaje", urgente=self.urgente))
         await self.avisos.enviar("secretaria_resumen", {
             "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "numero": self.numero,
             "duracion_s": round(duracion), "recados_entregados": self.entregados, "citas": self.citas,
@@ -204,8 +255,18 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
         }, ["nombre"], handler=s.h_pedir_recado),
         FunctionSchema("recado_entregado", "Marca un recado como ya entregado.",
                        {"id": {"type": "string"}}, ["id"], handler=s.h_entregado),
-        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {}, [],
-                       handler=s.h_transferir),
+        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {
+            "nombre_de_quien_llama": {"type": "string"}}, [], handler=s.h_transferir),
+        FunctionSchema("verificar_clave", "Solo con el jefe: revisa su clave.", {"clave": {"type": "string"}},
+                       ["clave"], handler=s.h_clave),
+        FunctionSchema("dar_ordenes", "Solo con el jefe: guarda sus órdenes.", {"ordenes": {
+            "type": "array", "items": {"type": "object", "properties": {
+                "tipo": {"type": "string", "enum": list(TIPOS)}, "nombre": {"type": "string"},
+                "numero": {"type": "string"}, "texto": {"type": "string"},
+                "fecha": {"type": "string", "description": "AAAA-MM-DD"},
+                "hora": {"type": "string", "description": "HH:MM"}, "clave": {"type": "string"}},
+                "required": ["tipo"]}}}, ["ordenes"], handler=s.h_ordenes),
+        FunctionSchema("leer_mi_dia", "Solo con el jefe: su agenda y quién llamó hoy.", {}, [], handler=s.h_mi_dia),
         FunctionSchema("colgar", "Termina la llamada después de despedirte.", {}, [], handler=s.h_colgar),
     ]
 

@@ -15,12 +15,18 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import minutos
-from .libreta import mismo_nombre
+from app.config import config
+
+from . import minutos, voz
+from .libreta import LIMA, mismo_nombre
+from .ordenes import aplicar
+from .resumen import agenda_de_hoy, resumen_del_dia
 from .modelos import PLANES, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
+MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
+TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
 
 
 class NuevoRecado(BaseModel):
@@ -124,8 +130,46 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if o.tipo == "minutos":
             s = await minutos.saldo(lib, ficha)
             return {"respuesta": f"Te quedan {s.queda_s // 60} de {s.plan_s // 60} minutos este mes."}
-        return {"respuesta": "No entendí. Ejemplos:\n• recado Carmen: su sentencia sale el martes\n"
-                             "• aviso: hoy estoy en audiencia hasta las 3\n• recados\n• minutos"}
+        if o.tipo == "hecho":
+            n = await lib.marcar_tareas_hechas(ficha.cliente_id, o.datos["nombre"])
+            return {"respuesta": f"✅ Marqué {n} pendiente(s) como hechos." if n else "No encontré ese pendiente."}
+        if o.tipo in ("resumen", "agenda"):
+            armar = resumen_del_dia if o.tipo == "resumen" else agenda_de_hoy
+            return {"respuesta": await armar(lib, ficha, datetime.now(LIMA).date())}
+        # Texto libre: lo entiende Gemini, igual que una nota de voz.
+        return await _ordenes_con_ia(ficha, texto=m.texto[:2000])
+
+    async def _ordenes_con_ia(ficha: Ficha, texto: str = "", audio: bytes = b"", tipo_audio: str = "") -> dict:
+        if not config.google_api_key:
+            raise HTTPException(503, "Falta GOOGLE_API_KEY para entender órdenes libres")
+        ordenes = await voz.interpretar(config.google_api_key, ficha, datetime.now(LIMA),
+                                        texto=texto, audio=audio, tipo_audio=tipo_audio or "audio/ogg")
+        if not ordenes:
+            return {"respuesta": "No entendí ninguna orden. Ejemplo: «Si me llama Carmen Suárez dile que la "
+                                 "sentencia está para el jueves; yo la llamo el viernes»."}
+        hechas = await aplicar(libreta(), ficha, ordenes)
+        return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
+
+    @r.post("/nota-voz")
+    async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):
+        """n8n descarga la nota de voz de WhatsApp y la manda aquí tal cual (cuerpo = audio)."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
+        if tipo not in TIPOS_AUDIO:
+            raise HTTPException(415, f"Audio no soportado: {tipo}")
+        audio = await req.body()
+        if not audio or len(audio) > MAX_AUDIO:
+            raise HTTPException(413, "Nota de voz vacía o muy larga (máx. ~3 min)")
+        return await _ordenes_con_ia(ficha, audio=audio, tipo_audio=tipo)
+
+    @r.get("/resumen")
+    async def resumen(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        hoy = datetime.now(LIMA).date()
+        return {"agenda": await agenda_de_hoy(libreta(), ficha, hoy),
+                "resumen": await resumen_del_dia(libreta(), ficha, hoy)}
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):

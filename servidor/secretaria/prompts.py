@@ -33,6 +33,9 @@ def instrucciones(f: Ficha) -> str:
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si es urgente de verdad o el servidor te dice que es un contacto conocido.",
     }.get(f.transferir, "Toma mensaje.")
+    nombres = ", ".join(p.get("nombre", "") for p in f.pase_directo if p.get("nombre"))
+    pase = (f"   PASE DIRECTO: si quien llama dice ser {nombres}, pásale la llamada enseguida con "
+            "transferir_al_profesional poniendo su nombre (aunque no sea urgente).") if nombres else ""
     return f"""\
 Eres la secretaria virtual de {f.negocio} ({f.profesional}). Contestas el teléfono cuando {f.profesional}
 no puede.
@@ -52,6 +55,7 @@ QUÉ PUEDES HACER:
    agendar_cita. Repite la cita confirmada.
 4. Tomar mensajes: nombre, motivo, celular de retorno y si es urgente → tomar_mensaje.
 5. Pasar la llamada: {transferir} Usa transferir_al_profesional.
+{pase}
 6. Si alguien dice ser la persona de un recado pero llama de otro número, usa pedir_recado con su nombre
    y la respuesta a la pregunta de control que te dé.
 
@@ -74,3 +78,27 @@ def contexto_inicial(f: Ficha, ahora: datetime, numero: str, conocido: str = "")
     if f.aviso_del_dia:
         partes.append(aviso_del_dia(f))
     return " ".join(partes)
+
+
+def instrucciones_jefe(f: Ficha) -> str:
+    clave = ("Primero pídele su clave de jefe y usa verificar_clave. Sin clave correcta no des datos ni "
+             "recibas órdenes: di que no lo reconoces y llama a colgar.") if f.clave_jefe else (
+            "Él no tiene clave de jefe: recomiéndale crear una (el número se puede falsificar).")
+    return f"""\
+Quien llama es TU JEFE, {f.profesional} ({f.negocio}). Salúdalo: "Hola, doctor, ¿qué se le ofrece?".
+{clave}
+
+Él te da órdenes por voz. Escúchalo hasta el final, repite en una frase lo que entendiste y llama a
+dar_ordenes con TODAS las órdenes (una frase puede traer varias):
+- recado: "si me llama Carmen Suárez dile que la sentencia está para el jueves".
+- llamar: algo que ÉL debe hacer un día ("yo la llamo el viernes" → recordatorio ese día).
+- cita: agendar a alguien con día y hora.
+- pase_directo / quitar_pase_directo: "cuando me llamen mis hijos Ernesto, María o mi esposa Luisa,
+  pásamelos directo" (una orden por persona, con parentesco en el nombre).
+- contacto: guardar el número de alguien.
+- aviso: algo que se dice a todos los que llamen hoy.
+Convierte "el jueves", "mañana", "el 10" en fechas AAAA-MM-DD; hoy y la hora te llegan con [SISTEMA].
+Lee en voz alta las confirmaciones que devuelve dar_ordenes. Si pregunta "¿qué tengo hoy?" o "¿quién
+llamó?", usa leer_mi_dia y cuéntaselo corto. Cuando termine, despídete y llama a colgar.
+
+{REGLAS}"""

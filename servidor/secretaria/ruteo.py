@@ -7,6 +7,8 @@ tiene Secretaria VIP, este módulo ajusta la decisión:
   ------------------+----------------------------------------+------------------
   pasar (emergencia | —                                      | pasar (igual)
    o lista blanca)  |                                        |
+  cualquiera        | número en su lista de pase directo     | directo: a su celular, sin IA
+  cualquiera        | llama el propio profesional            | secretaria (modo jefe)
   colgar (robot)    | —                                      | colgar: no gasta minutos
   ia/grabado (spam) | también tiene Aduana                   | troleo (igual)
                     | solo Secretaria                        | colgar
@@ -20,14 +22,28 @@ from __future__ import annotations
 
 from app.portero import Decision
 
+from app.almacen import normalizar
+
 from .minutos import Saldo
 from .modelos import Ficha
+from .ordenes import es_pase_directo_por_numero
 
 
-def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None) -> Decision:
+def es_el_jefe(ficha: Ficha, numero: str) -> bool:
+    return bool(numero and ficha.movil and normalizar(ficha.movil) == numero)
+
+
+def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = "") -> Decision:
     if ficha is None or not ficha.tiene("secretaria"):
         return d
-    if d.accion in ("pasar", "colgar"):
+    if d.accion == "pasar":
+        return d
+    if es_el_jefe(ficha, numero):
+        return Decision("secretaria", "llama el profesional: modo jefe")
+    p = es_pase_directo_por_numero(ficha, numero)
+    if p:
+        return Decision("directo", f"pase directo: {p.get('nombre', '')}")
+    if d.accion == "colgar":
         return d
     if d.spam:
         if ficha.tiene("aduana"):
@@ -39,7 +55,7 @@ def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None) -> Decision:
 
 
 def para_dialplan(d: Decision, ficha: Ficha | None) -> str:
-    """Lo que lee extensions.conf: 'secretaria/<cliente>' o 'buzon/<cliente>' o la palabra sola."""
-    if d.accion in ("secretaria", "buzon") and ficha:
+    """Lo que lee extensions.conf: 'secretaria/<cliente>', 'buzon/<cliente>', 'directo/<cliente>' o la palabra sola."""
+    if d.accion in ("secretaria", "buzon", "directo") and ficha:
         return f"{d.accion}/{ficha.cliente_id}"
     return d.accion

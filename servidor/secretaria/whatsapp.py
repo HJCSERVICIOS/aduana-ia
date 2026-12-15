@@ -9,6 +9,9 @@ Sin IA, para que no cueste nada. Formatos:
   recados                                                 (lista los pendientes)
   borrar recado Carmen
   minutos                                                 (cuánto queda del plan)
+  hecho Carmen                                            (ya hice la llamada pendiente)
+  resumen | agenda                                        (resumen de hoy | agenda de hoy)
+Todo lo demás (y las notas de voz) lo entiende Gemini: ver voz.py.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ _RECADO = re.compile(
 
 @dataclass
 class Orden:
-    tipo: str  # recado | aviso | aviso_borrar | listar | borrar | minutos | desconocida
+    tipo: str  # recado | aviso | aviso_borrar | listar | borrar | minutos | hecho | resumen | agenda | desconocida
     datos: dict = field(default_factory=dict)
 
 
@@ -51,4 +54,8 @@ def interpretar(texto: str) -> Orden:
         return Orden("borrar", {"para_nombre": t[len("borrar recado "):].strip()})
     if bajo in ("minutos", "saldo"):
         return Orden("minutos")
+    if bajo.startswith("hecho "):
+        return Orden("hecho", {"nombre": t[len("hecho "):].strip()})
+    if bajo in ("resumen", "agenda"):
+        return Orden(bajo)
     return Orden("desconocida")

@@ -197,3 +197,109 @@ def test_ficha_de_ejemplo_y_prompt():
     f = correr(lib.ficha("demo-abogado"))
     texto = instrucciones(f)
     assert "Estudio Jurídico Ejemplo" in texto and "asistente virtual" in texto and "sábados" in texto
+
+
+# ---------- órdenes del jefe por voz (casos de Héctor) ----------
+
+MARTES = datetime(2026, 12, 15, 7, 0, tzinfo=LIMA)
+
+
+def test_ordenes_de_hector():
+    from secretaria.ordenes import Orden, aplicar, es_pase_directo_por_nombre, es_pase_directo_por_numero
+
+    f = ficha(movil="977725034", contactos={"Carmen Suárez": "987654321"})
+    lib = LibretaMemoria([f])
+    ordenes = [
+        Orden("recado", nombre="Ernesto García", texto="el doctor le indica que pase el jueves por los resultados de sus análisis"),
+        Orden("recado", nombre="Carmen Suárez", texto="la sentencia está para el jueves; el doctor la llamará el viernes"),
+        Orden("llamar", nombre="Carmen Suárez", texto="llamar a Carmen Suárez por lo de su sentencia", fecha="2026-12-18"),
+        Orden("pase_directo", nombre="Ernesto (hijo)"), Orden("pase_directo", nombre="María (hija)"),
+        Orden("pase_directo", nombre="Luisa (esposa)", numero="+51 999 888 777"),
+        Orden("cita", nombre="Juan Pérez", fecha="2026-12-16", hora="16:00", texto="revisar contrato"),
+    ]
+    hechas = correr(aplicar(lib, f, ordenes, ahora=MARTES))
+    assert len(hechas) == 7 and not any("⚠️ No pude" in h for h in hechas)
+    assert "falta su número" in hechas[0]                      # Ernesto García sin número ni clave
+    carmen = correr(lib.recados_para_numero("abogado-1", "987654321"))
+    assert carmen and "jueves" in carmen[0].texto              # número sacado de sus contactos
+    assert "viernes 18 de diciembre" in hechas[2]
+    assert es_pase_directo_por_numero(f, "999888777")["nombre"] == "Luisa (esposa)"
+    assert es_pase_directo_por_nombre(f, "Ernesto") and not es_pase_directo_por_nombre(f, "Pedro")
+    # Mandar después el contacto completa el pase directo
+    correr(aplicar(lib, f, [Orden("contacto", nombre="Ernesto", numero="955111222")], ahora=MARTES))
+    assert es_pase_directo_por_numero(f, "955111222")
+    citas = correr(lib.citas_entre("abogado-1", MARTES, MARTES + timedelta(days=3)))
+    assert citas[0].nombre == "Juan Pérez" and citas[0].inicio.hour == 16
+
+
+def test_ordenes_con_fecha_pasada_o_mala_no_se_guardan():
+    from secretaria.ordenes import Orden, aplicar
+
+    lib = LibretaMemoria([ficha()])
+    hechas = correr(aplicar(lib, ficha(), [Orden("llamar", texto="x", fecha="2026-12-01"),
+                                           Orden("llamar", texto="y", fecha="el viernes")], ahora=MARTES))
+    assert all("⚠️" in h for h in hechas) and not lib.tareas
+
+
+def test_respuesta_de_gemini_se_lee_con_cuidado():
+    from secretaria.voz import instruccion, leer_respuesta
+
+    o = leer_respuesta('[{"tipo":"recado","nombre":"Carmen","texto":"hola"},{"tipo":"borrar_todo"},"x"]')
+    assert [x.tipo for x in o] == ["recado"]
+    assert leer_respuesta("no es json") == []
+    assert "2026-12-15" in instruccion(ficha(), MARTES)
+
+
+def test_ruteo_jefe_y_pase_directo():
+    f = ficha(movil="977725034", pase_directo=[{"nombre": "Luisa (esposa)", "numero": "999888777"}])
+    con, sin = minutos.Saldo(0, 5400), minutos.Saldo(5400, 5400)
+    persona = Decision("ia", "persona")
+    robot = Decision("colgar", "nadie habló en 6 s")
+    assert rutear(persona, f, con, "999888777").accion == "directo"
+    assert rutear(robot, f, con, "999888777").accion == "directo"      # su esposa aunque no hable rápido
+    assert rutear(persona, f, sin, "977725034").accion == "secretaria"  # el jefe aunque no haya minutos
+    assert rutear(robot, f, con, "955000111").accion == "colgar"
+    assert para_dialplan(Decision("directo", ""), f) == "directo/abogado-1"
+
+
+def test_resumen_diario_y_agenda():
+    from secretaria.modelos import LlamadaDia, Tarea
+    from secretaria.resumen import agenda_de_hoy, resumen_del_dia
+
+    f, lib = ficha(), LibretaMemoria([ficha()])
+    hoy = MARTES.date()
+
+    async def flujo():
+        await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=9, minute=12), "987654321",
+                                               "secretaria", "Carmen Suárez", "recado entregado"))
+        await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=10), "999888777", "directo",
+                                               detalle="pasó directo a tu celular"))
+        await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=11), "955000111", "spam"))
+        await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=12), "944", "secretaria",
+                                               "Rosa", "mensaje: llámeme", urgente=True))
+        await lib.crear_tarea(Tarea("abogado-1", "llamar a Carmen Suárez por su sentencia", hoy + timedelta(days=1)))
+        texto = await resumen_del_dia(lib, f, hoy)
+        assert "3 llamada(s) y 1 robot(s)" in texto and "09:12 Carmen Suárez (987654321)" in texto
+        assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
+        assert "no tienes citas" in await agenda_de_hoy(lib, f, hoy)
+        manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
+        assert "⏰ llamar a Carmen" in manana
+        assert await lib.marcar_tareas_hechas("abogado-1", "Carmen") == 1
+        assert "no tienes" in await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
+    correr(flujo())
+
+
+def test_programador_manda_una_sola_vez():
+    from secretaria.resumen import revisar
+
+    lib = LibretaMemoria([ficha(hora_resumen="20:00", hora_agenda="07:30")])
+    enviados, ya = [], set()
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            enviados.append(evento)
+
+    for minuto in (MARTES.replace(hour=7, minute=29), MARTES.replace(hour=7, minute=30),
+                   MARTES.replace(hour=7, minute=30, second=40), MARTES.replace(hour=20)):
+        correr(revisar(lib, Avisos(), minuto, ya))
+    assert enviados == ["secretaria_agenda", "secretaria_resumen"]

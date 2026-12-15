@@ -1,0 +1,137 @@
+"""Órdenes del jefe (el profesional), dichas por voz o escritas.
+
+Llegan de tres lados y todas terminan aquí, en `aplicar()`:
+  1. Llama a la central desde su celular y dice la clave → "modo jefe" (llamada.py).
+  2. Manda una nota de voz por WhatsApp → Gemini la escucha y la convierte en órdenes (voz.py).
+  3. Escribe un WhatsApp → primero las órdenes simples sin IA (whatsapp.py), si no, Gemini.
+
+Una frase puede traer varias órdenes. Ej.: "Si me llama la señora Carmen Suárez dile que la
+sentencia está para el jueves; yo la llamo el viernes" =
+  recado(Carmen Suárez, "la sentencia está para el jueves; el doctor la llamará el viernes")
+  + llamar(Carmen Suárez, "comunicarle lo de su sentencia", viernes)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from app.almacen import normalizar
+
+from . import agenda
+from .libreta import LIMA, mismo_nombre
+from .modelos import Cita, Ficha, Recado, Tarea
+
+TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "cita", "aviso", "contacto")
+VIGENCIA_RECADO = timedelta(days=30)
+
+
+@dataclass
+class Orden:
+    tipo: str
+    nombre: str = ""
+    numero: str = ""
+    texto: str = ""
+    fecha: str = ""   # AAAA-MM-DD
+    hora: str = ""    # HH:MM
+    clave: str = ""
+
+    @classmethod
+    def de_dict(cls, d: dict) -> "Orden":
+        return cls(**{k: str(d.get(k) or "").strip() for k in cls.__dataclass_fields__})
+
+
+# ---------- pase directo ----------
+
+def numero_de_contacto(ficha: Ficha, nombre: str) -> str:
+    for n, num in ficha.contactos.items():
+        if mismo_nombre(n, nombre):
+            return normalizar(num)
+    return ""
+
+
+def es_pase_directo_por_numero(ficha: Ficha | None, numero: str) -> dict | None:
+    if not ficha or not numero:
+        return None
+    return next((p for p in ficha.pase_directo if p.get("numero") and normalizar(p["numero"]) == numero), None)
+
+
+def es_pase_directo_por_nombre(ficha: Ficha, nombre: str) -> dict | None:
+    """Para quien llama de un número desconocido y dice su nombre (menos seguro: va marcado)."""
+    return next((p for p in ficha.pase_directo if mismo_nombre(p.get("nombre", ""), nombre)), None)
+
+
+# ---------- aplicar ----------
+
+def _fecha(o: Orden, hoy: date) -> date | None:
+    try:
+        f = date.fromisoformat(o.fecha)
+    except ValueError:
+        return None
+    return f if f >= hoy else None
+
+
+async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime | None = None) -> list[str]:
+    """Ejecuta las órdenes y devuelve una confirmación por cada una (se lee o se manda por WhatsApp)."""
+    ahora = ahora or datetime.now(LIMA)
+    hoy = ahora.date()
+    hechas: list[str] = []
+    cambio_ficha = False
+    for o in ordenes:
+        numero = normalizar(o.numero) or (numero_de_contacto(ficha, o.nombre) if o.nombre else "")
+        if o.tipo == "recado" and o.nombre and o.texto:
+            r = await libreta.crear_recado(Recado("", ficha.cliente_id, o.nombre, o.texto, numero, o.clave,
+                                                  vence=ahora + VIGENCIA_RECADO))
+            como = "si llama de su número" if r.para_numero else (
+                "si dice la clave" if r.clave else "⚠️ falta su número o una clave para poder dárselo")
+            hechas.append(f"Recado para {o.nombre}: «{o.texto}» ({como}).")
+        elif o.tipo == "llamar" and o.texto:
+            f = _fecha(o, hoy)
+            if not f:
+                hechas.append(f"⚠️ No entendí la fecha para: {o.texto}.")
+                continue
+            await libreta.crear_tarea(Tarea(ficha.cliente_id, o.texto, f, o.nombre, numero))
+            hechas.append(f"Te recuerdo el {agenda.decir_dia(f)}: {o.texto}" + (f" ({o.nombre})." if o.nombre else "."))
+        elif o.tipo == "cita" and o.nombre:
+            f = _fecha(o, hoy)
+            try:
+                h = time.fromisoformat(o.hora)
+            except ValueError:
+                h = None
+            if not f or not h:
+                hechas.append(f"⚠️ Falta día u hora para la cita de {o.nombre}.")
+                continue
+            inicio = datetime.combine(f, h, LIMA)
+            fin = inicio + timedelta(minutes=ficha.minutos_por_cita)
+            if await libreta.citas_entre(ficha.cliente_id, inicio, fin):
+                hechas.append(f"⚠️ Ya hay una cita el {agenda.decir_hora(inicio)}; no agendé a {o.nombre}.")
+                continue
+            # El jefe manda: puede agendar fuera del horario de atención.
+            await libreta.guardar_cita(Cita(ficha.cliente_id, inicio, fin, o.nombre, numero, o.texto))
+            hechas.append(f"Cita con {o.nombre} el {agenda.decir_hora(inicio)}.")
+        elif o.tipo == "pase_directo" and o.nombre:
+            ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
+            ficha.pase_directo.append({"nombre": o.nombre, "numero": numero})
+            cambio_ficha = True
+            hechas.append(f"Cuando llame {o.nombre}, te paso la llamada directo" +
+                          ("." if numero else ". Mándame su contacto para reconocer su número."))
+        elif o.tipo == "quitar_pase_directo" and o.nombre:
+            ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
+            cambio_ficha = True
+            hechas.append(f"{o.nombre} ya no pasa directo: lo atiendo yo.")
+        elif o.tipo == "contacto" and o.nombre and numero:
+            ficha.contactos[o.nombre] = numero
+            for p in ficha.pase_directo:  # completa el pase directo que esperaba este número
+                if mismo_nombre(p.get("nombre", ""), o.nombre) and not p.get("numero"):
+                    p["numero"] = numero
+            cambio_ficha = True
+            hechas.append(f"Guardé a {o.nombre}: {numero}.")
+        elif o.tipo == "aviso":
+            ficha.aviso_del_dia = o.texto
+            cambio_ficha = True
+            hechas.append(f"Aviso para todos: «{o.texto}»." if o.texto else "Aviso borrado.")
+        else:
+            hechas.append(f"⚠️ No pude hacer: {o.tipo} {o.nombre} {o.texto}".strip())
+    if cambio_ficha:
+        await libreta.guardar_ficha(ficha)
+    return hechas

@@ -23,7 +23,9 @@ from zoneinfo import ZoneInfo
 import httpx
 from loguru import logger
 
-from .modelos import Cita, Ficha, Recado
+from datetime import date
+
+from .modelos import Cita, Ficha, LlamadaDia, Recado, Tarea
 
 LIMA = ZoneInfo("America/Lima")
 PALABRAS_VACIAS = {"senor", "senora", "senorita", "sr", "sra", "srta", "don", "dona", "doctor", "doctora",
@@ -63,6 +65,8 @@ class LibretaMemoria:
         self._recados: dict[str, Recado] = {}
         self.citas: list[Cita] = []
         self.segundos: dict[tuple[str, str], int] = {}
+        self.tareas: list[Tarea] = []
+        self.llamadas: list[LlamadaDia] = []
 
     @classmethod
     def desde_json(cls, ruta: str) -> "LibretaMemoria":
@@ -79,6 +83,34 @@ class LibretaMemoria:
 
     async def guardar_ficha(self, ficha: Ficha):
         self.fichas[ficha.cliente_id] = ficha
+
+    async def todas_las_fichas(self) -> list[Ficha]:
+        return list(self.fichas.values())
+
+    # ---------- tareas del profesional ----------
+    async def crear_tarea(self, t: Tarea) -> Tarea:
+        t.id = t.id or uuid.uuid4().hex[:10]
+        self.tareas.append(t)
+        return t
+
+    async def tareas_entre(self, cliente_id: str, desde: date, hasta: date) -> list[Tarea]:
+        return sorted((t for t in self.tareas if t.cliente_id == cliente_id and not t.hecha
+                       and desde <= t.fecha <= hasta), key=lambda t: t.fecha)
+
+    async def marcar_tareas_hechas(self, cliente_id: str, nombre: str) -> int:
+        n = 0
+        for t in self.tareas:
+            if t.cliente_id == cliente_id and not t.hecha and (mismo_nombre(t.contacto, nombre) or mismo_nombre(t.texto, nombre)):
+                t.hecha, n = True, n + 1
+        return n
+
+    # ---------- registro del día ----------
+    async def registrar_llamada(self, ll: LlamadaDia):
+        self.llamadas.append(ll)
+
+    async def llamadas_del_dia(self, cliente_id: str, dia: date) -> list[LlamadaDia]:
+        return sorted((x for x in self.llamadas if x.cliente_id == cliente_id and x.hora.date() == dia),
+                      key=lambda x: x.hora)
 
     # ---------- recados ----------
     async def crear_recado(self, r: Recado) -> Recado:
@@ -179,6 +211,46 @@ class LibretaSupabase:
 
     async def guardar_ficha(self, ficha: Ficha):
         await self._post("secretaria_clientes", _a_json(ficha), upsert=True)
+
+    async def todas_las_fichas(self):
+        return [Ficha(**{k: v for k, v in d.items() if k in Ficha.__dataclass_fields__})
+                for d in await self._get("secretaria_clientes")]
+
+    async def crear_tarea(self, t: Tarea):
+        datos = _a_json(t)
+        datos["fecha"] = t.fecha.isoformat()
+        datos.pop("id", None)
+        fila = await self._post("secretaria_tareas", datos)
+        if fila:
+            t.id = str(fila.get("id", ""))
+        return t
+
+    async def tareas_entre(self, cliente_id, desde, hasta):
+        filas = await self._get("secretaria_tareas", cliente_id=f"eq.{cliente_id}", hecha="is.false",
+                                fecha=f"gte.{desde.isoformat()}", order="fecha")
+        return [Tarea(**{**{k: v for k, v in f.items() if k in Tarea.__dataclass_fields__},
+                         "fecha": date.fromisoformat(f["fecha"]), "id": str(f["id"])})
+                for f in filas if date.fromisoformat(f["fecha"]) <= hasta]
+
+    async def marcar_tareas_hechas(self, cliente_id, nombre):
+        n = 0
+        for t in await self.tareas_entre(cliente_id, date(2000, 1, 1), date(2100, 1, 1)):
+            if mismo_nombre(t.contacto, nombre) or mismo_nombre(t.texto, nombre):
+                r = await self.c.patch(f"{self.base}/secretaria_tareas", params={"id": f"eq.{t.id}"},
+                                       json={"hecha": True})
+                n += int(r.is_success)
+        return n
+
+    async def registrar_llamada(self, ll: LlamadaDia):
+        await self._post("secretaria_llamadas", _a_json(ll))
+
+    async def llamadas_del_dia(self, cliente_id, dia):
+        sig = date.fromordinal(dia.toordinal() + 1)
+        rango = f"(hora.gte.{dia.isoformat()}T00:00:00-05:00,hora.lt.{sig.isoformat()}T00:00:00-05:00)"
+        filas = await self._get("secretaria_llamadas", cliente_id=f"eq.{cliente_id}", order="hora",
+                                **{"and": rango})
+        return [LlamadaDia(**{**{k: v for k, v in f.items() if k in LlamadaDia.__dataclass_fields__},
+                              "hora": _fecha(f["hora"])}) for f in filas]
 
     def _recado(self, d: dict) -> Recado:
         d = {k: v for k, v in d.items() if k in Recado.__dataclass_fields__}

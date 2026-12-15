@@ -28,6 +28,35 @@ Llaman al profesional → no contesta / ocupado → desvío al número de la cen
      Al colgar: resumen por WhatsApp (n8n) y se descuentan los minutos.
 ```
 
+## El jefe da órdenes por voz
+
+El profesional le habla a su secretaria como a una persona, de dos formas:
+
+1. **Llama a la central desde su celular** (un botón o contacto "Mi secretaria"). La central reconoce
+   su número, la secretaria le pide su clave de jefe (el número se puede falsificar) y entra en
+   **modo jefe**.
+2. **Nota de voz por WhatsApp** (el botón del micrófono). n8n la manda a `POST /secretaria/nota-voz`
+   y Gemini la convierte en órdenes. Un texto libre por WhatsApp funciona igual.
+
+Una frase puede traer varias órdenes. "Si me llama la señora Carmen Suárez, dile que la sentencia está
+para el jueves; yo la llamo el viernes" = **recado** para Carmen + **recordatorio** para el jefe el viernes.
+
+| Orden | Ejemplo |
+|---|---|
+| recado | "Si me llama Ernesto García, que pase el jueves por los resultados de sus análisis" |
+| llamar (recordatorio) | "Yo la llamo el viernes" → ese día, a las 7:30, le llega en su agenda |
+| cita | "Agéndame a Juan Pérez mañana a las 4" |
+| pase_directo | "Cuando me llamen mis hijos Ernesto, María, Juan o mi esposa Luisa, pásamelos directo" |
+| quitar_pase_directo / contacto / aviso | "Ya no pases a Juan", "el número de Ernesto es...", "hoy estoy en audiencia" |
+
+**Pase directo:** si la persona llama desde su número conocido, el portero la manda al celular sin
+IA y sin gastar minutos, y llega un WhatsApp "te paso a Luisa (esposa)". Si llama de otro número y dice
+su nombre, la secretaria le pasa la llamada (queda anotado en el resumen).
+
+**Agenda y resumen por WhatsApp:** a las 7:30, citas y llamadas que debe hacer hoy; a las 20:00, quién
+llamó, a qué hora, qué pasó, robots colgados, lo de mañana y los recados sin entregar. `hecho Carmen`
+marca un pendiente como hecho.
+
 ## Archivos
 
 | Archivo | Qué hace |
@@ -38,6 +67,9 @@ Llaman al profesional → no contesta / ocupado → desvío al número de la cen
 | `minutos.py` | Tope por plan, aviso al 80 %, llamadas < 15 s gratis |
 | `ruteo.py` | **El cruce con Aduana**: ajusta la decisión del portero |
 | `whatsapp.py` | Órdenes por WhatsApp sin IA: `recado Carmen 987654321: ...`, `aviso: ...`, `recados`, `minutos` |
+| `ordenes.py` | Las órdenes del jefe (recado, recordatorio, cita, pase directo...) y cómo se cumplen |
+| `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
+| `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
 | `prompts.py` | Cómo habla la secretaria y sus reglas fijas |
 | `llamada.py` | La llamada de voz (pipecat + Gemini Live) con sus herramientas |
 | `api.py` | Rutas `/secretaria/*` (en la misma API de Aduana) |
@@ -56,13 +88,14 @@ revela nada y toma el mensaje.
 2. Correr `supabase/003_secretaria.sql` (o usar `fichas_ejemplo.json` sin Supabase).
 3. Grabar `sonidos/buzon-secretaria` ("El profesional no puede atender; deje su mensaje después del tono").
 4. Crear la carpeta `servidor/buzon` con permiso para el usuario de Asterisk.
-5. En n8n: reenviar los WhatsApp del profesional a `POST /secretaria/whatsapp` y los eventos
-   `secretaria_resumen`, `secretaria_cita`, `secretaria_urgente`, `secretaria_minutos` a su WhatsApp.
+5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a
+   `POST /secretaria/nota-voz?cliente_id=...` (cuerpo = audio), y los eventos `secretaria_*`
+   (resumen, agenda, cita, urgente, directo, minutos) a su WhatsApp.
 
 ## Falta (siguientes PRs)
 
 - Google Calendar del profesional (hoy las citas se guardan en Supabase).
 - Alta en 5 minutos: armar la ficha sola desde su web o perfil de Google Maps.
 - Transcribir los mensajes del buzón (reusar la post-llamada con faster-whisper).
-- Resumen diario por WhatsApp y panel/app para el profesional.
+- Botón "Hablar con mi secretaria" en la app y panel web para el profesional.
 - Un número propio por cliente VIP (opcional) si el desvío compartido no basta.

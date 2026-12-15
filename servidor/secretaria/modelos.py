@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 # Planes por minutos de IA al mes. PROVISIONALES: Héctor decide precios y topes.
 # Un minuto de secretaria con IA cuesta ~US$0,05-0,10 (voz IA + telefonía), por eso
@@ -53,6 +53,15 @@ class Ficha:
     # Quién puede pasar al celular del profesional: "nadie" | "contactos" | "urgentes"
     transferir: str = "urgentes"
     aviso_del_dia: str = ""     # "Hoy el doctor está en audiencia hasta las 3"
+    # Pase directo: estas personas van al celular sin pasar por la secretaria ni gastar IA.
+    # [{"nombre": "Luisa (esposa)", "numero": "987654321"}]. Sin número: se reconoce por nombre.
+    pase_directo: list[dict] = field(default_factory=list)
+    # Agenda de contactos del profesional (de la app o de vCards por WhatsApp): {"Carmen Suárez": "987..."}
+    contactos: dict[str, str] = field(default_factory=dict)
+    # Clave del jefe: el profesional la dice al llamar para dar órdenes (el número se puede falsificar)
+    clave_jefe: str = ""
+    hora_agenda: str = "07:30"   # WhatsApp con lo que tiene que hacer hoy
+    hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
 
     def tramos(self, dia_semana: int) -> list[Tramo]:
         return [Tramo.de_texto(t) for t in self.horario.get(DIAS[dia_semana], [])]
@@ -92,3 +101,27 @@ class Cita:
     telefono: str = ""
     motivo: str = ""
     id: str = ""
+
+
+@dataclass
+class Tarea:
+    """Algo que el PROFESIONAL tiene que hacer: "llamar a Carmen Suárez el viernes por su sentencia"."""
+    cliente_id: str
+    texto: str
+    fecha: date
+    contacto: str = ""
+    numero: str = ""
+    hecha: bool = False
+    id: str = ""
+
+
+@dataclass
+class LlamadaDia:
+    """Una línea del resumen diario."""
+    cliente_id: str
+    hora: datetime
+    numero: str
+    accion: str          # directo | secretaria | buzon | spam | jefe
+    nombre: str = ""
+    detalle: str = ""    # "dejó mensaje: ...", "recado entregado: ...", "cita martes 3 pm"
+    urgente: bool = False

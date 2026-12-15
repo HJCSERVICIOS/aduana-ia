@@ -20,6 +20,11 @@ create table if not exists public.secretaria_clientes (
   web               text default '',
   transferir        text not null default 'urgentes' check (transferir in ('nadie','contactos','urgentes')),
   aviso_del_dia     text default '',
+  pase_directo      jsonb not null default '[]'::jsonb,   -- [{"nombre":"Luisa (esposa)","numero":"9..."}]
+  contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
+  clave_jefe        text default '',
+  hora_agenda       text not null default '07:30',
+  hora_resumen      text not null default '20:00',
   creado            timestamptz not null default now()
 );
 
@@ -55,6 +60,32 @@ create table if not exists public.secretaria_uso (
   primary key (cliente_id, mes)
 );
 
+-- Lo que el PROFESIONAL debe hacer ("llamar a Carmen Suárez el viernes").
+create table if not exists public.secretaria_tareas (
+  id          bigint generated always as identity primary key,
+  cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
+  texto       text not null,
+  fecha       date not null,
+  contacto    text default '',
+  numero      text default '',
+  hecha       boolean not null default false,
+  creado      timestamptz not null default now()
+);
+create index if not exists secretaria_tareas_pend on public.secretaria_tareas (cliente_id, fecha) where not hecha;
+
+-- Registro para el resumen diario (quién llamó, a qué hora, qué pasó).
+create table if not exists public.secretaria_llamadas (
+  id          bigint generated always as identity primary key,
+  cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
+  hora        timestamptz not null default now(),
+  numero      text default '',
+  accion      text not null,
+  nombre      text default '',
+  detalle     text default '',
+  urgente     boolean not null default false
+);
+create index if not exists secretaria_llamadas_dia on public.secretaria_llamadas (cliente_id, hora);
+
 -- Suma segundos de forma atómica (dos llamadas a la vez no se pisan).
 create or replace function public.secretaria_sumar_segundos(p_cliente text, p_mes text, p_segundos int)
 returns int language sql security invoker as $$
@@ -68,8 +99,11 @@ alter table public.secretaria_clientes enable row level security;
 alter table public.secretaria_recados  enable row level security;
 alter table public.secretaria_citas    enable row level security;
 alter table public.secretaria_uso      enable row level security;
+alter table public.secretaria_tareas   enable row level security;
+alter table public.secretaria_llamadas enable row level security;
 
 revoke all on public.secretaria_clientes, public.secretaria_recados,
-              public.secretaria_citas, public.secretaria_uso from public, anon, authenticated;
+              public.secretaria_citas, public.secretaria_uso,
+              public.secretaria_tareas, public.secretaria_llamadas from public, anon, authenticated;
 revoke execute on function public.secretaria_sumar_segundos(text, text, int) from public, anon, authenticated;
 grant execute on function public.secretaria_sumar_segundos(text, text, int) to service_role;
