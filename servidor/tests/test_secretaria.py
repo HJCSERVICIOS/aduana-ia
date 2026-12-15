@@ -1049,3 +1049,12 @@ def test_simulador_recorrido_completo():
     finally:
         cobro.YAPE_QR_TEXTO, cobro.YAPE_QR, cobro.YAPE_NUMERO = viejo
         simulador._ADELANTO[0] = simulador.timedelta(0)
+
+
+def test_bienvenida_al_registrarse():
+    from secretaria import bienvenida
+    f = ficha(nombre="Ana Ríos", profesional="la doctora Ana Ríos", tratamiento="doctora", genero="f", plan="prueba",
+              movil="911111111")
+    m = bienvenida.mensaje(f, "01 640 9000", "doctora")
+    assert m["celular"] == "911111111" and "¡Bienvenida, doctora!" in m["texto"] and "**004*016409000#" in m["texto"]
+    assert bienvenida.tarjeta_png(f, "01 640 9000")[:4] == b"\x89PNG"

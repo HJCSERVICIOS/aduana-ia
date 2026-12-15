@@ -129,3 +129,53 @@ def tarjeta_confirmacion(nombre_doctor: str, monto: float, *, titulo: str = "¡P
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+AVATAR = os.path.join(os.path.dirname(__file__), "marca", "avatar.png")
+
+
+def _pegar_avatar(im: Image.Image, y: int, lado: int) -> int:
+    if os.path.exists(AVATAR):
+        av = Image.open(AVATAR).convert("RGBA").resize((lado, lado), Image.LANCZOS)
+        borde = Image.new("RGBA", (lado + 16, lado + 16), (0, 0, 0, 0))
+        ImageDraw.Draw(borde).ellipse((0, 0, lado + 15, lado + 15), fill=BLANCO)
+        borde.alpha_composite(av, (8, 8))
+        im.paste(borde, ((ANCHO - lado - 16) // 2, y), borde)
+    return y + lado + 16
+
+
+def tarjeta_bienvenida(trato_nombre: str, femenino: bool, *, minutos: int, dias: int, numero: str,
+                       pasos: list[tuple[str, str]]) -> bytes:
+    """La primera imagen que recibe el cliente al darse de alta (Héctor 9:00): quién es su secretaria
+    y los 3 pasos para empezar. Mismo estilo morado que las tarjetas de Yape."""
+    alto = 1230
+    im = Image.new("RGB", (ANCHO, alto), MORADO)
+    d = ImageDraw.Draw(im)
+    y = _pegar_avatar(im, 40, 250) + 22
+    y = _centrado(d, y, "¡Bienvenida," if femenino else "¡Bienvenido,", _fuente(44), BLANCO) + 8
+    y = _centrado(d, y, f"{trato_nombre}!", _fuente(46), BLANCO) + 22
+    y = _centrado(d, y, "Ya tienes tu Secretaria VIP", _fuente(34), TURQUESA) + 12
+    y = _centrado(d, y, f"Prueba gratis: {minutos} minutos por {dias} días", _fuente(28, False), BLANCO) + 30
+    for i, (titulo, texto) in enumerate(pasos, 1):
+        d.rounded_rectangle((50, y, ANCHO - 50, y + 150), radius=24, fill=BLANCO)
+        d.ellipse((72, y + 22, 132, y + 82), fill=TURQUESA)
+        f = _fuente(34)
+        d.text((102 - d.textlength(str(i), font=f) / 2, y + 30), str(i), font=f, fill=BLANCO)
+        d.text((152, y + 24), titulo, font=_fuente(30), fill=MORADO_OSCURO)
+        fuente = _fuente(24, False)
+        palabras, linea, yy = texto.split(), "", y + 66
+        for p in palabras:   # salto de línea simple dentro del recuadro
+            prueba = (linea + " " + p).strip()
+            if d.textlength(prueba, font=fuente) > ANCHO - 230:
+                d.text((152, yy), linea, font=fuente, fill=(60, 60, 60))
+                linea, yy = p, yy + 30
+            else:
+                linea = prueba
+        d.text((152, yy), linea, font=fuente, fill=(60, 60, 60))
+        y += 170
+    y += 6
+    y = _centrado(d, y, "Tu secretaria", _fuente(26, False), BLANCO) + 6
+    _centrado(d, y, numero, _fuente(48), BLANCO)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

@@ -176,7 +176,6 @@ async function nuevoCliente(){
     tratamiento:trato, genero: fem ? 'f' : 'm', movil:cel, dni:$('c_dni').value, vendedor:$('c_vendedor').value, plan:'prueba', modo_aviso:$('c_modo').value});
   $('r_res').textContent = '✅ Registrado con 15 minutos de prueba por 7 días.';
   await cargar(); $('sel_cliente').value = 'cli-' + cel; pintar();
-  await api('/simulador/whatsapp', {cliente_id:'cli-' + cel, texto:'escuchar saludo'}); await cargar();
 }
 async function wa(){ const c = cliente(); if (!c) return alert('Registre un cliente');
   const t = $('wa_texto').value.trim(); if (!t) return; $('wa_texto').value='';

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
-from . import aviso_voz, cobro, comisiones, minutos, tratamiento, voz, yape
+from . import aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
 from .pagos import aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
@@ -147,8 +147,18 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
             if not ficha.prueba_desde:
                 ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
+        nueva = await libreta().ficha(ficha.cliente_id) is None
         await libreta().guardar_ficha(ficha)
+        if nueva:   # la primera imagen que recibe: su secretaria y los 3 pasos para empezar
+            await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
+                ficha, config.secretaria_numero or "", aviso_voz.vocativo(ficha, inicio=False)))
         return {"ok": True}
+
+    @r.get("/bienvenida/{cliente_id}.png")
+    async def tarjeta_bienvenida(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        return Response(bienvenida.tarjeta_png(ficha, config.secretaria_numero or ""), media_type="image/png")
 
     @r.get("/minutos")
     async def ver_minutos(cliente_id: str, x_token: str | None = Header(default=None)):
