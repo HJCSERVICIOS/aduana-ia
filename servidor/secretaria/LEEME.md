@@ -77,9 +77,12 @@ Cada recordatorio y la agenda de la mañana **descuentan 10 s** del plan y salen
 ## Minutos que se acaban: recarga o subir de plan
 
 Al 80 % y al llegar a cero la secretaria manda: cuánto queda, **en qué se usaron** este mes (llamadas
-atendidas, llamadas del jefe, recordatorios) y dos salidas: `recargar 30` (S/29,90) o `recargar 60`
-(S/54,90), o `subir plan` (ej. de S/49,90 a S/69: 30 min más por S/19,10, "más minutos por menos
-dinero"). Precios de recarga PROVISIONALES. El pago confirma la recarga con `POST /secretaria/recargas`.
+atendidas, llamadas del jefe, recordatorios) y dos salidas: `recargar 30` (S/34,90) o `recargar 60`
+(S/68,90), o `subir plan` (ej. de S/59,90 a S/75,90: 16 min más por S/16, "más minutos por menos
+dinero"). Precios de recarga PROVISIONALES.
+
+Planes (Héctor 15-dic, 8:00): básico S/29,90 = 30 min, S/59,90 = 60, S/75,90 = 76, S/99,90 = 100 e
+ilimitado S/400 al mes con uso justo de 1.000 min (propuesta; al llegar, un asesor revisa el caso). El pago confirma la recarga con `POST /secretaria/recargas`.
 Sin minutos, las llamadas van al buzón: no se pierde ninguna.
 
 ## Configurar la secretaria por voz (Héctor 15-dic, 7:51)

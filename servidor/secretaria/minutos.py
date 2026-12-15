@@ -116,6 +116,10 @@ def plan_siguiente(ficha: Ficha) -> tuple[str, dict] | None:
 
 async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) -> str:
     """El WhatsApp de 'se le están acabando sus minutos' (Héctor 15-dic)."""
+    ilimitado = PLANES.get(ficha.plan, {}).get("ilimitado")
+    if ilimitado:   # uso justo: no se le vende nada, se le avisa y se revisa su caso
+        return (f"⚠️ {vocativo}, este mes llegó a {decir_tiempo(s.usados_s)} de su plan ilimitado (uso justo de "
+                f"{s.plan_s // 60} min). Le seguimos atendiendo; un asesor lo llamará para revisar su uso.")
     cab = (f"⚠️ {vocativo}, se le acabaron sus minutos del mes." if s.agotado else
            f"⚠️ {vocativo}, se le están acabando sus minutos: le quedan {decir_tiempo(s.queda_s)} "
            f"de {s.plan_s // 60} min.")
@@ -132,9 +136,12 @@ async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) 
         actual = PLANES.get(ficha.plan, {"precio": 0, "minutos": 0})
         mas_min = p["minutos"] - actual["minutos"]
         mas_soles = p["precio"] - actual["precio"]
-        lineas.append(f"• Mejor aún, subir a su plan de {soles(p['precio'])}: {p['minutos']} min al mes "
-                      f"({mas_min} min más por solo {soles(mas_soles)} más). Así tiene más minutos por menos "
-                      f"dinero → escriba «subir plan».")
+        if p.get("ilimitado"):
+            lineas.append(f"• O pasar al plan ilimitado por {soles(p['precio'])} al mes → escriba «subir plan».")
+        else:
+            lineas.append(f"• Mejor aún, subir a su plan de {soles(p['precio'])}: {p['minutos']} min al mes "
+                          f"({mas_min} min más por solo {soles(mas_soles)} más). Así tiene más minutos por menos "
+                          f"dinero → escriba «subir plan».")
     if s.agotado:
         lineas.append("Mientras tanto, las llamadas van a su buzón y le mando los mensajes; no pierde ninguna.")
     return "\n".join(lineas)

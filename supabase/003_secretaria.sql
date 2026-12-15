@@ -16,7 +16,7 @@ create table if not exists public.secretaria_clientes (
   modo_aviso        text not null default 'resumen' check (modo_aviso in ('resumen','inmediato')),
   aviso_voz         boolean not null default false,
   movil             text default '',
-  plan              text not null default 'vip_49',
+  plan              text not null default 'basico_29',
   productos         text[] not null default array['secretaria'],
   horario           jsonb not null default '{}'::jsonb,
   minutos_por_cita  int not null default 30,

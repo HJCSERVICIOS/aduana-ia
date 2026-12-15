@@ -17,7 +17,7 @@ LUNES_8AM = datetime(2026, 12, 14, 8, 0, tzinfo=LIMA)  # lunes
 
 def ficha(**kw):
     base = dict(cliente_id="abogado-1", negocio="Estudio Pérez", profesional="el doctor Pérez",
-                horario={"lun": ["09:00-11:00"], "mar": ["09:00-10:00"]}, minutos_por_cita=30, plan="vip_49")
+                horario={"lun": ["09:00-11:00"], "mar": ["09:00-10:00"]}, minutos_por_cita=30, plan="vip_59")
     return Ficha(**{**base, **kw})
 
 
@@ -142,7 +142,7 @@ def test_decir_hora():
 # ---------- minutos ----------
 
 def test_minutos_tope_y_aviso_al_80():
-    f, lib = ficha(plan="vip_49"), LibretaMemoria([ficha()])
+    f, lib = ficha(plan="vip_59"), LibretaMemoria([ficha()])
 
     async def flujo():
         assert (await minutos.saldo(lib, f)).plan_s == 60 * 60
@@ -621,7 +621,7 @@ def test_recordatorios_descuentan_y_se_borran_al_pasar_la_hora():
 def test_minutos_bajos_desglose_recarga_y_subir_plan():
     from secretaria.modelos import LlamadaDia
 
-    f = ficha(plan="vip_49")
+    f = ficha(plan="vip_59")
     lib = LibretaMemoria([f])
 
     async def flujo():
@@ -635,8 +635,8 @@ def test_minutos_bajos_desglose_recarga_y_subir_plan():
         texto = await minutos.mensaje_minutos_bajos(lib, f, s, "Doctor")
         assert "se le están acabando sus minutos: le quedan 10 min 30 s" in texto
         assert "19 llamadas atendidas por la secretaria: 47 min 30 s" in texto
-        assert "Recargar 30 min por S/29,90" in texto and "«recargar 30»" in texto
-        assert "S/69,00: 90 min al mes (30 min más por solo S/19,10 más)" in texto and "menos dinero" in texto
+        assert "Recargar 30 min por S/34,90" in texto and "«recargar 30»" in texto
+        assert "S/75,90: 76 min al mes (16 min más por solo S/16,00 más)" in texto and "menos dinero" in texto
         s = await minutos.recargar(lib, f, "30")
         assert s.plan_s == 90 * 60 and s.queda_s == 2430
     correr(flujo())
@@ -687,3 +687,18 @@ def test_habilidades_apagadas_no_mandan_avisos():
         assert enviados == [] and await lib.segundos_usados("abogado-1") == 0
         assert await lib.tareas_entre("abogado-1", LUNES_8AM.date(), LUNES_8AM.date()) == []  # igual se borra
     correr(flujo())
+
+
+def test_planes_de_hector_e_ilimitado():
+    from secretaria.modelos import PLANES
+
+    assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k != "ilimitado"] == [
+        (29.90, 30), (59.90, 60), (75.90, 76), (99.90, 100)]
+    f = ficha(plan="vip_99")
+    assert minutos.plan_siguiente(f)[0] == "ilimitado"
+    lib = LibretaMemoria([f])
+    s = minutos.Saldo(85 * 60, 100 * 60)
+    assert "plan ilimitado por S/400,00" in correr(minutos.mensaje_minutos_bajos(lib, f, s, "Doctor"))
+    g = ficha(plan="ilimitado")
+    texto = correr(minutos.mensaje_minutos_bajos(LibretaMemoria([g]), g, minutos.Saldo(800 * 60, 1000 * 60), "Doctor"))
+    assert "uso justo" in texto and "recargar" not in texto

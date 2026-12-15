@@ -8,14 +8,19 @@ from datetime import date, datetime, time
 # Planes por minutos de IA al mes. PROVISIONALES: Héctor decide precios y topes.
 # Un minuto de secretaria con IA cuesta ~US$0,05-0,10 (voz IA + telefonía), por eso
 # cada plan tiene tope. Al pasar el tope, la llamada no se pierde: va al buzón grabado.
+# Planes de la Secretaria VIP (Héctor 15-dic 8:00): ~S/1 por minuto, entrada baja a S/29,90.
+# "ilimitado" tiene un tope de uso justo (minutos) para que un solo cliente no nos haga perder.
 PLANES = {
-    "vip_49": {"precio": 49.90, "minutos": 60},   # Héctor 15-dic: 60 / 90 / 130
-    "vip_69": {"precio": 69.00, "minutos": 90},
-    "vip_99": {"precio": 99.00, "minutos": 130},
+    "basico_29": {"precio": 29.90, "minutos": 30},
+    "vip_59": {"precio": 59.90, "minutos": 60},
+    "vip_75": {"precio": 75.90, "minutos": 76},
+    "vip_99": {"precio": 99.90, "minutos": 100},
+    "ilimitado": {"precio": 400.00, "minutos": 1000, "ilimitado": True},  # uso justo: 1.000 min/mes
 }
-PLAN_POR_DEFECTO = "vip_49"
-# Recargas del mes (provisional): más caras por minuto que subir de plan, para que convenga subir.
-RECARGAS = {"30": {"precio": 29.90, "minutos": 30}, "60": {"precio": 54.90, "minutos": 60}}
+PLAN_POR_DEFECTO = "basico_29"
+# Recargas del mes (PROVISIONAL, falta que Héctor las fije): ~S/1,15 por minuto, algo más caras que
+# subir de plan (~S/1), para que convenga subir.
+RECARGAS = {"30": {"precio": 34.90, "minutos": 30}, "60": {"precio": 68.90, "minutos": 60}}
 # Lo que descuenta cada aviso que la secretaria manda por su cuenta (Héctor 15-dic: también gastan).
 SEGUNDOS_RECORDATORIO = 10        # recordatorio o aviso por WhatsApp en texto
 SEGUNDOS_RECORDATORIO_VOZ = 20    # con nota de voz
