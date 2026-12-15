@@ -28,7 +28,10 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
                      f"minutos; ahora tiene {minutos.decir_tiempo(s.queda_s)}"
                      + (f" hasta el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}." if ficha.pagado_hasta else "."))
     else:
+        cambia = ficha.plan != plan and not PLANES.get(ficha.plan, {}).get("prueba")
         ficha.plan = plan
+        if cambia:   # subió (o bajó) de plan: el nuevo corre 30 días desde hoy, con sus minutos completos
+            ficha.pagado_hasta = ""
         ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)
         await lib.guardar_ficha(ficha)
         hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y")

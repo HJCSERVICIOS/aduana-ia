@@ -409,7 +409,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             ficha.configurada = False   # su próxima llamada entra en modo configuración
             await lib.guardar_ficha(ficha)
             await avisos().enviar("secretaria_configurar_pedida", {"cliente_id": ficha.cliente_id})
-            numero = config.secretaria_numero or "el número de su secretaria"
+            numero = config.secretaria_numero or "número de su secretaria"
             app = f"\nO descargue la app y toque «Configura tu secretaria»: {config.secretaria_app_url}" \
                 if config.secretaria_app_url else ""
             return {"respuesta": f"🎙️ Vamos a configurar su secretaria conversando. Llámela desde este celular al "

@@ -24,7 +24,7 @@ YAPE_QR_TEXTO = os.getenv("SECRETARIA_YAPE_QR_TEXTO", "")                 # cont
 YAPE_NUMERO = os.getenv("SECRETARIA_YAPE_NUMERO", "")                   # el celular del Yape
 YAPE_TITULAR = os.getenv("SECRETARIA_YAPE_TITULAR", "")                 # a nombre de quién sale
 DIAS_PERIODO = 30
-AVISAR_ANTES = (3, 0)   # días antes del vencimiento en que se manda el cobro
+AVISAR_ANTES = (3, 0, -1)   # días antes del vencimiento (−1 = el día después: ya está en buzón)
 
 
 @dataclass
@@ -188,6 +188,13 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     monto = f"S/{p['precio']:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     vence = date.fromisoformat(ficha.pagado_hasta)
     cuando = "hoy" if vence == hoy else f"el {vence.strftime('%d/%m')}"
+    if vence < hoy:
+        texto = (f"⏸️ {vocativo}, su secretaria personal venció el {vence.strftime('%d/%m')} y sus llamadas están "
+                 f"yendo al buzón (no pierde ningún mensaje). Para reactivarla, yapee {_soles(p['precio'])} "
+                 f"{_como_pagar()}. Apenas la vea, le activo 30 días desde hoy.")
+        return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
+                "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png", "monto": p["precio"],
+                "vence": ficha.pagado_hasta}
     a_quien = f" a nombre de {YAPE_TITULAR}" if YAPE_TITULAR else ""
     numero = f" ({YAPE_NUMERO})" if YAPE_NUMERO else ""
     texto = (f"💜 {vocativo}, su secretaria personal vence {cuando}. Para que siga contestando sus llamadas, "

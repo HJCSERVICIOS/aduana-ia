@@ -140,7 +140,7 @@ class Buzon:
             texto = texto or f"📲 Pase directo: {datos.get('nombre') or datos.get('numero')} te está llamando."
         elif evento == "secretaria_yape_por_revisar":
             cel = EMPRESA
-            texto = (f"⚠️ Revisar a mano: captura de {datos.get('doctor')} por S/ {datos.get('monto')} "
+            texto = (f"⚠️ Revisar a mano: captura de {datos.get('doctor')} por {minutos.soles(float(datos.get('monto') or 0))} "
                      f"y Yape de «{datos.get('nombre_yape')}» no calzan solos.")
         elif evento == "secretaria_configurar_pedida":
             cel = EMPRESA
@@ -159,6 +159,9 @@ PAGINA = Path(__file__).with_name("simulador.html")
 
 def crear_app() -> FastAPI:
     _instalar_reloj()
+    from app.config import config
+    if not config.secretaria_numero:
+        config.secretaria_numero = "01 640 9000 (número de prueba)"
     lib = LibretaMemoria()
     buzon = Buzon(lib)
     estado: dict = {"libreta": lib, "avisos": buzon}
