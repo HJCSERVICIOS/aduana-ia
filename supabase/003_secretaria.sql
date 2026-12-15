@@ -83,7 +83,8 @@ create table if not exists public.secretaria_llamadas (
   accion      text not null,
   nombre      text default '',
   detalle     text default '',
-  urgente     boolean not null default false
+  urgente     boolean not null default false,
+  segundos    int not null default 0          -- descontados del plan (0 = sin costo)
 );
 create index if not exists secretaria_llamadas_dia on public.secretaria_llamadas (cliente_id, hora);
 

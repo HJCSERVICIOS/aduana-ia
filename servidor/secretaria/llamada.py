@@ -280,7 +280,8 @@ class SesionSecretaria:
                   + ([f"órdenes: {len(self.ordenes_jefe)}"] if self.jefe else []))
         await self.libreta.registrar_llamada(LlamadaDia(
             self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
-            nombre=self.nombre, detalle="; ".join(partes) or "colgó sin dejar mensaje", urgente=self.urgente))
+            nombre=self.nombre, detalle="; ".join(partes) or "colgó sin dejar mensaje", urgente=self.urgente,
+            segundos=minutos.a_cobrar(duracion)))
         await self.avisos.enviar("secretaria_resumen", {
             "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "nombre": self.nombre, "numero": self.numero,
             "duracion_s": round(duracion), "recados_entregados": self.entregados, "citas": self.citas,

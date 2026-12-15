@@ -20,7 +20,7 @@ from app.config import config
 from . import minutos, voz
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
-from .resumen import agenda_de_hoy, resumen_del_dia
+from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
 from .modelos import PLANES, Ficha, Recado
 from .whatsapp import interpretar
 
@@ -128,8 +128,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 await lib.borrar_recado(ficha.cliente_id, x.id)
             return {"respuesta": f"🗑️ Borré {len(borrados)} recado(s)."}
         if o.tipo == "minutos":
-            s = await minutos.saldo(lib, ficha)
-            return {"respuesta": f"Te quedan {s.queda_s // 60} de {s.plan_s // 60} minutos este mes."}
+            hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
+            return {"respuesta": await cuenta_de_minutos(lib, ficha, hoy)}
         if o.tipo == "hecho":
             n = await lib.marcar_tareas_hechas(ficha.cliente_id, o.datos["nombre"])
             return {"respuesta": f"✅ Marqué {n} pendiente(s) como hechos." if n else "No encontré ese pendiente."}

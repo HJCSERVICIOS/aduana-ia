@@ -127,3 +127,4 @@ class LlamadaDia:
     nombre: str = ""
     detalle: str = ""    # "dejó mensaje: ...", "recado entregado: ...", "cita martes 3 pm"
     urgente: bool = False
+    segundos: int = 0    # segundos descontados del plan por esta llamada (0 = sin costo)

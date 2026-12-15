@@ -214,7 +214,7 @@ def test_whatsapp_api_crea_recado_con_token(monkeypatch):
         assert len(correr(lib.recados_para_numero("abogado-1", "987654321"))) == 1
         r = cli.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": "minutos"},
                      headers={"X-Token": "secreto"})
-        assert "60" in r.json()["respuesta"]
+        assert "de 60 min" in r.json()["respuesta"]
     finally:
         main.estado["libreta"] = None
 
@@ -321,17 +321,22 @@ def test_resumen_diario_y_agenda():
 
     async def flujo():
         await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=9, minute=12), "987654321",
-                                               "secretaria", "Carmen Suárez", "recado entregado"))
+                                               "secretaria", "Carmen Suárez", "recado entregado", segundos=95))
+        await lib.sumar_segundos("abogado-1", 95 + 40)
         await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=10), "999888777", "directo",
                                                detalle="pasó directo a tu celular"))
         await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=11), "955000111", "spam"))
         await lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=12), "944", "secretaria",
-                                               "Rosa", "mensaje: llámeme", urgente=True))
+                                               "Rosa Díaz", "mensaje: llámeme", urgente=True, segundos=40))
         await lib.crear_tarea(Tarea("abogado-1", "llamar a Carmen Suárez por su sentencia", hoy + timedelta(days=1)))
         texto = await resumen_del_dia(lib, f, hoy)
         assert "3 llamada(s) y 1 robot(s)" in texto and "09:12 Carmen Suárez — recado" in texto
         assert "987654321" not in texto                        # a nombre propio, no por número
-        assert "10:00 999888777 (no dijo su nombre)" in texto
+        assert "10:00 999888777 (no dijo su nombre) — pasó directo a tu celular [sin costo]" in texto
+        assert "Carmen Suárez — recado entregado [1 min 35 s]" in texto
+        assert "hoy usaste 2 min 15 s en 2 llamada(s)" in texto
+        assert "2 min 15 s de 60 min. Te quedan 57 min 45 s" in texto
+        assert "Sin costo para ti:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
         assert "no tienes citas" in await agenda_de_hoy(lib, f, hoy)
         manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))

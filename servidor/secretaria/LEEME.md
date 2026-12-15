@@ -59,6 +59,11 @@ su nombre, la secretaria le pasa la llamada (queda anotado en el resumen).
 llamó, a qué hora, qué pasó, robots colgados, lo de mañana y los recados sin entregar. `hecho Carmen`
 marca un pendiente como hecho.
 
+**Transparencia de minutos (Héctor 15-dic):** cada llamada del resumen muestra lo que descontó
+("[1 min 35 s]" o "[sin costo]"), y al final va la cuenta: minutos de hoy, del mes, lo que queda y
+cuántas llamadas no costaron nada (robots, pase directo, buzón, menos de 15 s). `minutos` por
+WhatsApp da la misma cuenta en cualquier momento.
+
 ## Archivos
 
 | Archivo | Qué hace |

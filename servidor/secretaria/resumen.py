@@ -11,8 +11,10 @@ from datetime import date, datetime, timedelta
 
 from loguru import logger
 
+from . import minutos
 from .agenda import decir_dia
 from .libreta import LIMA
+from .minutos import decir_tiempo
 from .modelos import Ficha
 
 ICONO = {"directo": "📲", "secretaria": "🗣️", "buzon": "📼", "jefe": "👔", "spam": "🚫"}
@@ -51,8 +53,9 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     for x in reales:
         # Todo sale a nombre propio; el número solo si la persona no dijo su nombre.
         quien = x.nombre or (f"{x.numero} (no dijo su nombre)" if x.numero else "número oculto")
+        costo = f" [{decir_tiempo(x.segundos)}]" if x.segundos else " [sin costo]"
         lineas.append(f"{ICONO.get(x.accion, '•')} {_hora(x.hora)} {quien}" + (" ❗URGENTE" if x.urgente else "")
-                      + (f" — {x.detalle}" if x.detalle else ""))
+                      + (f" — {x.detalle}" if x.detalle else "") + costo)
     manana = hoy + timedelta(days=1)
     citas = await _citas_del_dia(libreta, ficha, manana)
     tareas = await libreta.tareas_entre(ficha.cliente_id, manana, manana)
@@ -63,6 +66,28 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     pend = await libreta.recados(ficha.cliente_id)
     if pend:
         lineas.append("\n📝 Recados sin entregar: " + "; ".join(r.para_nombre for r in pend))
+    lineas.append("\n" + await cuenta_de_minutos(libreta, ficha, llamadas))
+    return "\n".join(lineas)
+
+
+SIN_COSTO = {"spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", "buzon": "mensaje(s) en el buzón"}
+
+
+async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
+    """Transparencia (Héctor 15-dic): en qué se gastaron los minutos de hoy y cuánto queda del plan."""
+    hoy_s = sum(x.segundos for x in llamadas_hoy)
+    con_costo = [x for x in llamadas_hoy if x.segundos]
+    gratis: dict[str, int] = {}
+    for x in llamadas_hoy:
+        if not x.segundos:
+            clave = x.accion if x.accion in SIN_COSTO else "corta"
+            gratis[clave] = gratis.get(clave, 0) + 1
+    s = await minutos.saldo(libreta, ficha)
+    lineas = [f"⏱️ Tus minutos: hoy usaste {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria.",
+              f"Este mes: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min. Te quedan {decir_tiempo(s.queda_s)}."]
+    if gratis:
+        textos = [f"{n} {SIN_COSTO.get(k, 'llamada(s) de menos de 15 s')}" for k, n in gratis.items()]
+        lineas.append("Sin costo para ti: " + ", ".join(textos) + ".")
     return "\n".join(lineas)
 
 

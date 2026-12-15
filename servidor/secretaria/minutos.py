@@ -51,3 +51,9 @@ async def registrar(libreta, ficha: Ficha, duracion_s: float) -> tuple[Saldo, bo
     await libreta.sumar_segundos(ficha.cliente_id, a_cobrar(duracion_s))
     despues = await saldo(libreta, ficha)
     return despues, (despues.avisar and not antes.avisar)
+
+
+def decir_tiempo(segundos: int) -> str:
+    """'2 min 05 s', '45 s', '0 s'."""
+    m, s = divmod(max(0, int(segundos)), 60)
+    return f"{m} min {s:02d} s" if m else f"{s} s"
