@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import re
+
 from dataclasses import asdict
 from datetime import datetime
 
@@ -54,6 +56,11 @@ class NuevoVendedor(BaseModel):
     nombre: str
     celular: str = ""
     trato: str = ""
+
+
+class MensajeVendedor(BaseModel):
+    celular: str
+    texto: str
 
 
 class AvisoYape(BaseModel):
@@ -116,8 +123,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.post("/fichas")
     async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
-        autorizar(x_token)
         """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
+        autorizar(x_token)
+        await _registrar(f)
+        return {"ok": True}
+
+    async def _registrar(f: dict) -> Ficha:
         f = {"profesional": "", **f}
         try:
             ficha = Ficha(**{k: v for k, v in f.items() if k in Ficha.__dataclass_fields__})
@@ -152,7 +163,37 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if nueva:   # la primera imagen que recibe: su secretaria y los 3 pasos para empezar
             await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
                 ficha, config.secretaria_numero or "", aviso_voz.vocativo(ficha, inicio=False)))
-        return {"ok": True}
+        return ficha
+
+    @r.post("/vendedor/whatsapp")
+    async def whatsapp_vendedor(m: MensajeVendedor, x_token: str | None = Header(default=None)):
+        """n8n reenvía lo que un VENDEDOR escribe desde su celular: «alta ...», «mi cuenta», «ayuda»."""
+        autorizar(x_token)
+        from . import vendedor_whatsapp as vw
+        cel = normalizar(m.celular)
+        v = next((x for x in await libreta().todos_los_vendedores() if x.activo and normalizar(x.celular) == cel), None)
+        if not v:
+            return {"respuesta": "Este celular no está registrado como vendedor de Secretaria VIP."}
+        t = m.texto.strip()
+        bajo = t.lower()
+        if re.match(r"^(alta|registrar|registro)\b", bajo):
+            a = vw.leer_alta(t)
+            if isinstance(a, str):
+                return {"respuesta": a}
+            if await libreta().ficha("cli-" + a.celular):
+                return {"respuesta": f"El celular {a.celular} ya tiene Secretaria VIP. Si es otro cliente, revise el número."}
+            try:
+                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo))
+            except HTTPException as e:
+                return {"respuesta": f"No pude registrarlo: {e.detail}"}
+            fin = cobro.fin_prueba(ficha)
+            return {"respuesta": f"✅ Listo, registré a {cobro.trato_tarjeta(ficha)} con su prueba gratis hasta el "
+                                 f"{fin.strftime('%d/%m') if fin else '—'}. Ya le llegó la bienvenida a su WhatsApp "
+                                 f"({ficha.movil}). Pídale que active el desvío y que escriba «configurar»."}
+        if "cuenta" in bajo:
+            c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
+            return {"respuesta": comisiones.texto_cuenta(c)}
+        return {"respuesta": vw.AYUDA}
 
     @r.get("/bienvenida/{cliente_id}.png")
     async def tarjeta_bienvenida(cliente_id: str, x_token: str | None = Header(default=None)):

@@ -240,6 +240,14 @@ def crear_app() -> FastAPI:
             buzon.poner(f.movil, "secretaria", d.get("respuesta", ""), await buzon.foto(d.get("imagen", "")))
         return {"ok": True}
 
+    @r.post("/vendedor/whatsapp")
+    async def whatsapp_vendedor(p: dict):
+        """El vendedor escribe desde su celular: «alta ...», «mi cuenta»."""
+        buzon.poner(p["celular"], "cliente", p["texto"])
+        res = await buzon.http.post("/secretaria/vendedor/whatsapp", json={"celular": p["celular"], "texto": p["texto"]})
+        buzon.poner(p["celular"], "secretaria", res.json().get("respuesta") or res.text)
+        return {"ok": True}
+
     @r.post("/yape/aviso")
     async def aviso(p: dict):
         """Le llega a la EMPRESA el aviso de Yape ("Juan Guevara te envió un pago por S/ 75.90")."""

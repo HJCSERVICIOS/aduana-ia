@@ -1058,3 +1058,25 @@ def test_bienvenida_al_registrarse():
     m = bienvenida.mensaje(f, "01 640 9000", "doctora")
     assert m["celular"] == "911111111" and "¡Bienvenida, doctora!" in m["texto"] and "**004*016409000#" in m["texto"]
     assert bienvenida.tarjeta_png(f, "01 640 9000")[:4] == b"\x89PNG"
+
+
+def test_vendedor_da_de_alta_por_whatsapp():
+    from fastapi.testclient import TestClient
+    from secretaria import simulador
+    simulador._qr_de_ejemplo()
+    c = TestClient(simulador.crear_app())
+    c.post("/secretaria/vendedores", json={"codigo": "MDP01", "nombre": "María del Pilar", "celular": "955111222"})
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "999000111", "texto": "alta X"}).json()
+    assert "no está registrado" in r["respuesta"]
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222",
+                                                       "texto": "alta Ana Ríos, médica, 911 222 333, DNI 12345678"}).json()
+    assert "doctora Ana Ríos" in r["respuesta"]
+    e = c.get("/simulador/estado").json()
+    assert e["clientes"][0]["vendedor"] == "MDP01" and e["clientes"][0]["plan"] == "prueba"
+    assert any("¡Bienvenida, doctora!" in m["texto"] for m in e["chats"]["911222333"])
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Ana Ríos, 911222333, 12345678"})
+    assert "ya tiene Secretaria VIP" in r.json()["respuesta"]
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Beto Paz, 922333444, 12345678"})
+    assert "ya usó su prueba" in r.json()["respuesta"]
+    assert "Listo para cobrar" in c.post("/secretaria/vendedor/whatsapp",
+                                         json={"celular": "955111222", "texto": "mi cuenta"}).json()["respuesta"]
