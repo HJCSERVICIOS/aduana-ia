@@ -43,6 +43,15 @@ def _centrado(d: ImageDraw.ImageDraw, y: int, texto: str, fuente, color, ancho_m
     return y + alto
 
 
+def _saludo(d: ImageDraw.ImageDraw, y: int, trato_nombre: str) -> int:
+    """'¡Hola, ingeniero Juan Guevara!' en una línea; si es largo, '¡Hola,' arriba y el trato+nombre abajo."""
+    texto = f"¡Hola, {trato_nombre}!"
+    if d.textlength(texto, font=_fuente(52)) <= ANCHO - 60:
+        return _centrado(d, y, texto, _fuente(52), BLANCO)
+    y = _centrado(d, y, "¡Hola,", _fuente(46), BLANCO) + 10
+    return _centrado(d, y, f"{trato_nombre}!", _fuente(48), BLANCO)
+
+
 def imagen_qr(texto_qr: str = "", ruta_imagen: str = "", lado: int = 440) -> Image.Image:
     if texto_qr:
         import qrcode
@@ -62,7 +71,7 @@ def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str 
     """PNG listo para WhatsApp."""
     im = Image.new("RGB", (ANCHO, ALTO), MORADO)
     d = ImageDraw.Draw(im)
-    y = _centrado(d, 50, f"¡Hola, {nombre_doctor}!", _fuente(52), BLANCO) + 22
+    y = _saludo(d, 50, nombre_doctor) + 22
     y = _centrado(d, y, "Tu Secretaria VIP requiere", _fuente(32, False), BLANCO) + 10
     y = _centrado(d, y, "el pago de tu suscripción", _fuente(32, False), BLANCO) + 40
     y = _centrado(d, y, "Yapea al", _fuente(34), TURQUESA) + 12
@@ -86,6 +95,36 @@ def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str 
     y = _centrado(d, y, "Exacto, con céntimos", _fuente(26, False), BLANCO) + 14
     if detalle:
         _centrado(d, y, detalle, _fuente(24, False), BLANCO)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+VERDE = (46, 204, 113)
+
+
+def tarjeta_confirmacion(nombre_doctor: str, monto: float, *, titulo: str = "¡Pago confirmado!",
+                         lineas: list[str] | None = None, pie: str = "Gracias por confiar en tu Secretaria VIP") -> bytes:
+    """PNG de 'pago recibido' (Héctor 8:52): mismo estilo que la de cobro, con check verde."""
+    alto = 1000
+    im = Image.new("RGB", (ANCHO, alto), MORADO)
+    d = ImageDraw.Draw(im)
+    y = _saludo(d, 50, nombre_doctor) + 40
+    # check verde en círculo blanco
+    cx, r = ANCHO // 2, 95
+    d.ellipse((cx - r, y, cx + r, y + 2 * r), fill=BLANCO)
+    d.line([(cx - 48, y + r + 2), (cx - 12, y + r + 40), (cx + 52, y + r - 38)], fill=VERDE, width=24, joint="curve")
+    y += 2 * r + 36
+    y = _centrado(d, y, titulo, _fuente(56), BLANCO) + 30
+    monto_txt = f"S/ {monto:,.2f}"
+    f = _fuente(64)
+    w = d.textlength(monto_txt, font=f)
+    d.rounded_rectangle(((ANCHO - w) / 2 - 40, y, (ANCHO + w) / 2 + 40, y + 94), radius=20, fill=BLANCO)
+    d.text(((ANCHO - w) / 2, y + 10), monto_txt, font=f, fill=MORADO_OSCURO)
+    y += 94 + 40
+    for i, linea in enumerate(lineas or []):
+        y = _centrado(d, y, linea, _fuente(34 if i == 0 else 30, i == 0), TURQUESA if i == 0 else BLANCO) + 16
+    _centrado(d, alto - 70, pie, _fuente(24, False), BLANCO)
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()

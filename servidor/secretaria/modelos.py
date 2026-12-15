@@ -85,7 +85,8 @@ class Ficha:
     configurada: bool = False
     dni: str = ""
     pagado_hasta: str = ""      # AAAA-MM-DD: hasta cuándo cubre su último pago por Yape
-    ultimo_cobro: str = ""      # AAAA-MM-DD del último recordatorio de pago enviado               # una sola prueba gratis por doctor (nombre + DNI)
+    ultimo_cobro: str = ""
+    ultimo_pago: dict = field(default_factory=dict)   # {"monto": 75.9, "recarga": ""}: para la tarjeta de confirmación      # AAAA-MM-DD del último recordatorio de pago enviado               # una sola prueba gratis por doctor (nombre + DNI)
     vendedor: str = ""          # código del vendedor que lo afilió (comisiones.py)
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])   # False = la próxima vez que el jefe llame, entra en modo configuración
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)

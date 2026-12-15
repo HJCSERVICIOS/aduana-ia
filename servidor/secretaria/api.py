@@ -215,6 +215,20 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(503, str(e))
         return Response(png, media_type="image/png")
 
+    @r.get("/pago/{cliente_id}/confirmacion.png")
+    async def tarjeta_confirmacion(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La imagen de 'pago confirmado' del último pago de este doctor."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        up = ficha.ultimo_pago or {}
+        if not up.get("monto"):
+            raise HTTPException(404, "Este doctor aún no tiene pagos")
+        rec = up.get("recarga") or ""
+        quedan = (await minutos.saldo(libreta(), ficha)).queda_s if rec else 0
+        png = cobro.confirmacion_png(ficha, float(up["monto"]), RECARGAS[rec]["minutos"] if rec in RECARGAS else 0,
+                                     quedan)
+        return Response(png, media_type="image/png")
+
     # ---------- Yape conciliado solo (yape.py) ----------
     @r.post("/yape/aviso")
     async def aviso_yape(a: AvisoYape, x_token: str | None = Header(default=None)):

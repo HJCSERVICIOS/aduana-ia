@@ -34,8 +34,11 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
         mins = PLANES[plan]["minutos"]
         al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. Su secretaria personal queda activa "
                      f"30 días, hasta el {hasta}, con {mins} minutos para atender sus llamadas.")
-    await avisos.enviar("secretaria_pago_recibido", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
-                                                     "texto": al_doctor})
+    ficha.ultimo_pago = {"monto": monto, "recarga": recarga}
+    await lib.guardar_ficha(ficha)
+    await avisos.enviar("secretaria_pago_recibido", {
+        "cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": al_doctor,
+        "imagen": f"/secretaria/pago/{ficha.cliente_id}/confirmacion.png"})   # n8n la baja con su token
     if movs:
         v = await lib.vendedor(ficha.vendedor)
         pendiente = [m for m in await lib.movimientos_de(ficha.vendedor) if not m.pagada]

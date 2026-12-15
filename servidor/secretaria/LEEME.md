@@ -124,7 +124,11 @@ Lo que no calza queda en `secretaria_yape_por_revisar` para una persona. `POST /
 sigue para confirmar a mano. Una sola prueba gratis por doctor (nombre + DNI). La imagen que recibe cada doctor
 se arma en el momento (`tarjeta_yape.py`, `GET /secretaria/cobro/{cliente}/tarjeta.png`): su nombre,
 "Tu Secretaria VIP requiere el pago de tu suscripción", "Yapea al" + número, el QR de la empresa
-(dibujado nítido desde `SECRETARIA_YAPE_QR_TEXTO`) y el monto de su plan. PENDIENTE: el formato real
+(dibujado nítido desde `SECRETARIA_YAPE_QR_TEXTO`) y el monto de su plan. Al confirmarse el pago le llega
+la tarjeta "¡Pago confirmado!" (`GET /secretaria/pago/{cliente}/confirmacion.png`: monto, hasta qué fecha
+y cuántos minutos; en recargas "¡Recarga confirmada!"). Las dos tarjetas saludan con el trato y el nombre
+que el cliente eligió al registrarse ("¡Hola, ingeniero Juan Guevara!", "¡Hola, arquitecta ...!", o solo
+su nombre); nunca "doctor" a quien no lo es. PENDIENTE: el formato real
 del aviso de Yape del flujo de las Dark Kitchen.
 
 ## Archivos

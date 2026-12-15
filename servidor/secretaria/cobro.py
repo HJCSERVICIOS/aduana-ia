@@ -65,15 +65,43 @@ def toca_cobrar(ficha: Ficha, hoy: date) -> bool:
     return faltan in AVISAR_ANTES
 
 
+def trato_tarjeta(ficha: Ficha) -> str:
+    """Cómo se le saluda en las tarjetas: el trato y el nombre que ÉL eligió al registrarse.
+
+    'el ingeniero Juan Guevara' → 'ingeniero Juan Guevara'; 'la arquitecta Ana Ríos' → 'arquitecta Ana Ríos';
+    si eligió 'solo mi nombre' → 'Juan Guevara'. Nunca se pone 'doctor' a quien no lo es."""
+    p = (ficha.profesional or "").strip()
+    for art in ("el ", "la "):
+        p = p.removeprefix(art)
+    return p or ficha.nombre or ficha.negocio
+
+
 def tarjeta_png(ficha: Ficha) -> bytes:
     """La tarjeta de Yape de ESTE doctor: su nombre, el monto de su plan y el QR de la empresa."""
     from .tarjeta_yape import tarjeta
     p = PLANES[ficha.plan]
     vence = f" · vence el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}" if ficha.pagado_hasta else ""
     nombre_plan = "Ilimitado" if ficha.plan == "ilimitado" else ficha.plan.replace("_", " ").upper()
-    return tarjeta(ficha.profesional.removeprefix("el ").removeprefix("la ") or ficha.nombre, p["precio"], YAPE_NUMERO,
+    return tarjeta(trato_tarjeta(ficha), p["precio"], YAPE_NUMERO,
                    detalle=f"Plan {nombre_plan} · {p['minutos']} minutos{vence}",
                    texto_qr=YAPE_QR_TEXTO, ruta_imagen=YAPE_QR)
+
+
+def confirmacion_png(ficha: Ficha, monto: float, recarga_min: int = 0, quedan_s: int = 0) -> bytes:
+    """La tarjeta de 'pago confirmado' de ESTE doctor: hasta cuándo y con cuántos minutos."""
+    from .minutos import decir_tiempo
+    from .tarjeta_yape import tarjeta_confirmacion
+    nombre = trato_tarjeta(ficha)
+    if recarga_min:
+        return tarjeta_confirmacion(nombre, monto, titulo="¡Recarga confirmada!",
+                                    lineas=[f"+{recarga_min} minutos para tu Secretaria VIP",
+                                            f"Ahora tienes {decir_tiempo(quedan_s)} este mes"])
+    p = PLANES[ficha.plan]
+    hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y") if ficha.pagado_hasta else ""
+    nombre_plan = "Ilimitado" if ficha.plan == "ilimitado" else ficha.plan.replace("_", " ").upper()
+    return tarjeta_confirmacion(nombre, monto, lineas=[
+        "Tu Secretaria VIP está activa", f"30 días, hasta el {hasta}",
+        f"Plan {nombre_plan} · {p['minutos']} minutos para tus llamadas"])
 
 
 def nuevo_cobro(ficha: Ficha, ahora: datetime) -> Cobro:

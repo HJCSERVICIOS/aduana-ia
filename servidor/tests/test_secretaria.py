@@ -917,3 +917,45 @@ def test_tarjeta_de_yape_por_doctor(monkeypatch):
     assert cli.get("/secretaria/cobro/dr-6/tarjeta.png").status_code == 400     # en prueba no se cobra
     assert cobro.mensaje(f, "Doctor", f.pagado_hasta and datetime(2026, 12, 17).date())["imagen"].endswith(
         "/dr-5/tarjeta.png")
+
+
+def test_tarjeta_de_pago_confirmado():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria.api import crear_router
+
+    f = ficha(cliente_id="dr-8", nombre="Juan Guevara", profesional="el doctor Juan Guevara", tratamiento="doctor",
+              movil="987000111", plan="vip_75", pagado_hasta="2026-12-20")
+    lib, eventos = LibretaMemoria([f]), []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    cli = TestClient(app)
+    assert cli.get("/secretaria/pago/dr-8/confirmacion.png").status_code == 404          # aún sin pagos
+    cli.post("/secretaria/pagos", json={"cliente_id": "dr-8", "plan": "vip_75", "monto": 75.90})
+    ev = [d for e, d in eventos if e == "secretaria_pago_recibido"][-1]
+    assert ev["imagen"] == "/secretaria/pago/dr-8/confirmacion.png"
+    r = cli.get(ev["imagen"])
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+    cli.post("/secretaria/pagos", json={"cliente_id": "dr-8", "recarga": "30", "monto": 34.90})
+    assert cli.get("/secretaria/pago/dr-8/confirmacion.png").status_code == 200
+
+
+def test_tarjetas_usan_el_trato_y_nombre_del_registro():
+    """Héctor 8:53: ingeniero → 'ingeniero', arquitecta → 'arquitecta', nunca 'doctor' a quien no lo es."""
+    from secretaria import cobro, tratamiento
+    ing = ficha(nombre="", profesional="", tratamiento="")
+    tratamiento.aplicar(ing, tratamiento="ingeniero", nombre="Juan Guevara", profesion="ingeniero")
+    assert cobro.trato_tarjeta(ing) == "ingeniero Juan Guevara"
+    arq = ficha(nombre="", profesional="", tratamiento="", genero="f")
+    tratamiento.aplicar(arq, tratamiento="arquitecta", nombre="María del Pilar Suárez Vásquez", profesion="arquitecto")
+    assert cobro.trato_tarjeta(arq) == "arquitecta María del Pilar Suárez Vásquez"
+    solo = ficha(nombre="", profesional="", tratamiento="")
+    tratamiento.aplicar(solo, tratamiento="nombre", nombre="Pedro Pérez")
+    assert cobro.trato_tarjeta(solo) == "Pedro Pérez"
+    for f in (ing, arq, solo):
+        assert "doctor" not in cobro.trato_tarjeta(f)
