@@ -92,7 +92,7 @@ secretaria desde su celular. Ella le pregunta su profesión, nombre y cómo quie
 (doctor/doctora, señor/señora/señorita o solo su nombre), le lee el saludo para que lo apruebe y le
 ofrece cada habilidad una por una ("¿La activo?"): recados, citas, pasar llamadas urgentes, aviso al
 instante con voz, recordatorios, agenda de las 9, resumen de la noche. Las emergencias no se apagan.
-Al final le manda por WhatsApp cómo quedó. Esa llamada se cobra como cualquier otra (puede durar hasta 10 min). La
+Al final le manda por WhatsApp cómo quedó. Esa llamada es lo único que **no se cobra** (puede durar hasta 10 min). La
 primera llamada del jefe siempre entra en este modo. Ver `configuracion.py`.
 
 Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escritorio.

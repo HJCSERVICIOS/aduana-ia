@@ -78,7 +78,7 @@ class SesionSecretaria:
         self.urgente = False
         self.ordenes_jefe: list[str] = []
         self.en_emergencia = False
-        self.configurando = False  # la llamada de configuración puede durar más (se cobra igual)
+        self.configurando = False  # la llamada de configuración no se cobra (Héctor 15-dic 8:06)
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
@@ -341,7 +341,8 @@ class SesionSecretaria:
         if not self.ficha:
             return
         duracion = time.monotonic() - self.inicio
-        cobrable = duracion   # Héctor 15-dic 8:01: todo se cobra, también la llamada de configuración
+        # Héctor 15-dic 8:06: todo se cobra, MENOS la llamada para configurar la secretaria por voz.
+        cobrable = 0 if self.configurando else duracion
         saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, cobrable)
         partes = ((["le di tu aviso"] if self.ficha.aviso_del_dia and not self.jefe else [])
                   + [f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]

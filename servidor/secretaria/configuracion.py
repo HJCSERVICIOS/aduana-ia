@@ -63,7 +63,7 @@ HABILIDADES: tuple[Habilidad, ...] = (
               "Resumen de la noche con sus minutos", _marcar("resumen_noche")),
 )
 POR_CLAVE = {h.clave: h for h in HABILIDADES}
-MAX_SEGUNDOS = 600  # la llamada de configuración puede durar hasta 10 min; se cobra como cualquier otra
+MAX_SEGUNDOS = 600  # la llamada de configuración dura hasta 10 min y es lo único que no se cobra
 
 
 def activar(ficha: Ficha, clave: str, si: bool) -> str:
