@@ -36,6 +36,7 @@ class Vendedor:
     nombre: str
     celular: str = ""
     activo: bool = True
+    trato: str = ""      # "señorita", "señor"...: "Señorita María del Pilar, su doctor Juan Guevara ha cancelado..."
 
 
 @dataclass

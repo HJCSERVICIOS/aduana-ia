@@ -111,14 +111,18 @@ El residual sale de CADA pago (mes y recargas). El bono se paga a la semana y ca
 15 días del pago: `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle,
 `POST .../liquidar`.
 
-## Cobro por Yape (Héctor 15-dic, 8:31–8:32)
+## Cobro por Yape (Héctor 15-dic, 8:31–8:38)
 
-3 días antes de vencer y el día que vence, con la agenda de la mañana, al celular del doctor le llega
-la imagen del Yape de la empresa con su monto y su **código de pago** (`SEC-4F2A`) para el mensaje del
-Yape. Al confirmar el pago (`POST /secretaria/pagos`) se reconoce al doctor por ese código, por el
-celular con que yapeó o por su nombre y apellido; el número de operación evita contarlo dos veces.
-Si vence sin pagar, las llamadas van al buzón. Una sola prueba gratis por doctor (nombre + DNI).
-Ver `cobro.py`.
+Sin códigos para el doctor (la gente los olvida). 3 días antes de vencer y el día que vence, con la
+agenda, le llega a su celular la imagen del Yape de la empresa con su monto; por detrás se guarda un
+**cobro** con código interno, su celular y el monto. El doctor yapea y manda la **captura** por WhatsApp
+desde su mismo celular (`POST /secretaria/yape/captura?celular=...`, Gemini la lee). A la empresa le
+llega el **aviso de Yape** (`POST /secretaria/yape/aviso`). El bot cruza celular + monto + aviso (y el
+nombre si no hay cobro pendiente): si calza, activa el mes o la recarga, le escribe al doctor "pago
+recibido" y a su vendedora ("Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90...").
+Lo que no calza queda en `secretaria_yape_por_revisar` para una persona. `POST /secretaria/pagos`
+sigue para confirmar a mano. Una sola prueba gratis por doctor (nombre + DNI). PENDIENTE: copiar la
+imagen del QR y el formato real del aviso de Yape del flujo de las Dark Kitchen.
 
 ## Archivos
 
@@ -133,7 +137,9 @@ Ver `cobro.py`.
 | `ordenes.py` | Las órdenes del jefe (recado, recordatorio, cita, pase directo...) y cómo se cumplen |
 | `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
 | `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
-| `cobro.py` | Cobro mensual por Yape: imagen, monto, código de pago, quién pagó |
+| `cobro.py` | Cobro mensual por Yape: imagen, monto, cobro interno, quién pagó |
+| `yape.py` | Lee la captura (Gemini) y el aviso de Yape y los cruza solo |
+| `pagos.py` | Aplica un pago: activa el mes o la recarga, comisiones y avisos |
 | `comisiones.py` | Código de vendedor, bono S/10, residual 5 %, cuenta del vendedor |
 | `configuracion.py` | Configurarla por voz: habilidades con sí/no, trato y saludo |
 | `prompts.py` | Cómo habla la secretaria y sus reglas fijas |

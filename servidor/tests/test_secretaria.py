@@ -766,7 +766,8 @@ def test_api_vendedor_registro_y_pago():
     r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90}, headers=h).json()
     assert r["plan"] == "vip_59" and [(c["tipo"], c["monto"]) for c in r["comisiones"]] == [
         ("bono", 10.0), ("residual", 2.54)]
-    assert eventos[-1][0] == "secretaria_comision" and "pasó a VIP" in eventos[-1][1]["texto"]
+    assert eventos[-1][0] == "secretaria_comision"
+    assert eventos[-1][1]["texto"].startswith("💼 Juan Pérez, su doctora Ana Ríos ha cancelado S/59,90. Ganó su bono")
     cuenta = cli.get("/secretaria/vendedores/VM-01/cuenta", params={"mes": datetime.now(LIMA).strftime("%Y-%m")},
                      headers=h).json()
     assert cuenta["total"] == 12.54 and "Total del mes: S/12,54" in cuenta["texto"] and "Por liquidar más adelante: S/12,54" in cuenta["texto"]
@@ -794,8 +795,8 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     r = cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-2", "dni": "40123456"})
     assert r.status_code == 409 and "ya usó su prueba" in r.text                  # una sola prueba por DNI
     f = correr(lib.ficha("dr-1"))
-    # Paga por Yape: se la reconoce por su código, por su celular o por su nombre y apellido.
-    for datos in ({"codigo": cobro.codigo_pago(f)}, {"celular": "***222"}, {"nombre": "Ana Ríos"}):
+    # Paga por Yape: se la reconoce por su celular o por su nombre y apellido (sin códigos).
+    for datos in ({"celular": "***222"}, {"nombre": "Ana Ríos"}):
         assert cobro.identificar([f], **datos) == [f]
     r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 59.90,
                                             "operacion": "OP1"}).json()
@@ -811,7 +812,8 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     hoy = (vence - timedelta(days=3)).date()
     assert cobro.toca_cobrar(f, hoy) and not cobro.toca_cobrar(f, hoy + timedelta(days=1))
     m = cobro.mensaje(f, "Doctora", hoy)
-    assert "S/59,90" in m["texto"] and cobro.codigo_pago(f) in m["texto"] and m["imagen"] and m["celular"] == "987111222"
+    assert "S/59,90" in m["texto"] and "captura" in m["texto"] and m["imagen"] and m["celular"] == "987111222"
+    assert "código" not in m["texto"]
     assert cobro.vencido(f, vence.date() + timedelta(days=1))
 
 
@@ -828,3 +830,69 @@ def test_residual_de_recargas_y_liquidacion():
     correr(lib.registrar_pago("abogado-1", "vip_59", 59.90, LUNES_8AM, movs))
     assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (1, 10.0)   # a la semana, el bono
     assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (2, 4.02)   # a los 15 días, residual
+
+
+def test_yape_se_concilia_solo_con_captura_y_aviso():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import comisiones, yape
+    from secretaria.api import crear_router
+
+    f = ficha(cliente_id="dr-9", nombre="Juan Guevara", profesional="el doctor Juan Guevara", tratamiento="doctor",
+              movil="987654321", plan="vip_75", vendedor="MP01", pagado_hasta="2026-12-20")
+    lib, eventos = LibretaMemoria([f]), []
+    correr(lib.guardar_vendedor(comisiones.Vendedor("MP01", "María del Pilar", "955", trato="señorita")))
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    cli = TestClient(app)
+    # 1) Llega el aviso de Yape a la empresa.
+    a = yape.leer_aviso("¡Te yapearon S/ 75.90! Juan Carlos Guevara Ríos", LUNES_8AM)
+    assert a.monto == 75.90 and "Guevara" in a.nombre
+    assert cli.post("/secretaria/yape/aviso", json={"texto": "¡Te yapearon S/ 75.90! Juan Carlos Guevara Ríos"}
+                    ).json()["conciliados"] == []        # aún no llega la captura
+    # 2) El doctor manda la captura desde su celular (aquí la "lectura" de Gemini ya hecha).
+    correr(lib.guardar_yapeo(yape.Yapeo(75.90, "Juan C. Guevara R.", "987654321", "", datetime.now(LIMA), "captura")))
+    hechos = _conciliar_para_prueba(cli)
+    assert hechos and hechos[0]["plan"] == "vip_75" and "activa hasta" in hechos[0]["al_doctor"]
+    comision = [d for e, d in eventos if e == "secretaria_comision"][-1]["texto"]
+    assert comision.startswith("💼 Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90.")
+    assert "residual de S/3,22 ya está en su lista" in comision
+    # Un monto que no es de ningún plan, o que paga otra persona: a revisar por una persona.
+    assert yape.que_pago(f, 12.00) is None and yape.que_pago(f, 34.90) == ("recarga", "30")
+    assert not yape.nombre_calza(f, yape.Yapeo(75.90, "Rosa Pérez"))
+
+
+def _conciliar_para_prueba(cli):
+    # Cualquier aviso nuevo dispara la conciliación de la captura pendiente.
+    return cli.post("/secretaria/yape/aviso", json={"texto": "Te yapearon S/ 0.10 prueba"}).json()["conciliados"]
+
+
+def test_cobro_con_codigo_interno_acepta_aunque_pague_un_familiar():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import cobro, yape
+    from secretaria.api import crear_router
+
+    f = ficha(cliente_id="dr-7", nombre="Juan Guevara", tratamiento="doctor", movil="987654321", plan="vip_59",
+              pagado_hasta="2026-12-20")
+    lib, eventos = LibretaMemoria([f]), []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    cli = TestClient(app)
+    ahora = datetime.now(LIMA)
+    correr(lib.guardar_cobro(cobro.nuevo_cobro(f, ahora)))                  # le mandamos el QR con S/59,90
+    correr(lib.guardar_yapeo(yape.Yapeo(59.90, "Rosa Guevara", "987654321", "", ahora, "captura")))
+    hechos = cli.post("/secretaria/yape/aviso", json={"texto": "Te yapearon S/ 59.90 Rosa Guevara"}).json()
+    assert hechos["conciliados"] and hechos["conciliados"][0]["plan"] == "vip_59"
+    assert correr(lib.cobro_pendiente("dr-7", 59.90)) is None                # el cobro quedó pagado
+    assert any(e == "secretaria_pago_recibido" for e, _ in eventos)

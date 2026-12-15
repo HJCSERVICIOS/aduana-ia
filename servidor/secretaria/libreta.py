@@ -92,6 +92,8 @@ class LibretaMemoria:
         self.extra: dict[tuple[str, str], int] = {}
         self.llamadas: list[LlamadaDia] = []
         self.vendedores: dict = {}
+        self.yapeos: list = []
+        self.cobros: list = []
         self.movimientos: list = []
         self.pagos: list[tuple[str, str, float, datetime, str]] = []   # (cliente, plan, monto, fecha, operación)
 
@@ -239,6 +241,25 @@ class LibretaMemoria:
         for m in listos:
             m.pagada = True
         return len(listos), round(sum(m.monto for m in listos), 2)
+
+    async def guardar_cobro(self, c):
+        self.cobros.append(c)
+
+    async def cobro_pendiente(self, cliente_id: str, monto: float):
+        return next((c for c in reversed(self.cobros) if c.cliente_id == cliente_id and not c.pagado
+                     and abs(c.monto - monto) < 0.01), None)
+
+    async def marcar_cobro_pagado(self, c):
+        c.pagado = True
+
+    async def guardar_yapeo(self, y):
+        self.yapeos.append(y)
+
+    async def yapeos_pendientes(self, origen: str) -> list:
+        return [y for y in self.yapeos if y.origen == origen and not y.usado]
+
+    async def marcar_yapeo_usado(self, y):
+        y.usado = True
 
     async def ficha_por_dni(self, dni: str):
         return next((f for f in self.fichas.values() if f.dni and f.dni == dni), None)
@@ -473,6 +494,32 @@ class LibretaSupabase:
             await self.c.patch(f"{self.base}/secretaria_comisiones", params={"id": f"eq.{m.id}"},
                                json={"pagada": True})
         return len(listos), round(sum(m.monto for m in listos), 2)
+
+    async def guardar_cobro(self, c):
+        await self._post("secretaria_cobros", {**asdict(c), "creado": c.creado.isoformat()})
+
+    async def cobro_pendiente(self, cliente_id, monto):
+        from .cobro import Cobro
+        filas = await self._get("secretaria_cobros", cliente_id=f"eq.{cliente_id}", pagado="is.false",
+                                monto=f"eq.{monto:.2f}", order="creado.desc", limit="1")
+        return Cobro(**{**{k: v for k, v in filas[0].items() if k in Cobro.__dataclass_fields__},
+                        "monto": float(filas[0]["monto"]), "creado": _fecha(filas[0]["creado"])}) if filas else None
+
+    async def marcar_cobro_pagado(self, c):
+        await self.c.patch(f"{self.base}/secretaria_cobros", params={"id": f"eq.{c.id}"}, json={"pagado": True})
+
+    async def guardar_yapeo(self, y):
+        d = {**asdict(y), "fecha": y.fecha.isoformat() if y.fecha else None}
+        await self._post("secretaria_yapeos", d)
+
+    async def yapeos_pendientes(self, origen):
+        from .yape import Yapeo
+        return [Yapeo(**{**{k: v for k, v in f.items() if k in Yapeo.__dataclass_fields__},
+                         "monto": float(f["monto"]), "fecha": _fecha(f["fecha"]) if f.get("fecha") else None})
+                for f in await self._get("secretaria_yapeos", origen=f"eq.{origen}", usado="is.false")]
+
+    async def marcar_yapeo_usado(self, y):
+        await self.c.patch(f"{self.base}/secretaria_yapeos", params={"id": f"eq.{y.id}"}, json={"usado": True})
 
     async def ficha_por_dni(self, dni):
         filas = await self._get("secretaria_clientes", dni=f"eq.{dni}")

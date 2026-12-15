@@ -15,9 +15,11 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from app.almacen import normalizar
 from app.config import config
 
-from . import aviso_voz, cobro, comisiones, minutos, tratamiento, voz
+from . import aviso_voz, cobro, comisiones, minutos, tratamiento, voz, yape
+from .pagos import aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
@@ -51,11 +53,15 @@ class NuevoVendedor(BaseModel):
     codigo: str
     nombre: str
     celular: str = ""
+    trato: str = ""
+
+
+class AvisoYape(BaseModel):
+    texto: str   # el aviso que le llega a la empresa: "te yapearon S/ 75.90 ... Juan Guevara"
 
 
 class Pago(BaseModel):
-    cliente_id: str = ""  # si no se sabe, se busca por código de pago, celular del Yape o nombre
-    codigo: str = ""      # el código de pago que el doctor puso en el mensaje del Yape (SEC-4F2A)
+    cliente_id: str = ""  # si no se sabe, se busca por el celular del Yape o el nombre
     yape_celular: str = ""
     yape_nombre: str = ""
     monto: float          # lo que pagó por Yape, con IGV
@@ -160,7 +166,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, str(e))
         if await libreta().vendedor(codigo):
             raise HTTPException(409, "Ese código ya existe")
-        await libreta().guardar_vendedor(comisiones.Vendedor(codigo, v.nombre.strip(), v.celular))
+        await libreta().guardar_vendedor(comisiones.Vendedor(codigo, v.nombre.strip(), v.celular, trato=v.trato))
         return {"ok": True, "codigo": codigo}
 
     @r.get("/vendedores/{codigo}/cuenta")
@@ -182,9 +188,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
             raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
         lib = libreta()
-        if not pg.cliente_id:   # ¿quién pagó? por código, celular o nombre y apellido
-            hallados = cobro.identificar(await lib.todas_las_fichas(), codigo=pg.codigo,
-                                         celular=pg.yape_celular, nombre=pg.yape_nombre)
+        if not pg.cliente_id:   # ¿quién pagó? por celular o por nombre y apellido
+            hallados = cobro.identificar(await lib.todas_las_fichas(), celular=pg.yape_celular, nombre=pg.yape_nombre)
             if len(hallados) != 1:
                 raise HTTPException(409 if hallados else 404, {
                     "error": "Hay varios doctores que calzan; elija uno" if hallados else "No encontré a ese doctor",
@@ -194,27 +199,84 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         ficha = await ficha_o_404(pg.cliente_id)
         if pg.operacion and await lib.pago_existe(pg.operacion):
             raise HTTPException(409, "Ese pago de Yape ya se registró")
-        ahora = datetime.now(LIMA)
-        previos = await lib.pagos_vip(ficha.cliente_id)
-        plan = ficha.plan if pg.recarga else pg.plan
-        movs = comisiones.calcular(ficha, plan, pg.monto, previos, ahora, recarga=bool(pg.recarga))
-        await lib.registrar_pago(ficha.cliente_id, "recarga_" + pg.recarga if pg.recarga else pg.plan, pg.monto,
-                                 ahora, movs, pg.operacion)
-        if pg.recarga:
-            await minutos.recargar(lib, ficha, pg.recarga)
-        else:
-            ficha.plan = pg.plan
-            ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)
-            await lib.guardar_ficha(ficha)
-        if movs:
-            v = await lib.vendedor(ficha.vendedor)
-            ganado = sum(m.monto for m in movs)
-            que = "hizo una recarga" if pg.recarga else ("pasó a VIP" if previos == 0 else "pagó su mes")
-            await avisos().enviar("secretaria_comision", {
-                "codigo": ficha.vendedor, "celular": v.celular if v else "",
-                "texto": f"🎉 {ficha.negocio or ficha.profesional} {que}: ganaste {minutos.soles(ganado)}."})
-        return {"ok": True, "plan": ficha.plan, "pagado_hasta": ficha.pagado_hasta,
-                "comisiones": [{"tipo": m.tipo, "monto": m.monto, "se_paga": m.pagar_desde.isoformat()} for m in movs]}
+        return await aplicar_pago(lib, avisos(), ficha, plan=pg.plan, recarga=pg.recarga, monto=pg.monto,
+                                  operacion=pg.operacion, ahora=datetime.now(LIMA))
+
+    # ---------- Yape conciliado solo (yape.py) ----------
+    @r.post("/yape/aviso")
+    async def aviso_yape(a: AvisoYape, x_token: str | None = Header(default=None)):
+        """n8n reenvía el aviso de Yape que le llega a la empresa. Se guarda y se cruza con las capturas."""
+        autorizar(x_token)
+        y = yape.leer_aviso(a.texto, datetime.now(LIMA))
+        if not y:
+            raise HTTPException(400, "No encontré el monto en el aviso")
+        await libreta().guardar_yapeo(y)
+        hechos = await _conciliar()
+        return {"ok": True, "monto": y.monto, "nombre": y.nombre, "conciliados": hechos}
+
+    @r.post("/yape/captura")
+    async def captura_yape(req: Request, celular: str, x_token: str | None = Header(default=None)):
+        """n8n manda la captura que el doctor envió por WhatsApp (cuerpo = imagen) y el celular que la mandó."""
+        autorizar(x_token)
+        tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
+        if tipo not in ("image/jpeg", "image/png", "image/webp"):
+            raise HTTPException(415, "Mande la captura como imagen")
+        imagen = await req.body()
+        if not imagen or len(imagen) > MAX_AUDIO:
+            raise HTTPException(413, "Imagen vacía o muy grande")
+        lib = libreta()
+        hallados = cobro.identificar(await lib.todas_las_fichas(), celular=normalizar(celular))
+        if len(hallados) != 1:
+            return {"respuesta": "Recibí su captura. No encuentro su celular entre nuestros clientes; "
+                                 "una persona la revisará y le escribirá."}
+        if not config.google_api_key:
+            raise HTTPException(503, "Falta GOOGLE_API_KEY para leer la captura")
+        y = await yape.leer_captura(config.google_api_key, imagen, tipo, voz.MODELO_TEXTO, datetime.now(LIMA))
+        if not y:
+            return {"respuesta": "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"}
+        y.celular = normalizar(celular)
+        await lib.guardar_yapeo(y)
+        hechos = await _conciliar()
+        if hechos:
+            return {"respuesta": hechos[0]["al_doctor"]}
+        return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
+
+    async def _conciliar() -> list[dict]:
+        """Cruza cada captura pendiente con un aviso de Yape. Lo que calza se activa solo; lo demás espera."""
+        lib, hechos = libreta(), []
+        avisos_yape = await lib.yapeos_pendientes("aviso")
+        for cap in await lib.yapeos_pendientes("captura"):
+            hallados = cobro.identificar(await lib.todas_las_fichas(), celular=cap.celular)
+            if len(hallados) != 1:
+                continue
+            ficha = hallados[0]
+            # El cobro que le mandamos (código interno + monto, ligado a su celular) dice qué compró.
+            pedido = await lib.cobro_pendiente(ficha.cliente_id, cap.monto)
+            aviso = next((a for a in avisos_yape if yape.calza(cap, a, por_monto=bool(pedido))), None)
+            compra = ("plan", pedido.plan) if pedido else yape.que_pago(ficha, cap.monto)
+            if not aviso:
+                continue
+            operacion = cap.operacion or aviso.operacion or aviso.id
+            # Con cobro pendiente basta celular + monto + aviso; sin él, también debe calzar el nombre.
+            if not compra or (not pedido and not yape.nombre_calza(ficha, aviso)) or await lib.pago_existe(operacion):
+                # paga otra persona o el monto no es de un plan: lo confirma una persona
+                await avisos().enviar("secretaria_yape_por_revisar", {
+                    "cliente_id": ficha.cliente_id, "monto": cap.monto, "nombre_yape": aviso.nombre,
+                    "doctor": ficha.nombre})
+                cap.usado = aviso.usado = True
+                await lib.marcar_yapeo_usado(cap)
+                await lib.marcar_yapeo_usado(aviso)
+                continue
+            cap.usado = aviso.usado = True
+            await lib.marcar_yapeo_usado(cap)
+            await lib.marcar_yapeo_usado(aviso)
+            if pedido:
+                await lib.marcar_cobro_pagado(pedido)
+            tipo, cual = compra
+            hechos.append(await aplicar_pago(lib, avisos(), ficha, plan=cual if tipo == "plan" else "",
+                                             recarga=cual if tipo == "recarga" else "", monto=cap.monto,
+                                             operacion=operacion, ahora=datetime.now(LIMA)))
+        return hechos
 
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):

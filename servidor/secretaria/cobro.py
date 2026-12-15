@@ -1,20 +1,21 @@
 """Cobro mensual por Yape (Héctor 15-dic, 8:32).
 
 Como en el negocio del pollo: cuando el mes del doctor está por vencer, le llega a SU celular por
-WhatsApp la imagen del Yape de la empresa con el MONTO exacto que tiene que pagar y un CÓDIGO DE
-PAGO propio de ese doctor ("SEC-4F2A"), que pone en el mensaje del Yape. Como cada cobro es
-individual, al ver el Yape se sabe qué doctor pagó, y su vendedor acumula el residual.
+WhatsApp la imagen del Yape de la empresa con el MONTO exacto que tiene que pagar. Sin códigos
+(Héctor: la gente los olvida). El doctor manda la captura del Yapeo desde su mismo celular y el bot
+cruza celular + nombre + monto con el aviso de Yape (yape.py). Su vendedor acumula el residual.
 
   - 3 días antes de vencer y el día que vence: recordatorio con la imagen del Yape.
-  - Quien revisa el Yape confirma con POST /secretaria/pagos (con el número de operación).
   - Si vence y no paga, las llamadas van al buzón (no se pierde ninguna) hasta que pague.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
 from datetime import date, datetime, timedelta
+
+import uuid
+from dataclasses import dataclass, field
 
 from .modelos import PLANES, Ficha
 
@@ -25,9 +26,20 @@ DIAS_PERIODO = 30
 AVISAR_ANTES = (3, 0)   # días antes del vencimiento en que se manda el cobro
 
 
-def codigo_pago(ficha: Ficha) -> str:
-    """Código corto y fijo por doctor para el mensaje del Yape: 'SEC-4F2A'."""
-    return "SEC-" + hashlib.sha1(ficha.cliente_id.encode()).hexdigest()[:4].upper()
+@dataclass
+class Cobro:
+    """Lo que se le pidió a un doctor: su código interno (él nunca lo ve), su celular y el monto exacto.
+
+    Héctor 8:38: al mandarle el QR se genera por detrás un código único con el monto; luego, cuando de
+    ESE celular llega la captura del Yape por ese monto, se sabe que es este cobro.
+    """
+    cliente_id: str
+    celular: str
+    monto: float
+    plan: str
+    creado: datetime
+    pagado: bool = False
+    id: str = field(default_factory=lambda: "C" + uuid.uuid4().hex[:8].upper())
 
 
 def siguiente_vencimiento(ficha: Ficha, ahora: datetime) -> str:
@@ -52,6 +64,10 @@ def toca_cobrar(ficha: Ficha, hoy: date) -> bool:
     return faltan in AVISAR_ANTES
 
 
+def nuevo_cobro(ficha: Ficha, ahora: datetime) -> Cobro:
+    return Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, ahora)
+
+
 def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     """El WhatsApp del cobro: texto + imagen del Yape. n8n lo manda al celular del doctor."""
     p = PLANES[ficha.plan]
@@ -61,32 +77,25 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     a_quien = f" a nombre de {YAPE_TITULAR}" if YAPE_TITULAR else ""
     numero = f" ({YAPE_NUMERO})" if YAPE_NUMERO else ""
     texto = (f"💜 {vocativo}, su asistente virtual vence {cuando}. Para que siga contestando sus llamadas, "
-             f"yapee {monto} al Yape de la imagen{numero}{a_quien}.\n"
-             f"En el mensaje del Yape escriba su código: *{codigo_pago(ficha)}*\n"
-             f"Apenas lo veamos, le confirmo por aquí. ¡Gracias!")
+             f"yapee {monto} al Yape de la imagen{numero}{a_quien} y mándeme aquí la captura del Yapeo. "
+             f"Apenas la vea, le activo su mes. ¡Gracias!")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto, "imagen": YAPE_QR,
-            "monto": p["precio"], "codigo": codigo_pago(ficha), "vence": ficha.pagado_hasta}
+            "monto": p["precio"], "vence": ficha.pagado_hasta}
 
 
-def identificar(fichas: list[Ficha], *, codigo: str = "", celular: str = "", nombre: str = "") -> list[Ficha]:
-    """¿Qué doctor pagó? Por su código de pago, por el celular con que yapeó o por su nombre y apellido.
+def identificar(fichas: list[Ficha], *, celular: str = "", nombre: str = "") -> list[Ficha]:
+    """¿Qué doctor pagó? Por el celular desde el que manda la captura (o con que yapeó) y su nombre y apellido.
 
     Devuelve los que calzan: uno = listo; varios = que una persona elija; ninguno = revisar a mano.
     """
     from .libreta import mismo_nombre_completo
-    if codigo:
-        c = codigo.strip().upper()
-        hallados = [f for f in fichas if codigo_pago(f) == c]
-        if hallados:
-            return hallados
     digitos = "".join(ch for ch in celular if ch.isdigit())[-9:]
     if len(digitos) >= 3:   # Yape a veces muestra solo los últimos dígitos
-        hallados = [f for f in fichas if (f.movil or "").endswith(digitos) or
-                    any(n.endswith(digitos) for n in f.contactos.values() if f.contactos)]
-        if len(hallados) == 1 or (hallados and not nombre):
+        hallados = [f for f in fichas if (f.movil or "").endswith(digitos)]
+        if len(hallados) > 1 and nombre:
+            hallados = [f for f in hallados if mismo_nombre_completo(f.nombre, nombre)] or hallados
+        if hallados:
             return hallados
-        if hallados and nombre:
-            return [f for f in hallados if mismo_nombre_completo(f.nombre, nombre)] or hallados
     if nombre:
         return [f for f in fichas if f.nombre and mismo_nombre_completo(f.nombre, nombre)]
     return []

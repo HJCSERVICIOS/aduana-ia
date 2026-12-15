@@ -182,7 +182,9 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
             f.ultimo_cobro = ahora.date().isoformat()
             await libreta.guardar_ficha(f)
-            await avisos.enviar("secretaria_cobro", cobro.mensaje(f, vocativo(f), ahora.date()))
+            c = cobro.nuevo_cobro(f, ahora)   # código interno con el monto, ligado a su celular
+            await libreta.guardar_cobro(c)
+            await avisos.enviar("secretaria_cobro", {**cobro.mensaje(f, vocativo(f), ahora.date()), "cobro": c.id})
         if f.aviso_del_dia:
             hasta = datetime.fromisoformat(f.aviso_hasta) if f.aviso_hasta else None
             desde = datetime.fromisoformat(f.aviso_desde) if f.aviso_desde else None

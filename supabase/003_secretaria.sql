@@ -152,6 +152,33 @@ create table if not exists public.secretaria_comisiones (
 );
 create index if not exists secretaria_comisiones_vend on public.secretaria_comisiones (codigo, fecha);
 
+alter table public.secretaria_vendedores add column if not exists trato text default '';
+
+-- Cobro por Yape: lo pedido a cada doctor (código interno + monto) y los Yapeos vistos
+-- (captura del doctor y aviso que le llega a la empresa). servidor/secretaria/cobro.py y yape.py.
+create table if not exists public.secretaria_cobros (
+  id          text primary key,
+  cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
+  celular     text default '',
+  monto       numeric(10,2) not null,
+  plan        text not null,
+  creado      timestamptz not null default now(),
+  pagado      boolean not null default false
+);
+create table if not exists public.secretaria_yapeos (
+  id          text primary key,
+  origen      text not null check (origen in ('aviso', 'captura')),
+  monto       numeric(10,2) not null,
+  nombre      text default '',
+  celular     text default '',
+  operacion   text default '',
+  fecha       timestamptz,
+  usado       boolean not null default false
+);
+alter table public.secretaria_cobros enable row level security;
+alter table public.secretaria_yapeos enable row level security;
+revoke all on public.secretaria_cobros, public.secretaria_yapeos from public, anon, authenticated;
+
 alter table public.secretaria_vendedores enable row level security;
 alter table public.secretaria_pagos      enable row level security;
 alter table public.secretaria_comisiones enable row level security;
