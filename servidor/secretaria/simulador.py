@@ -126,7 +126,7 @@ class Buzon:
                 partes.append("te pasé la llamada")
             texto = (f"📞 Llamó {datos.get('nombre') or datos.get('numero')} "
                      f"({_dur(datos.get('duracion_s', 0))}). " + ("; ".join(partes) or "No dejó mensaje.")
-                     + f" Te quedan {datos.get('minutos_quedan')} min.")
+                     + f" Le quedan {datos.get('minutos_quedan')} min.")
             if ficha and ficha.modo_aviso != "inmediato":
                 cel = EMPRESA  # en modo "resumen" esto no le llega al cliente: va al resumen de la noche
                 texto = "(registro interno, el cliente lo verá en su resumen de la noche) " + texto

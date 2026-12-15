@@ -131,6 +131,28 @@ que el cliente eligió al registrarse ("¡Hola, ingeniero Juan Guevara!", "¡Hol
 su nombre); nunca "doctor" a quien no lo es. PENDIENTE: el formato real
 del aviso de Yape del flujo de las Dark Kitchen.
 
+## Cómo empieza un cliente (Héctor 15-dic, 9:00): no se descarga nada
+
+1. El vendedor lo da de alta desde SU WhatsApp: «alta Juan Guevara, ingeniero, 987654321, 41234567»
+   (`POST /secretaria/vendedor/whatsapp`; se le reconoce por su celular; «mi cuenta» le da sus comisiones).
+2. Al cliente le llega la bienvenida (`bienvenida.py`, `GET /secretaria/bienvenida/{id}.png`): la cara de
+   su secretaria (`marca/avatar.png`), prueba gratis y 3 pasos: guardar el número, activar el desvío
+   **004*NÚMERO# (cuando no contesta, está ocupado o sin señal; se quita con ##004#) y «configurar».
+3. Se configura conversando (gratis). Luego da órdenes por WhatsApp o nota de voz; las frases de siempre
+   se entienden sin IA (`ordenes_simples.py`), lo demás con Gemini.
+4. Dos días antes de terminar la prueba y el día final: lista de planes; responde «plan 75» y le llega su
+   tarjeta de Yape. Recargas y «subir plan» igual. Al vencer el mes: aviso el día siguiente (ya en buzón).
+5. Los minutos van por período pagado (30 días), no por mes de calendario.
+`marca/volante.html` es el volante vertical para que los vendedores lo muestren.
+
+## Simulador (todo el flujo sin línea, WhatsApp ni Yape reales)
+
+`python -m secretaria.simulador` → http://127.0.0.1:8095/simulador (o `docker compose --profile simulador
+up -d simulador`). Tres celulares en pantalla (cliente, vendedor, empresa), llamadas simuladas,
+configuración por voz (en Chrome habla y escucha), Yape (aviso y captura a mano) y un reloj para adelantar
+días. Todo en memoria; usa un QR que dice «SIMULADOR - NO PAGAR». Si se publica: `SIMULADOR_CLAVE` en el
+.env pide clave.
+
 ## Archivos
 
 | Archivo | Qué hace |
@@ -154,6 +176,11 @@ del aviso de Yape del flujo de las Dark Kitchen.
 | `llamada.py` | La llamada de voz (pipecat + Gemini Live) con sus herramientas |
 | `api.py` | Rutas `/secretaria/*` (en la misma API de Aduana) |
 | `fichas_ejemplo.json` | Un cliente de prueba |
+| `bienvenida.py` | Bienvenida al registrarse y código de desvío |
+| `vendedor_whatsapp.py` | Alta y cuenta del vendedor por WhatsApp |
+| `ordenes_simples.py` | Órdenes de siempre entendidas sin IA |
+| `simulador.py`, `simulador.html`, `config_simulada.py` | El simulador web |
+| `marca/` | Avatar de la secretaria y volante |
 | `../../supabase/003_secretaria.sql` | Tablas (solo el servidor las lee) |
 
 ## Cómo quiere que lo llamen

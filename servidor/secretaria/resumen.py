@@ -90,7 +90,7 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     return "\n".join(lineas)
 
 
-SIN_COSTO = {"spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", "buzon": "mensaje(s) en el buzón"}
+SIN_COSTO = {"configuracion": "configuración por voz", "spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", "buzon": "mensaje(s) en el buzón"}
 
 
 def linea_saldo(ficha: Ficha, s) -> str:
@@ -114,7 +114,8 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     gratis: dict[str, int] = {}
     for x in llamadas_hoy:
         if not x.segundos:
-            clave = x.accion if x.accion in SIN_COSTO else "corta"
+            clave = "configuracion" if x.accion == "jefe" and "configur" in (x.detalle or "") else \
+                x.accion if x.accion in SIN_COSTO else "corta"
             gratis[clave] = gratis.get(clave, 0) + 1
     s = await minutos.saldo(libreta, ficha)
     lineas = [f"⏱️ Sus minutos: hoy usó {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
