@@ -4,8 +4,8 @@
 - hora_resumen (20:00): quién llamó, a qué hora, qué pasó; citas y pendientes de mañana; minutos.
 - Recordatorios (Héctor 15-dic): 10 min antes de una llamada que debe hacer, 1 hora antes de ir a un
   lugar (tráfico), 30 min antes de otra cosa. Pasada la hora, el pendiente se borra solo de la cola.
-- Cada recordatorio y la agenda de la mañana descuentan minutos (SEGUNDOS_RECORDATORIO) y salen
-  en el resumen. El resumen de la noche no cuesta: es la cuenta del cliente.
+- Cada recordatorio, la agenda de la mañana y el resumen de la noche descuentan minutos
+  (SEGUNDOS_RECORDATORIO) y salen en el resumen. Héctor 15-dic: todo se cobra.
 """
 
 from __future__ import annotations
@@ -195,10 +195,9 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
                 enviados.add(clave)
                 texto = await armar(libreta, f, ahora.date())
                 datos = {"cliente_id": f.cliente_id, "texto": texto}
-                if clase == "agenda":   # la agenda es un recordatorio: descuenta
-                    await _enviar_cobrando(libreta, avisos, f, "secretaria_agenda", datos, ahora)
-                else:                   # el resumen es la cuenta del cliente: no cuesta
-                    await avisos.enviar("secretaria_resumen_diario", datos)
+                # Héctor 15-dic 8:01: todo se cobra (agenda y resumen descuentan como un recordatorio).
+                await _enviar_cobrando(libreta, avisos, f, f"secretaria_{'agenda' if clase == 'agenda' else 'resumen_diario'}",
+                                       datos, ahora)
 
 
 async def programador(libreta, avisos):

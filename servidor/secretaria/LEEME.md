@@ -72,7 +72,7 @@ señora Carmen Suárez a las 3 de la tarde"). "Almuerzo con Ernesto García en V
 agenda del día en orden de hora. Pasada la hora, el pendiente sale solo de la cola.
 
 Cada recordatorio y la agenda de la mañana **descuentan 10 s** del plan y salen en el resumen
-("3 recordatorio(s) por WhatsApp (30 s)"). El resumen de la noche no cuesta.
+("3 recordatorio(s) por WhatsApp (30 s)"). El resumen de la noche también descuenta: todo se cobra.
 
 ## Minutos que se acaban: recarga o subir de plan
 
@@ -92,7 +92,7 @@ secretaria desde su celular. Ella le pregunta su profesión, nombre y cómo quie
 (doctor/doctora, señor/señora/señorita o solo su nombre), le lee el saludo para que lo apruebe y le
 ofrece cada habilidad una por una ("¿La activo?"): recados, citas, pasar llamadas urgentes, aviso al
 instante con voz, recordatorios, agenda de las 9, resumen de la noche. Las emergencias no se apagan.
-Al final le manda por WhatsApp cómo quedó. Esa llamada **no gasta minutos** (hasta 10 min). La
+Al final le manda por WhatsApp cómo quedó. Esa llamada se cobra como cualquier otra (puede durar hasta 10 min). La
 primera llamada del jefe siempre entra en este modo. Ver `configuracion.py`.
 
 Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escritorio.
