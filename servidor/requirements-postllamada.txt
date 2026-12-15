@@ -1,4 +1,6 @@
 faster-whisper>=1.1
+# PyAV 17+ quitó metadata_errors, que faster-whisper 1.2 usa al leer audio
+av<17
 fastapi>=0.115
 uvicorn>=0.30
 httpx>=0.27

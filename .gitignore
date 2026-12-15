@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 grabaciones/
 revision/
+servidor/asterisk/generado/
 android/.gradle/
 android/build/
 android/app/build/

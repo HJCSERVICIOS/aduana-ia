@@ -4,11 +4,12 @@ services:
     image: andrius/asterisk:22-cert
     network_mode: host
     restart: unless-stopped
+    # Los .conf salen de herramientas/armar_asterisk.py (plantillas + .env).
     volumes:
-      - ./asterisk/pjsip.conf:/etc/asterisk/pjsip.conf:ro
-      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
-      - ./asterisk/rtp.conf:/etc/asterisk/rtp.conf:ro
-      - ./asterisk/logger.conf:/etc/asterisk/logger.conf:ro
+      - ./asterisk/generado/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/generado/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./asterisk/generado/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./asterisk/generado/logger.conf:/etc/asterisk/logger.conf:ro
       - ./sonidos:/var/lib/asterisk/sounds/aduana:ro
       - ./logs/asterisk:/var/log/asterisk
 
