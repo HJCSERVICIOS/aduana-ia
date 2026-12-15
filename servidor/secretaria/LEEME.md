@@ -121,8 +121,11 @@ llega el **aviso de Yape** (`POST /secretaria/yape/aviso`). El bot cruza celular
 nombre si no hay cobro pendiente): si calza, activa el mes o la recarga, le escribe al doctor "pago
 recibido" y a su vendedora ("Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90...").
 Lo que no calza queda en `secretaria_yape_por_revisar` para una persona. `POST /secretaria/pagos`
-sigue para confirmar a mano. Una sola prueba gratis por doctor (nombre + DNI). PENDIENTE: copiar la
-imagen del QR y el formato real del aviso de Yape del flujo de las Dark Kitchen.
+sigue para confirmar a mano. Una sola prueba gratis por doctor (nombre + DNI). La imagen que recibe cada doctor
+se arma en el momento (`tarjeta_yape.py`, `GET /secretaria/cobro/{cliente}/tarjeta.png`): su nombre,
+"Tu Secretaria VIP requiere el pago de tu suscripción", "Yapea al" + número, el QR de la empresa
+(dibujado nítido desde `SECRETARIA_YAPE_QR_TEXTO`) y el monto de su plan. PENDIENTE: el formato real
+del aviso de Yape del flujo de las Dark Kitchen.
 
 ## Archivos
 
@@ -138,6 +141,7 @@ imagen del QR y el formato real del aviso de Yape del flujo de las Dark Kitchen.
 | `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
 | `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
 | `cobro.py` | Cobro mensual por Yape: imagen, monto, cobro interno, quién pagó |
+| `tarjeta_yape.py` | Dibuja la tarjeta de Yape de cada doctor (nombre, QR, monto) |
 | `yape.py` | Lee la captura (Gemini) y el aviso de Yape y los cruza solo |
 | `pagos.py` | Aplica un pago: activa el mes o la recarga, comisiones y avisos |
 | `comisiones.py` | Código de vendedor, bono S/10, residual 5 %, cuenta del vendedor |

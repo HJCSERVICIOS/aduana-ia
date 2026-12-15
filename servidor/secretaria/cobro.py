@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 
 from .modelos import PLANES, Ficha
 
-YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # la imagen del Yape de la empresa
+YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # imagen del QR (si no hay texto)
+YAPE_QR_TEXTO = os.getenv("SECRETARIA_YAPE_QR_TEXTO", "")                 # contenido del QR: se dibuja nítido   # la imagen del Yape de la empresa
 YAPE_NUMERO = os.getenv("SECRETARIA_YAPE_NUMERO", "")                   # el celular del Yape
 YAPE_TITULAR = os.getenv("SECRETARIA_YAPE_TITULAR", "")                 # a nombre de quién sale
 DIAS_PERIODO = 30
@@ -64,6 +65,17 @@ def toca_cobrar(ficha: Ficha, hoy: date) -> bool:
     return faltan in AVISAR_ANTES
 
 
+def tarjeta_png(ficha: Ficha) -> bytes:
+    """La tarjeta de Yape de ESTE doctor: su nombre, el monto de su plan y el QR de la empresa."""
+    from .tarjeta_yape import tarjeta
+    p = PLANES[ficha.plan]
+    vence = f" · vence el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}" if ficha.pagado_hasta else ""
+    nombre_plan = "Ilimitado" if ficha.plan == "ilimitado" else ficha.plan.replace("_", " ").upper()
+    return tarjeta(ficha.profesional.removeprefix("el ").removeprefix("la ") or ficha.nombre, p["precio"], YAPE_NUMERO,
+                   detalle=f"Plan {nombre_plan} · {p['minutos']} minutos{vence}",
+                   texto_qr=YAPE_QR_TEXTO, ruta_imagen=YAPE_QR)
+
+
 def nuevo_cobro(ficha: Ficha, ahora: datetime) -> Cobro:
     return Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, ahora)
 
@@ -79,7 +91,8 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     texto = (f"💜 {vocativo}, su secretaria personal vence {cuando}. Para que siga contestando sus llamadas, "
              f"yapee {monto} al Yape de la imagen{numero}{a_quien} y mándeme aquí la captura del Yapeo. "
              f"Apenas la vea, le activo su mes. ¡Gracias!")
-    return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto, "imagen": YAPE_QR,
+    return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
+            "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png",   # n8n la baja con su token
             "monto": p["precio"], "vence": ficha.pagado_hasta}
 
 

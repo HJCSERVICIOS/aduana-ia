@@ -1,0 +1,91 @@
+"""La tarjeta de cobro por Yape de cada doctor (Héctor 15-dic, 8:46).
+
+Igual que la del pollo, pero de la Secretaria VIP: arriba el NOMBRE del doctor, "Tu Secretaria VIP
+requiere el pago de tu suscripción", "Yapea al <número>", el QR del Yape de la empresa (siempre el
+mismo) y el MONTO de SU plan. Se arma en el momento, una por doctor, y n8n la manda por WhatsApp.
+
+El QR se dibuja nítido desde su texto (SECRETARIA_YAPE_QR_TEXTO, el contenido del QR de la empresa)
+o, si no está, se pega la imagen SECRETARIA_YAPE_QR. Ninguno de los dos va al repositorio.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+
+from PIL import Image, ImageDraw, ImageFont
+
+MORADO = (116, 34, 132)
+MORADO_OSCURO = (74, 20, 90)
+TURQUESA = (0, 205, 190)
+BLANCO = (255, 255, 255)
+ANCHO, ALTO = 800, 1240
+FUENTES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+           "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")
+FUENTES_NORMAL = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                  "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
+
+
+def _fuente(tam: int, negrita: bool = True):
+    for ruta in (FUENTES if negrita else FUENTES_NORMAL):
+        if os.path.exists(ruta):
+            return ImageFont.truetype(ruta, tam)
+    return ImageFont.load_default(tam)
+
+
+def _centrado(d: ImageDraw.ImageDraw, y: int, texto: str, fuente, color, ancho_max: int = ANCHO - 60) -> int:
+    """Escribe centrado; si no cabe, achica la letra. Devuelve la y siguiente."""
+    while d.textlength(texto, font=fuente) > ancho_max and fuente.size > 18:
+        fuente = fuente.font_variant(size=fuente.size - 2)
+    w = d.textlength(texto, font=fuente)
+    d.text(((ANCHO - w) / 2, y), texto, font=fuente, fill=color)
+    alto = fuente.getbbox(texto)[3]
+    return y + alto
+
+
+def imagen_qr(texto_qr: str = "", ruta_imagen: str = "", lado: int = 440) -> Image.Image:
+    if texto_qr:
+        import qrcode
+        q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=1)
+        q.add_data(texto_qr)
+        q.make(fit=True)
+        img = q.make_image(fill_color=MORADO_OSCURO, back_color="white").convert("RGB")
+    elif ruta_imagen and os.path.exists(ruta_imagen):
+        img = Image.open(ruta_imagen).convert("RGB")
+    else:
+        raise FileNotFoundError("Falta el QR del Yape (SECRETARIA_YAPE_QR_TEXTO o SECRETARIA_YAPE_QR)")
+    return img.resize((lado, lado), Image.NEAREST)
+
+
+def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str = "", texto_qr: str = "",
+            ruta_imagen: str = "") -> bytes:
+    """PNG listo para WhatsApp."""
+    im = Image.new("RGB", (ANCHO, ALTO), MORADO)
+    d = ImageDraw.Draw(im)
+    y = _centrado(d, 50, f"¡Hola, {nombre_doctor}!", _fuente(52), BLANCO) + 22
+    y = _centrado(d, y, "Tu Secretaria VIP requiere", _fuente(32, False), BLANCO) + 10
+    y = _centrado(d, y, "el pago de tu suscripción", _fuente(32, False), BLANCO) + 40
+    y = _centrado(d, y, "Yapea al", _fuente(34), TURQUESA) + 12
+    numero = " ".join(numero_yape[i:i + 3] for i in range(0, len(numero_yape), 3)) if numero_yape.isdigit() \
+        else numero_yape
+    y = _centrado(d, y, numero, _fuente(78), BLANCO) + 36
+    # QR en recuadro blanco redondeado
+    qr = imagen_qr(texto_qr, ruta_imagen)
+    caja = 500
+    x0 = (ANCHO - caja) // 2
+    d.rounded_rectangle((x0, y, x0 + caja, y + caja), radius=36, fill=BLANCO)
+    im.paste(qr, (x0 + (caja - qr.width) // 2, y + (caja - qr.height) // 2))
+    y += caja + 36
+    y = _centrado(d, y, "MONTO A PAGAR", _fuente(32), TURQUESA) + 16
+    monto_txt = f"S/ {monto:,.2f}"
+    f = _fuente(76)
+    w = d.textlength(monto_txt, font=f)
+    d.rounded_rectangle(((ANCHO - w) / 2 - 40, y, (ANCHO + w) / 2 + 40, y + 108), radius=20, fill=BLANCO)
+    d.text(((ANCHO - w) / 2, y + 10), monto_txt, font=f, fill=MORADO_OSCURO)
+    y += 108 + 18
+    y = _centrado(d, y, "Exacto, con céntimos", _fuente(26, False), BLANCO) + 14
+    if detalle:
+        _centrado(d, y, detalle, _fuente(24, False), BLANCO)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

@@ -12,7 +12,7 @@ from dataclasses import asdict
 from datetime import datetime
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
 from app.almacen import normalizar
@@ -201,6 +201,19 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(409, "Ese pago de Yape ya se registró")
         return await aplicar_pago(lib, avisos(), ficha, plan=pg.plan, recarga=pg.recarga, monto=pg.monto,
                                   operacion=pg.operacion, ahora=datetime.now(LIMA))
+
+    @r.get("/cobro/{cliente_id}/tarjeta.png")
+    async def tarjeta_cobro(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La imagen del Yape con el nombre y el monto de este doctor (n8n la manda por WhatsApp)."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        if PLANES[ficha.plan].get("prueba"):
+            raise HTTPException(400, "Está en prueba gratis: aún no hay nada que cobrar")
+        try:
+            png = cobro.tarjeta_png(ficha)
+        except FileNotFoundError as e:
+            raise HTTPException(503, str(e))
+        return Response(png, media_type="image/png")
 
     # ---------- Yape conciliado solo (yape.py) ----------
     @r.post("/yape/aviso")

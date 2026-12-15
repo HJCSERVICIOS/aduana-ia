@@ -896,3 +896,24 @@ def test_cobro_con_codigo_interno_acepta_aunque_pague_un_familiar():
     assert hechos["conciliados"] and hechos["conciliados"][0]["plan"] == "vip_59"
     assert correr(lib.cobro_pendiente("dr-7", 59.90)) is None                # el cobro quedó pagado
     assert any(e == "secretaria_pago_recibido" for e, _ in eventos)
+
+
+def test_tarjeta_de_yape_por_doctor(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import cobro
+    from secretaria.api import crear_router
+
+    monkeypatch.setattr(cobro, "YAPE_QR_TEXTO", "PRUEBA-QR-NO-ES-EL-REAL")
+    monkeypatch.setattr(cobro, "YAPE_NUMERO", "900000000")
+    f = ficha(cliente_id="dr-5", nombre="Juan Guevara", profesional="el doctor Juan Guevara", plan="vip_75",
+              pagado_hasta="2026-12-20")
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": LibretaMemoria([f, ficha(cliente_id="dr-6", plan="prueba")])},
+                                    lambda t: None, lambda: None))
+    cli = TestClient(app)
+    r = cli.get("/secretaria/cobro/dr-5/tarjeta.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
+    assert cli.get("/secretaria/cobro/dr-6/tarjeta.png").status_code == 400     # en prueba no se cobra
+    assert cobro.mensaje(f, "Doctor", f.pagado_hasta and datetime(2026, 12, 17).date())["imagen"].endswith(
+        "/dr-5/tarjeta.png")
