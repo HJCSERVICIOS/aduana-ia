@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from app.config import config
 
-from . import aviso_voz, comisiones, minutos, tratamiento, voz
+from . import aviso_voz, cobro, comisiones, minutos, tratamiento, voz
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
@@ -54,9 +54,14 @@ class NuevoVendedor(BaseModel):
 
 
 class Pago(BaseModel):
-    cliente_id: str
-    plan: str
-    monto: float     # lo que pagó, con IGV
+    cliente_id: str = ""  # si no se sabe, se busca por código de pago, celular del Yape o nombre
+    codigo: str = ""      # el código de pago que el doctor puso en el mensaje del Yape (SEC-4F2A)
+    yape_celular: str = ""
+    yape_nombre: str = ""
+    monto: float          # lo que pagó por Yape, con IGV
+    plan: str = ""        # su plan VIP, o vacío si es una recarga
+    recarga: str = ""     # "30" | "60"
+    operacion: str = ""   # número de operación de Yape (para no contar dos veces el mismo pago)
 
 
 class _SinAvisos:
@@ -126,8 +131,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             v = await libreta().vendedor(ficha.vendedor)
             if not v or not v.activo:
                 raise HTTPException(400, "Ese código de vendedor no existe")
-        if PLANES[ficha.plan].get("prueba") and not ficha.prueba_desde:
-            ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
+        if PLANES[ficha.plan].get("prueba"):
+            # Una sola prueba gratis por doctor: nombre + DNI (Héctor 15-dic 8:31).
+            ficha.dni = "".join(c for c in ficha.dni if c.isdigit())
+            if len(ficha.dni) != 8 or not ficha.nombre:
+                raise HTTPException(400, "Para la prueba gratis hacen falta nombre y DNI (8 números)")
+            otro = await libreta().ficha_por_dni(ficha.dni)
+            if otro and otro.cliente_id != ficha.cliente_id:
+                raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
+            if not ficha.prueba_desde:
+                ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
         await libreta().guardar_ficha(ficha)
         return {"ok": True}
 
@@ -162,27 +175,62 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.post("/pagos")
     async def pago_confirmado(pg: Pago, x_token: str | None = Header(default=None)):
-        """Lo llama n8n cuando la pasarela confirma un pago: activa el plan y calcula las comisiones."""
+        """Quien revisa el Yape de la empresa confirma el pago: activa el plan o la recarga y calcula comisiones."""
         autorizar(x_token)
-        if pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan):
+        if pg.recarga and pg.recarga not in RECARGAS:
+            raise HTTPException(400, f"Recarga desconocida. Hay: {list(RECARGAS)}")
+        if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
             raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
         lib = libreta()
+        if not pg.cliente_id:   # ¿quién pagó? por código, celular o nombre y apellido
+            hallados = cobro.identificar(await lib.todas_las_fichas(), codigo=pg.codigo,
+                                         celular=pg.yape_celular, nombre=pg.yape_nombre)
+            if len(hallados) != 1:
+                raise HTTPException(409 if hallados else 404, {
+                    "error": "Hay varios doctores que calzan; elija uno" if hallados else "No encontré a ese doctor",
+                    "candidatos": [{"cliente_id": f.cliente_id, "nombre": f.nombre, "negocio": f.negocio}
+                                   for f in hallados]})
+            pg.cliente_id = hallados[0].cliente_id
         ficha = await ficha_o_404(pg.cliente_id)
+        if pg.operacion and await lib.pago_existe(pg.operacion):
+            raise HTTPException(409, "Ese pago de Yape ya se registró")
         ahora = datetime.now(LIMA)
         previos = await lib.pagos_vip(ficha.cliente_id)
-        movs = comisiones.calcular(ficha, pg.plan, pg.monto, previos, ahora)
-        await lib.registrar_pago(ficha.cliente_id, pg.plan, pg.monto, ahora, movs)
-        if ficha.plan != pg.plan:
+        plan = ficha.plan if pg.recarga else pg.plan
+        movs = comisiones.calcular(ficha, plan, pg.monto, previos, ahora, recarga=bool(pg.recarga))
+        await lib.registrar_pago(ficha.cliente_id, "recarga_" + pg.recarga if pg.recarga else pg.plan, pg.monto,
+                                 ahora, movs, pg.operacion)
+        if pg.recarga:
+            await minutos.recargar(lib, ficha, pg.recarga)
+        else:
             ficha.plan = pg.plan
+            ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)
             await lib.guardar_ficha(ficha)
         if movs:
             v = await lib.vendedor(ficha.vendedor)
             ganado = sum(m.monto for m in movs)
+            que = "hizo una recarga" if pg.recarga else ("pasó a VIP" if previos == 0 else "pagó su mes")
             await avisos().enviar("secretaria_comision", {
                 "codigo": ficha.vendedor, "celular": v.celular if v else "",
-                "texto": (f"🎉 {ficha.negocio or ficha.profesional} " + ("pasó a VIP" if previos == 0 else "pagó su mes")
-                          + f": ganaste {minutos.soles(ganado)}.")})
-        return {"ok": True, "plan": ficha.plan, "comisiones": [{"tipo": m.tipo, "monto": m.monto} for m in movs]}
+                "texto": f"🎉 {ficha.negocio or ficha.profesional} {que}: ganaste {minutos.soles(ganado)}."})
+        return {"ok": True, "plan": ficha.plan, "pagado_hasta": ficha.pagado_hasta,
+                "comisiones": [{"tipo": m.tipo, "monto": m.monto, "se_paga": m.pagar_desde.isoformat()} for m in movs]}
+
+    @r.get("/vendedores/{codigo}/por-pagar")
+    async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
+        """Lo que ya toca pagarle por Yape al vendedor (bonos de hace 7 días, residuales de hace 15)."""
+        autorizar(x_token)
+        movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
+                                    datetime.now(LIMA).date())
+        return {"total": round(sum(m.monto for m in movs), 2), "ids": [m.id for m in movs]}
+
+    @r.post("/vendedores/{codigo}/liquidar")
+    async def liquidar(codigo: str, x_token: str | None = Header(default=None)):
+        """Después de pagarle por Yape: marca como pagado todo lo que ya le tocaba."""
+        autorizar(x_token)
+        n, total = await libreta().marcar_comisiones_pagadas(comisiones.codigo_valido(codigo),
+                                                             datetime.now(LIMA).date())
+        return {"ok": True, "movimientos": n, "total": total}
 
     @r.post("/recargas")
     async def acreditar_recarga(rc: Recarga, x_token: str | None = Header(default=None)):

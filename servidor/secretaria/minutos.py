@@ -49,7 +49,9 @@ class Saldo:
 async def saldo(libreta, ficha: Ficha, ahora: datetime | None = None) -> Saldo:
     """Pasados los 7 días de prueba, la prueba queda sin minutos aunque le sobren (las llamadas van al buzón)."""
     usados = await libreta.segundos_usados(ficha.cliente_id)
-    if ficha.prueba_vencida(ahora or datetime.now(LIMA)):
+    from .cobro import vencido
+    momento = ahora or datetime.now(LIMA)
+    if ficha.prueba_vencida(momento) or vencido(ficha, momento.date()):   # sin pagar: al buzón
         return Saldo(usados, usados)
     extra = await libreta.segundos_extra(ficha.cliente_id)
     return Saldo(usados, ficha.minutos_plan * 60 + extra)

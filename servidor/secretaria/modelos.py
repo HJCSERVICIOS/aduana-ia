@@ -13,7 +13,7 @@ PLANES = {
     "vip_59": {"precio": 59.90, "minutos": 45},
     "vip_75": {"precio": 75.90, "minutos": 57},
     "vip_99": {"precio": 99.90, "minutos": 75},
-    "ilimitado": {"precio": 400.00, "minutos": 1000, "ilimitado": True},  # uso justo: 1.000 min/mes
+    "ilimitado": {"precio": 400.00, "minutos": 750, "ilimitado": True},  # uso justo: 750 min/mes (Héctor 8:31)
 }
 PLAN_POR_DEFECTO = "prueba"
 # Recargas del mes (PROVISIONAL, falta que Héctor las fije): ~S/1,15 por minuto, algo más caras que
@@ -83,6 +83,9 @@ class Ficha:
     # Habilidades que el cliente aceptó al configurarla por voz ({"citas": False}); lo que falta = activa.
     habilidades: dict[str, bool] = field(default_factory=dict)
     configurada: bool = False
+    dni: str = ""
+    pagado_hasta: str = ""      # AAAA-MM-DD: hasta cuándo cubre su último pago por Yape
+    ultimo_cobro: str = ""      # AAAA-MM-DD del último recordatorio de pago enviado               # una sola prueba gratis por doctor (nombre + DNI)
     vendedor: str = ""          # código del vendedor que lo afilió (comisiones.py)
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])   # False = la próxima vez que el jefe llame, entra en modo configuración
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)

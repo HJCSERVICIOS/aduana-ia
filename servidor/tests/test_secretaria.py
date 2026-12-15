@@ -758,15 +758,73 @@ def test_api_vendedor_registro_y_pago():
     assert cli.post("/secretaria/vendedores", json={"codigo": "vm-01", "nombre": "Juan Pérez",
                                                     "celular": "999"}, headers=h).json()["codigo"] == "VM-01"
     base = {"cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
-            "rubro": "medico"}
+            "rubro": "medico", "dni": "40123456", "movil": "987111222"}
     assert cli.post("/secretaria/fichas", json={**base, "vendedor": "NOEXISTE"}, headers=h).status_code == 400
     assert cli.post("/secretaria/fichas", json={**base, "vendedor": "vm-01"}, headers=h).status_code == 200
     f = correr(lib.ficha("dr-1"))
     assert f.plan == "prueba" and f.prueba_desde and f.vendedor == "VM-01"
     r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90}, headers=h).json()
-    assert r["plan"] == "vip_59" and r["comisiones"] == [{"tipo": "bono", "monto": 10.0},
-                                                         {"tipo": "residual", "monto": 2.54}]
+    assert r["plan"] == "vip_59" and [(c["tipo"], c["monto"]) for c in r["comisiones"]] == [
+        ("bono", 10.0), ("residual", 2.54)]
     assert eventos[-1][0] == "secretaria_comision" and "pasó a VIP" in eventos[-1][1]["texto"]
     cuenta = cli.get("/secretaria/vendedores/VM-01/cuenta", params={"mes": datetime.now(LIMA).strftime("%Y-%m")},
                      headers=h).json()
-    assert cuenta["total"] == 12.54 and "Total: S/12,54" in cuenta["texto"]
+    assert cuenta["total"] == 12.54 and "Total del mes: S/12,54" in cuenta["texto"] and "Por liquidar más adelante: S/12,54" in cuenta["texto"]
+
+
+def test_prueba_un_solo_dni_y_cobro_por_yape():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import cobro
+    from secretaria.api import crear_router
+
+    lib, eventos = LibretaMemoria([]), []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    cli = TestClient(app)
+    base = {"negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora", "rubro": "medico",
+            "movil": "987111222"}
+    assert cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-1"}).status_code == 400   # sin DNI
+    assert cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-1", "dni": "40123456"}).status_code == 200
+    r = cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-2", "dni": "40123456"})
+    assert r.status_code == 409 and "ya usó su prueba" in r.text                  # una sola prueba por DNI
+    f = correr(lib.ficha("dr-1"))
+    # Paga por Yape: se la reconoce por su código, por su celular o por su nombre y apellido.
+    for datos in ({"codigo": cobro.codigo_pago(f)}, {"celular": "***222"}, {"nombre": "Ana Ríos"}):
+        assert cobro.identificar([f], **datos) == [f]
+    r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 59.90,
+                                            "operacion": "OP1"}).json()
+    assert r["plan"] == "vip_59" and r["pagado_hasta"]
+    assert cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90,
+                                               "operacion": "OP1"}).status_code == 409   # mismo Yape dos veces
+    # Recarga: suma minutos (sin vendedor no hay comisión).
+    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "recarga": "30", "monto": 34.90}).json()
+    assert correr(minutos.saldo(lib, correr(lib.ficha("dr-1")))).plan_s == (45 + 30) * 60
+    # Cobro: 3 días antes de vencer le llega la imagen del Yape con su monto y su código.
+    f = correr(lib.ficha("dr-1"))
+    vence = datetime.fromisoformat(f.pagado_hasta + "T09:00:00-05:00")
+    hoy = (vence - timedelta(days=3)).date()
+    assert cobro.toca_cobrar(f, hoy) and not cobro.toca_cobrar(f, hoy + timedelta(days=1))
+    m = cobro.mensaje(f, "Doctora", hoy)
+    assert "S/59,90" in m["texto"] and cobro.codigo_pago(f) in m["texto"] and m["imagen"] and m["celular"] == "987111222"
+    assert cobro.vencido(f, vence.date() + timedelta(days=1))
+
+
+def test_residual_de_recargas_y_liquidacion():
+    from datetime import date
+    from secretaria import comisiones
+
+    f = ficha(plan="vip_59", vendedor="VM0001")
+    lib = LibretaMemoria([f])
+    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
+    movs += comisiones.calcular(f, "vip_59", 34.90, 1, LUNES_8AM, recarga=True)
+    assert [(m.tipo, m.monto, m.pagar_desde) for m in movs] == [
+        ("bono", 10.0, date(2026, 12, 21)), ("residual", 2.54, date(2026, 12, 29)), ("residual", 1.48, date(2026, 12, 29))]
+    correr(lib.registrar_pago("abogado-1", "vip_59", 59.90, LUNES_8AM, movs))
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (1, 10.0)   # a la semana, el bono
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (2, 4.02)   # a los 15 días, residual

@@ -93,7 +93,7 @@ class LibretaMemoria:
         self.llamadas: list[LlamadaDia] = []
         self.vendedores: dict = {}
         self.movimientos: list = []
-        self.pagos: list[tuple[str, str, float, datetime]] = []   # (cliente_id, plan, monto, fecha)
+        self.pagos: list[tuple[str, str, float, datetime, str]] = []   # (cliente, plan, monto, fecha, operación)
 
     @classmethod
     def desde_json(cls, ruta: str) -> "LibretaMemoria":
@@ -222,11 +222,26 @@ class LibretaMemoria:
 
     async def pagos_vip(self, cliente_id: str) -> int:
         from .comisiones import es_plan_vip
-        return sum(1 for c, plan, _, _ in self.pagos if c == cliente_id and es_plan_vip(plan))
+        return sum(1 for c, plan, *_ in self.pagos if c == cliente_id and es_plan_vip(plan))
 
-    async def registrar_pago(self, cliente_id: str, plan: str, monto: float, fecha: datetime, movimientos: list):
-        self.pagos.append((cliente_id, plan, monto, fecha))
+    async def pago_existe(self, operacion: str) -> bool:
+        return any(p[4] == operacion for p in self.pagos)
+
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion=""):
+        self.pagos.append((cliente_id, plan, monto, fecha, operacion))
+        for m in movimientos:
+            m.id = m.id or uuid.uuid4().hex[:10]
         self.movimientos += movimientos
+
+    async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
+        from .comisiones import por_pagar
+        listos = por_pagar([m for m in self.movimientos if m.codigo == codigo], hoy)
+        for m in listos:
+            m.pagada = True
+        return len(listos), round(sum(m.monto for m in listos), 2)
+
+    async def ficha_por_dni(self, dni: str):
+        return next((f for f in self.fichas.values() if f.dni and f.dni == dni), None)
 
     async def movimientos_de(self, codigo: str) -> list:
         return [m for m in self.movimientos if m.codigo == codigo]
@@ -440,16 +455,34 @@ class LibretaSupabase:
         return sum(1 for f in await self._get("secretaria_pagos", cliente_id=f"eq.{cliente_id}")
                    if es_plan_vip(f.get("plan", "")))
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos):
+    async def pago_existe(self, operacion):
+        return bool(await self._get("secretaria_pagos", operacion=f"eq.{operacion}"))
+
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion=""):
         await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
-                                              "fecha": fecha.isoformat()})
+                                              "fecha": fecha.isoformat(), "operacion": operacion or None})
         for m in movimientos:
-            await self._post("secretaria_comisiones", {**asdict(m), "fecha": m.fecha.isoformat()})
+            d = {**asdict(m), "fecha": m.fecha.isoformat(), "pagar_desde": m.pagar_desde.isoformat()}
+            d.pop("id", None)
+            await self._post("secretaria_comisiones", d)
+
+    async def marcar_comisiones_pagadas(self, codigo, hoy):
+        from .comisiones import por_pagar
+        listos = por_pagar(await self.movimientos_de(codigo), hoy)
+        for m in listos:
+            await self.c.patch(f"{self.base}/secretaria_comisiones", params={"id": f"eq.{m.id}"},
+                               json={"pagada": True})
+        return len(listos), round(sum(m.monto for m in listos), 2)
+
+    async def ficha_por_dni(self, dni):
+        filas = await self._get("secretaria_clientes", dni=f"eq.{dni}")
+        return Ficha(**{k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}) if filas else None
 
     async def movimientos_de(self, codigo):
         from .comisiones import Movimiento
         return [Movimiento(**{**{k: v for k, v in f.items() if k in Movimiento.__dataclass_fields__},
-                              "fecha": _fecha(f["fecha"]), "monto": float(f["monto"])})
+                              "fecha": _fecha(f["fecha"]), "monto": float(f["monto"]), "id": str(f["id"]),
+                              "pagar_desde": date.fromisoformat(f["pagar_desde"])})
                 for f in await self._get("secretaria_comisiones", codigo=f"eq.{codigo}", order="fecha")]
 
 

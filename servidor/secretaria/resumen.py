@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 
 from loguru import logger
 
-from . import minutos
+from . import cobro, minutos
 from .agenda import decir_dia, decir_reloj
 from .aviso_voz import vocativo
 from .libreta import LIMA
@@ -179,6 +179,10 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
     hhmm = ahora.strftime("%H:%M")
     for f in await libreta.todas_las_fichas():
         await recordatorios(libreta, avisos, f, ahora)
+        if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
+            f.ultimo_cobro = ahora.date().isoformat()
+            await libreta.guardar_ficha(f)
+            await avisos.enviar("secretaria_cobro", cobro.mensaje(f, vocativo(f), ahora.date()))
         if f.aviso_del_dia:
             hasta = datetime.fromisoformat(f.aviso_hasta) if f.aviso_hasta else None
             desde = datetime.fromisoformat(f.aviso_desde) if f.aviso_desde else None

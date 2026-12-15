@@ -122,13 +122,19 @@ create table if not exists public.secretaria_vendedores (
 );
 alter table public.secretaria_clientes add column if not exists
   vendedor text references public.secretaria_vendedores(codigo);
+alter table public.secretaria_clientes add column if not exists dni text default '';
+alter table public.secretaria_clientes add column if not exists pagado_hasta text default '';  -- AAAA-MM-DD
+alter table public.secretaria_clientes add column if not exists ultimo_cobro text default '';
+-- Una sola prueba gratis por doctor (nombre + DNI).
+create unique index if not exists secretaria_clientes_dni on public.secretaria_clientes (dni) where dni <> '';
 
 create table if not exists public.secretaria_pagos (
   id          bigint generated always as identity primary key,
   cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
   plan        text not null,
-  monto       numeric(10,2) not null,        -- con IGV
-  fecha       timestamptz not null default now()
+  monto       numeric(10,2) not null,        -- con IGV, pagado por Yape
+  fecha       timestamptz not null default now(),
+  operacion   text unique                    -- n.º de operación de Yape: el mismo pago no entra dos veces
 );
 
 create table if not exists public.secretaria_comisiones (
@@ -141,6 +147,7 @@ create table if not exists public.secretaria_comisiones (
   plan        text default '',
   pago_neto   numeric(10,2) default 0,
   negocio     text default '',
+  pagar_desde date not null,                 -- bono: +7 días; residual: +15 días después del pago
   pagada      boolean not null default false  -- ya se le pagó al vendedor
 );
 create index if not exists secretaria_comisiones_vend on public.secretaria_comisiones (codigo, fecha);

@@ -83,7 +83,7 @@ dinero"). Precios de recarga PROVISIONALES.
 
 Planes (Héctor 15-dic, 8:24): sin plan básico. Se entra con una PRUEBA gratis de 15 min por 7 días;
 luego VIP S/59,90 = 45 min, S/75,90 = 57, S/99,90 = 75 e ilimitado S/400 al mes con uso justo de
-1.000 min (propuesta; al llegar, un asesor revisa el caso). Vencida la prueba, las llamadas van al buzón. El pago confirma la recarga con `POST /secretaria/recargas`.
+750 min (Héctor 8:31; al llegar, un asesor revisa el caso). Vencida la prueba, las llamadas van al buzón. El pago confirma la recarga con `POST /secretaria/recargas`.
 Sin minutos, las llamadas van al buzón: no se pierde ninguna.
 
 ## Configurar la secretaria por voz (Héctor 15-dic, 7:51)
@@ -107,6 +107,19 @@ prueba) y **5 % del pago sin IGV** cada mes. La prueba gratis la pagamos nosotro
 cuenta en `GET /secretaria/vendedores/{codigo}/cuenta`: doctores, planes y montos, nunca llamadas ni
 recados. Ver `comisiones.py`.
 
+El residual sale de CADA pago (mes y recargas). El bono se paga a la semana y cada residual a los
+15 días del pago: `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle,
+`POST .../liquidar`.
+
+## Cobro por Yape (Héctor 15-dic, 8:31–8:32)
+
+3 días antes de vencer y el día que vence, con la agenda de la mañana, al celular del doctor le llega
+la imagen del Yape de la empresa con su monto y su **código de pago** (`SEC-4F2A`) para el mensaje del
+Yape. Al confirmar el pago (`POST /secretaria/pagos`) se reconoce al doctor por ese código, por el
+celular con que yapeó o por su nombre y apellido; el número de operación evita contarlo dos veces.
+Si vence sin pagar, las llamadas van al buzón. Una sola prueba gratis por doctor (nombre + DNI).
+Ver `cobro.py`.
+
 ## Archivos
 
 | Archivo | Qué hace |
@@ -120,6 +133,7 @@ recados. Ver `comisiones.py`.
 | `ordenes.py` | Las órdenes del jefe (recado, recordatorio, cita, pase directo...) y cómo se cumplen |
 | `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
 | `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
+| `cobro.py` | Cobro mensual por Yape: imagen, monto, código de pago, quién pagó |
 | `comisiones.py` | Código de vendedor, bono S/10, residual 5 %, cuenta del vendedor |
 | `configuracion.py` | Configurarla por voz: habilidades con sí/no, trato y saludo |
 | `prompts.py` | Cómo habla la secretaria y sus reglas fijas |
