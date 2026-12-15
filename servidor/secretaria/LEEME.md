@@ -18,7 +18,9 @@ Llaman al profesional → no contesta / ocupado → desvío al número de la cen
      ├─ spam conocido → troleo si también tiene Aduana; si no, se cuelga
      └─ persona real → servidor: ¿este número es de un cliente con Secretaria?
           ├─ sí y le quedan minutos → extensión "secretaria" (IA)
-          │     · recado pendiente para este número → lo entrega
+          │     · "Buenos días, ... ¿su nombre, por favor?" → "¿y su apellido?"
+          │     · recado para ese nombre y apellido → lo entrega (llame del número que llame)
+          │     · "El doctor no puede atender, ¿en qué le puedo atender?"
           │     · dudas → responde con la ficha (horario, dirección, precios)
           │     · cita → horas libres → reserva
           │     · urgente → pasa al celular del profesional
@@ -76,11 +78,12 @@ marca un pendiente como hecho.
 | `fichas_ejemplo.json` | Un cliente de prueba |
 | `../../supabase/003_secretaria.sql` | Tablas (solo el servidor las lee) |
 
-## Privacidad de los recados
+## Recados por nombre y apellido
 
-Un recado se entrega **solo** si quien llama lo hace desde el número que dejó el
-profesional, o si dice su nombre y la clave de control. Si no, la secretaria no
-revela nada y toma el mensaje.
+La secretaria siempre pide nombre y apellido antes de atender. Un recado para "Juan García"
+se entrega a quien diga "Juan García", llame del número que llame. Todo (mensajes, citas,
+resumen) sale a nombre propio; el número solo aparece si la persona no dijo su nombre.
+Para un recado delicado, el profesional puede agregar una clave y la secretaria la pedirá.
 
 ## Encender (cuando Héctor dé el OK)
 

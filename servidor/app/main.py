@@ -126,7 +126,9 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
     if ficha and d.accion in ("directo", "buzon", "colgar"):
         # La secretaria registra sus propias llamadas; aquí van las que ella no atiende.
         accion = {"colgar": "spam"}.get(d.accion, d.accion)
+        nombre = d.motivo.removeprefix("pase directo: ") if accion == "directo" else ""
         await estado["libreta"].registrar_llamada(LlamadaDia(ficha.cliente_id, datetime.now(LIMA), numero, accion,
+                                                             nombre=nombre,
                                                              detalle={"directo": "pasó directo a tu celular",
                                                                       "buzon": "dejó mensaje de voz"}.get(accion, "")))
         if d.accion == "directo" and estado.get("avisos"):

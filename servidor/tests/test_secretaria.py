@@ -27,6 +27,52 @@ def correr(coro):
 
 # ---------- recados ----------
 
+def test_recado_por_nombre_y_apellido_desde_cualquier_numero():
+    from secretaria.libreta import mismo_nombre_completo, nombre_completo
+
+    assert mismo_nombre_completo("Juan García", "Juan García") and mismo_nombre_completo("señor Juan García", "juan garcia")
+    assert mismo_nombre_completo("Juan García", "Juan Carlos García López")
+    assert not mismo_nombre_completo("Juan García", "Juan Pérez") and not mismo_nombre_completo("Juan García", "Juan")
+    assert mismo_nombre_completo("Ernesto (hijo)", "Ernesto García")
+    assert not nombre_completo("Juan") and not nombre_completo("señor Juan") and nombre_completo("Juan García")
+    lib = LibretaMemoria([ficha()])
+    correr(lib.crear_recado(Recado("", "abogado-1", "Juan García", "sus análisis están para el miércoles")))
+    assert len(correr(lib.recados_por_nombre("abogado-1", "Juan García"))) == 1
+    assert correr(lib.recados_por_nombre("abogado-1", "Juan Pérez")) == []
+
+
+def test_secretaria_pide_apellido_y_entrega_por_nombre():
+    from secretaria.llamada import SesionSecretaria
+
+    class P:
+        def __init__(self, **a):
+            self.arguments, self.res = a, None
+
+        async def result_callback(self, r):
+            self.res = r
+
+    f = ficha(pase_directo=[{"nombre": "Luisa Torres (esposa)", "numero": ""}])
+    lib = LibretaMemoria([f])
+    correr(lib.crear_recado(Recado("", "abogado-1", "Juan García", "sus análisis están para el miércoles")))
+    correr(lib.crear_recado(Recado("", "abogado-1", "Carmen Suárez", "su sentencia sale el jueves", clave="gato")))
+    s = SesionSecretaria(cfg=None, libreta=lib, avisos=None)
+    s.ficha, s.numero = f, "955000111"                        # número que nadie conoce
+
+    def identificar(**a):
+        p = P(**a)
+        correr(s.h_identificar(p))
+        return p.res
+
+    assert "apellido" in identificar(nombre_completo="Juan")["pide"]
+    r = identificar(nombre_completo="Juan García")
+    assert "miércoles" in r["recados"][0] and s.nombre == "Juan García" and not r["pase_directo"]
+    assert identificar(nombre_completo="Juan Pérez")["recados"] == "ninguno"
+    assert "clave" in identificar(nombre_completo="Carmen Suárez")["pide"]
+    assert identificar(nombre_completo="Carmen Suárez", respuesta_control="perro")["recados"] == "ninguno"
+    assert "jueves" in identificar(nombre_completo="Carmen Suárez", respuesta_control="Gato")["recados"][0]
+    assert identificar(nombre_completo="Luisa Torres")["pase_directo"]
+
+
 def test_nombres_y_claves():
     assert mismo_nombre("señora Carmen", "Carmen Ríos")
     assert not mismo_nombre("señora Carmen", "señora Rosa")
@@ -219,7 +265,8 @@ def test_ordenes_de_hector():
     ]
     hechas = correr(aplicar(lib, f, ordenes, ahora=MARTES))
     assert len(hechas) == 7 and not any("⚠️ No pude" in h for h in hechas)
-    assert "falta su número" in hechas[0]                      # Ernesto García sin número ni clave
+    assert "⚠️" not in hechas[0]                                # nombre y apellido: basta
+    assert "apellido" in correr(aplicar(lib, f, [Orden("recado", nombre="Carmen", texto="x")], ahora=MARTES))[0]
     carmen = correr(lib.recados_para_numero("abogado-1", "987654321"))
     assert carmen and "jueves" in carmen[0].texto              # número sacado de sus contactos
     assert "viernes 18 de diciembre" in hechas[2]
@@ -279,7 +326,9 @@ def test_resumen_diario_y_agenda():
                                                "Rosa", "mensaje: llámeme", urgente=True))
         await lib.crear_tarea(Tarea("abogado-1", "llamar a Carmen Suárez por su sentencia", hoy + timedelta(days=1)))
         texto = await resumen_del_dia(lib, f, hoy)
-        assert "3 llamada(s) y 1 robot(s)" in texto and "09:12 Carmen Suárez (987654321)" in texto
+        assert "3 llamada(s) y 1 robot(s)" in texto and "09:12 Carmen Suárez — recado" in texto
+        assert "987654321" not in texto                        # a nombre propio, no por número
+        assert "10:00 999888777 (no dijo su nombre)" in texto
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
         assert "no tienes citas" in await agenda_de_hoy(lib, f, hoy)
         manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))

@@ -4,16 +4,16 @@ Dos implementaciones con la misma interfaz (igual que app/almacen.py):
 - LibretaMemoria: pruebas y modo sin base de datos (fichas desde un JSON).
 - LibretaSupabase: producción (tablas de supabase/003_secretaria.sql).
 
-Regla de privacidad de los recados (abogados y médicos manejan datos sensibles):
-un recado se entrega SOLO si quien llama es quien debe ser:
-  1. llama desde el número guardado en el recado, o
-  2. dice el nombre y contesta bien la clave de control que dejó el profesional.
-Si no, la secretaria no revela nada: toma el mensaje y avisa al profesional.
+Cómo se entrega un recado (decisión de Héctor, 15-dic): por NOMBRE Y APELLIDO.
+La secretaria siempre pregunta nombre y apellido; si coinciden con el recado, lo entrega,
+llame del número que llame. Para un recado delicado el profesional puede agregar una clave
+("recado Carmen Suárez clave gato: ..."): entonces además se pide la clave.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 import uuid
 from dataclasses import asdict
@@ -40,6 +40,25 @@ def _palabras(texto: str) -> set[str]:
     t = unicodedata.normalize("NFKD", (texto or "").lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
     return {p for p in "".join(c if c.isalnum() else " " for c in t).split() if p not in PALABRAS_VACIAS}
+
+
+def _sin_parentesis(texto: str) -> str:
+    return re.sub(r"\([^)]*\)", " ", texto or "")
+
+
+def palabras_de_nombre(texto: str) -> set[str]:
+    return _palabras(_sin_parentesis(texto))
+
+
+def nombre_completo(texto: str) -> bool:
+    """'Juan' no basta; 'Juan García' sí (nombre y al menos un apellido)."""
+    return len(palabras_de_nombre(texto)) >= 2
+
+
+def mismo_nombre_completo(guardado: str, dicho: str) -> bool:
+    """El recado es para 'Juan García': vale 'Juan García' o 'Juan Carlos García López', no 'Juan Pérez'."""
+    g = palabras_de_nombre(guardado)
+    return bool(g) and g <= palabras_de_nombre(dicho)
 
 
 def mismo_nombre(a: str, b: str) -> bool:
@@ -129,7 +148,7 @@ class LibretaMemoria:
         return [r for r in await self.recados(cliente_id) if r.para_numero == numero]
 
     async def recados_por_nombre(self, cliente_id: str, nombre: str) -> list[Recado]:
-        return [r for r in await self.recados(cliente_id) if mismo_nombre(r.para_nombre, nombre)]
+        return [r for r in await self.recados(cliente_id) if mismo_nombre_completo(r.para_nombre, nombre)]
 
     async def marcar_entregado(self, recado_id: str) -> Recado | None:
         r = self._recados.get(recado_id)
@@ -276,7 +295,7 @@ class LibretaSupabase:
         return [r for r in await self.recados(cliente_id) if numero and r.para_numero == numero]
 
     async def recados_por_nombre(self, cliente_id, nombre):
-        return [r for r in await self.recados(cliente_id) if mismo_nombre(r.para_nombre, nombre)]
+        return [r for r in await self.recados(cliente_id) if mismo_nombre_completo(r.para_nombre, nombre)]
 
     async def marcar_entregado(self, recado_id):
         try:

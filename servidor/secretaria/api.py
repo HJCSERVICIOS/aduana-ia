@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from app.config import config
 
 from . import minutos, voz
-from .libreta import LIMA, mismo_nombre
+from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, resumen_del_dia
 from .modelos import PLANES, Ficha, Recado
@@ -105,9 +105,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         o = interpretar(m.texto[:MAX_TEXTO + 100])
         if o.tipo == "recado":
             rec = await lib.crear_recado(Recado(id="", cliente_id=ficha.cliente_id, **o.datos))
-            extra = " Solo se lo daré si llama de ese número." if rec.para_numero else (
-                " Si llama de otro número le pediré la clave." if rec.clave else
-                " ⚠️ Sin número ni clave no podré dárselo (por privacidad). Escribe: recado Carmen 987654321: ...")
+            extra = " Le pediré la clave." if rec.clave else ""
+            if not nombre_completo(rec.para_nombre):
+                extra += " ⚠️ Dime también su apellido: identifico a quien llama por nombre y apellido."
             return {"respuesta": f"✅ Anotado. Cuando llame {rec.para_nombre} le diré: «{rec.texto}».{extra}"}
         if o.tipo == "aviso":
             ficha.aviso_del_dia = o.datos["texto"]

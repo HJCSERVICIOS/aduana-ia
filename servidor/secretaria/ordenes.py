@@ -19,7 +19,7 @@ from datetime import date, datetime, time, timedelta
 from app.almacen import normalizar
 
 from . import agenda
-from .libreta import LIMA, mismo_nombre
+from .libreta import LIMA, mismo_nombre, mismo_nombre_completo, nombre_completo
 from .modelos import Cita, Ficha, Recado, Tarea
 
 TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "cita", "aviso", "contacto")
@@ -58,7 +58,7 @@ def es_pase_directo_por_numero(ficha: Ficha | None, numero: str) -> dict | None:
 
 def es_pase_directo_por_nombre(ficha: Ficha, nombre: str) -> dict | None:
     """Para quien llama de un número desconocido y dice su nombre (menos seguro: va marcado)."""
-    return next((p for p in ficha.pase_directo if mismo_nombre(p.get("nombre", ""), nombre)), None)
+    return next((p for p in ficha.pase_directo if mismo_nombre_completo(p.get("nombre", ""), nombre)), None)
 
 
 # ---------- aplicar ----------
@@ -82,9 +82,10 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
         if o.tipo == "recado" and o.nombre and o.texto:
             r = await libreta.crear_recado(Recado("", ficha.cliente_id, o.nombre, o.texto, numero, o.clave,
                                                   vence=ahora + VIGENCIA_RECADO))
-            como = "si llama de su número" if r.para_numero else (
-                "si dice la clave" if r.clave else "⚠️ falta su número o una clave para poder dárselo")
-            hechas.append(f"Recado para {o.nombre}: «{o.texto}» ({como}).")
+            extra = " Le pediré la clave." if r.clave else ""
+            if not nombre_completo(o.nombre):
+                extra += " ⚠️ Dime también su apellido: identifico a quien llama por nombre y apellido."
+            hechas.append(f"Recado para {o.nombre}: «{o.texto}».{extra}")
         elif o.tipo == "llamar" and o.texto:
             f = _fecha(o, hoy)
             if not f:

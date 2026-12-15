@@ -34,7 +34,7 @@ from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
 from . import agenda, minutos
-from .libreta import LIMA, clave_correcta
+from .libreta import LIMA, clave_correcta, nombre_completo
 from .modelos import Ficha, LlamadaDia
 from .ordenes import TIPOS, Orden, aplicar, es_pase_directo_por_nombre
 from .prompts import contexto_inicial, instrucciones, instrucciones_jefe, recado_para_entregar
@@ -96,8 +96,6 @@ class SesionSecretaria:
             return
         await self.decir_sistema(instrucciones(self.ficha), responder=False)
         await self.decir_sistema(contexto_inicial(self.ficha, ahora, numero), responder=False)
-        for r in await self.libreta.recados_para_numero(self.ficha.cliente_id, numero):
-            await self.decir_sistema(recado_para_entregar(r), responder=False)
         saldo = await minutos.saldo(self.libreta, self.ficha)
         self._tarea(self.corte(saldo.segundos_para_llamada()))
 
@@ -124,13 +122,12 @@ class SesionSecretaria:
         except (KeyError, ValueError):
             await p.result_callback({"error": "hora inválida; usa una de ver_horarios_libres"})
             return
-        cita = await agenda.reservar(self.libreta, self.ficha, inicio, a.get("nombre", ""),
+        cita = await agenda.reservar(self.libreta, self.ficha, inicio, self.nombre or a.get("nombre", ""),
                                      normalizar(a.get("celular", "") or self.numero), a.get("motivo", ""))
         if not cita:
             await p.result_callback({"error": "esa hora ya no está libre; ofrece otra"})
             return
-        self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.nombre} · {cita.motivo}")
-        self.nombre = self.nombre or cita.nombre
+        self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.motivo}")
         await self.avisos.enviar("secretaria_cita", {"cliente_id": self.ficha.cliente_id, "llamada_id": self.id,
                                  "inicio": cita.inicio.isoformat(), "nombre": cita.nombre,
                                  "celular": cita.telefono, "motivo": cita.motivo})
@@ -138,7 +135,7 @@ class SesionSecretaria:
 
     async def h_mensaje(self, p: FunctionCallParams):
         a = p.arguments
-        m = {"nombre": a.get("nombre", ""), "mensaje": a.get("mensaje", ""), "urgente": bool(a.get("urgente")),
+        m = {"nombre": self.nombre or a.get("nombre", ""), "mensaje": a.get("mensaje", ""), "urgente": bool(a.get("urgente")),
              "celular": normalizar(a.get("celular", "") or self.numero)}
         self.mensajes.append(m)
         self.nombre = self.nombre or m["nombre"]
@@ -147,32 +144,40 @@ class SesionSecretaria:
             await self.avisos.enviar("secretaria_urgente", {"cliente_id": self.ficha.cliente_id, **m})
         await p.result_callback({"ok": True})
 
-    async def h_pedir_recado(self, p: FunctionCallParams):
+    async def h_identificar(self, p: FunctionCallParams):
+        """Con nombre y apellido: recados para esa persona (llame del número que llame) y pase directo."""
         a = p.arguments
-        for r in await self.libreta.recados_por_nombre(self.ficha.cliente_id, a.get("nombre", "")):
-            if r.para_numero and r.para_numero == self.numero:
-                await p.result_callback({"recado": recado_para_entregar(r)})
-                return
-            if r.clave and clave_correcta(a.get("respuesta_control", ""), r.clave):
-                await p.result_callback({"recado": recado_para_entregar(r)})
-                return
-            if r.clave and not a.get("respuesta_control"):
-                await p.result_callback({"pide": "Haz la pregunta de control: '¿Me confirma la palabra clave que le dio el doctor?'"})
-                return
-        await p.result_callback({"recado": None, "decir": "No tengo un recado que pueda darle por teléfono; tomo su mensaje."})
+        nombre = (a.get("nombre_completo") or "").strip()
+        if not nombre_completo(nombre) and not a.get("no_quiso_apellido"):
+            await p.result_callback({"pide": "Pregunte su apellido: '¿Y su apellido, por favor?'"})
+            return
+        self.nombre = nombre
+        recados = await self.libreta.recados_por_nombre(self.ficha.cliente_id, nombre)
+        recados += [r for r in await self.libreta.recados_para_numero(self.ficha.cliente_id, self.numero)
+                    if r not in recados]
+        con_clave = [r for r in recados if r.clave]
+        respuesta_control = a.get("respuesta_control", "")
+        if con_clave and not respuesta_control:
+            await p.result_callback({"pide": "Hay un recado que necesita la palabra clave: '¿Me confirma la "
+                                             "palabra clave que le dio el doctor?' y vuelve a llamar a "
+                                             "identificar_persona con respuesta_control."})
+            return
+        listos = [r for r in recados if not r.clave or clave_correcta(respuesta_control, r.clave)]
+        await p.result_callback({
+            "nombre": nombre,
+            "recados": [recado_para_entregar(r) for r in listos] or "ninguno",
+            "pase_directo": bool(es_pase_directo_por_nombre(self.ficha, nombre)),
+            "aviso_del_dia": self.ficha.aviso_del_dia or "",
+        })
 
     async def h_entregado(self, p: FunctionCallParams):
         r = await self.libreta.marcar_entregado(p.arguments.get("id", ""))
         if r:
-            self.entregados.append(f"{r.para_nombre}: {r.texto}")
-            self.nombre = self.nombre or r.para_nombre
+            self.entregados.append(r.texto)
         await p.result_callback({"ok": bool(r)})
 
     async def h_transferir(self, p: FunctionCallParams):
-        nombre = p.arguments.get("nombre_de_quien_llama", "")
-        directo = es_pase_directo_por_nombre(self.ficha, nombre) if nombre else None
-        if nombre:
-            self.nombre = self.nombre or nombre
+        directo = es_pase_directo_por_nombre(self.ficha, self.nombre) if self.nombre else None
         if not self.ficha.movil or (self.ficha.transferir == "nadie" and not directo):
             await p.result_callback({"error": "este cliente no recibe transferencias; toma mensaje"})
             return
@@ -229,7 +234,7 @@ class SesionSecretaria:
             self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
             nombre=self.nombre, detalle="; ".join(partes) or "colgó sin dejar mensaje", urgente=self.urgente))
         await self.avisos.enviar("secretaria_resumen", {
-            "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "numero": self.numero,
+            "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "nombre": self.nombre, "numero": self.numero,
             "duracion_s": round(duracion), "recados_entregados": self.entregados, "citas": self.citas,
             "mensajes": self.mensajes, "transferida": self.transferida,
             "minutos_quedan": saldo.queda_s // 60,
@@ -242,21 +247,22 @@ class SesionSecretaria:
 def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
     return [
         FunctionSchema("ver_horarios_libres", "Próximas horas libres para una cita.", {}, [], handler=s.h_horarios),
-        FunctionSchema("agendar_cita", "Reserva una cita en una hora libre.", {
+        FunctionSchema("agendar_cita", "Reserva una cita en una hora libre (a nombre de quien llama).", {
             "inicio_iso": {"type": "string", "description": "El campo iso de ver_horarios_libres"},
-            "nombre": {"type": "string"}, "celular": {"type": "string"}, "motivo": {"type": "string"},
-        }, ["inicio_iso", "nombre"], handler=s.h_agendar),
-        FunctionSchema("tomar_mensaje", "Guarda un mensaje para el profesional.", {
-            "nombre": {"type": "string"}, "mensaje": {"type": "string"},
+            "celular": {"type": "string"}, "motivo": {"type": "string"},
+        }, ["inicio_iso"], handler=s.h_agendar),
+        FunctionSchema("tomar_mensaje", "Guarda un mensaje para el profesional (a nombre de quien llama).", {
+            "mensaje": {"type": "string"},
             "celular": {"type": "string"}, "urgente": {"type": "boolean"},
         }, ["mensaje"], handler=s.h_mensaje),
-        FunctionSchema("pedir_recado", "Busca un recado por nombre cuando llaman de otro número.", {
-            "nombre": {"type": "string"}, "respuesta_control": {"type": "string"},
-        }, ["nombre"], handler=s.h_pedir_recado),
+        FunctionSchema("identificar_persona", "Con el nombre y apellido de quien llama: recados y pase directo.", {
+            "nombre_completo": {"type": "string", "description": "Nombre y apellido, ej. 'Juan García'"},
+            "no_quiso_apellido": {"type": "boolean"}, "respuesta_control": {"type": "string"},
+        }, ["nombre_completo"], handler=s.h_identificar),
         FunctionSchema("recado_entregado", "Marca un recado como ya entregado.",
                        {"id": {"type": "string"}}, ["id"], handler=s.h_entregado),
-        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {
-            "nombre_de_quien_llama": {"type": "string"}}, [], handler=s.h_transferir),
+        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {}, [],
+                       handler=s.h_transferir),
         FunctionSchema("verificar_clave", "Solo con el jefe: revisa su clave.", {"clave": {"type": "string"}},
                        ["clave"], handler=s.h_clave),
         FunctionSchema("dar_ordenes", "Solo con el jefe: guarda sus órdenes.", {"ordenes": {

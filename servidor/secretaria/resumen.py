@@ -49,9 +49,8 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     lineas = [f"📋 Resumen de hoy {decir_dia(hoy)}: {len(reales)} llamada(s)"
               + (f" y {len(spam)} robot(s)/spam colgados por el portero" if spam else "") + "."]
     for x in reales:
-        quien = x.nombre or x.numero or "número oculto"
-        if x.nombre and x.numero:
-            quien += f" ({x.numero})"
+        # Todo sale a nombre propio; el número solo si la persona no dijo su nombre.
+        quien = x.nombre or (f"{x.numero} (no dijo su nombre)" if x.numero else "número oculto")
         lineas.append(f"{ICONO.get(x.accion, '•')} {_hora(x.hora)} {quien}" + (" ❗URGENTE" if x.urgente else "")
                       + (f" — {x.detalle}" if x.detalle else ""))
     manana = hoy + timedelta(days=1)
