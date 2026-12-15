@@ -190,10 +190,27 @@ def transcribir(audio: bytes) -> str:
 
     def leer(vad: bool) -> str:
         segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=vad,
-                                           initial_prompt="Llamada a la secretaria de un profesional en Lima, Perú.")
-        return " ".join(s.text.strip() for s in segmentos).strip()
-    # el filtro de voz a veces corta una voz bajita: si no sale nada, se vuelve a leer sin él
-    return leer(True) or leer(False)
+                                           condition_on_previous_text=False, initial_prompt=_PISTA)
+        return " ".join(s.text.strip() for s in segmentos
+                        if s.no_speech_prob < 0.6 or s.avg_logprob > -0.5).strip()
+    # el filtro de voz a veces corta una voz bajita: si no sale nada, se vuelve a leer sin él.
+    # Sin voz, Whisper "inventa": repite la pista o frases de YouTube. Eso se descarta.
+    for vad in (True, False):
+        t = leer(vad)
+        if t and not alucinacion(t):
+            return t
+    return ""
+
+
+_PISTA = "Llamada a la secretaria de un profesional en Lima, Perú."
+_INVENTOS = ("llamada a la secretaria de un profesional", "subtítulos", "subtitulos", "gracias por ver",
+             "suscríbete", "suscribete", "amara.org")
+
+
+def alucinacion(texto: str) -> bool:
+    t = " ".join(texto.lower().split()).strip(" .")
+    return not t or any(t.startswith(x.strip(" .")) or t == x.strip(" .") for x in _INVENTOS) \
+        or _PISTA.lower().strip(" .") in t
 
 
 def crear_app() -> FastAPI:

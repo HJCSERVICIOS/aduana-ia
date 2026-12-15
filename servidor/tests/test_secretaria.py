@@ -1394,3 +1394,10 @@ def test_como_vamos_cada_hora_y_media_solo_con_la_ventana_abierta():
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=13)))              # dijo «no»
     f.ordenes_no, f.ultimo_mensaje = "", (t - timedelta(days=2)).isoformat()
     assert not correr(respuestas.insistir(lib, Avisos(), f, t.replace(hour=14)))              # ventana cerrada
+
+
+def test_whisper_no_inventa_en_silencio():
+    from secretaria.simulador import alucinacion
+    assert alucinacion("Llamada a la secretaria de un profesional en Lima, Perú.")
+    assert alucinacion("Subtítulos realizados por la comunidad de Amara.org")
+    assert not alucinacion("Dile a la señora Juana que venga mañana") and not alucinacion("Sí, gracias, eso es todo")
