@@ -6,13 +6,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
 # Planes de la Secretaria VIP (Héctor 15-dic 8:24). Sin plan básico: se entra con una PRUEBA
-# gratis de 15 min durante 7 días; luego VIP. Al pasar el tope, la llamada no se pierde: va al buzón.
+# gratis de 15 min durante 7 días; luego VIP. Minutos = 75 % de lo anterior (regla de 3: 60→45). Al pasar el tope, la llamada no se pierde: va al buzón.
 # "ilimitado" tiene un tope de uso justo (minutos) para que un solo cliente no nos haga perder.
 PLANES = {
     "prueba": {"precio": 0.00, "minutos": 15, "dias": 7, "prueba": True},
     "vip_59": {"precio": 59.90, "minutos": 45},
-    "vip_75": {"precio": 75.90, "minutos": 76},
-    "vip_99": {"precio": 99.90, "minutos": 100},
+    "vip_75": {"precio": 75.90, "minutos": 57},
+    "vip_99": {"precio": 99.90, "minutos": 75},
     "ilimitado": {"precio": 400.00, "minutos": 1000, "ilimitado": True},  # uso justo: 1.000 min/mes
 }
 PLAN_POR_DEFECTO = "prueba"

@@ -636,7 +636,7 @@ def test_minutos_bajos_desglose_recarga_y_subir_plan():
         assert "se le están acabando sus minutos: le quedan 8 min 30 s" in texto
         assert "13 llamadas atendidas por la secretaria: 32 min 30 s" in texto
         assert "Recargar 30 min por S/34,90" in texto and "«recargar 30»" in texto
-        assert "S/75,90: 76 min al mes (31 min más por solo S/16,00 más)" in texto and "menos dinero" in texto
+        assert "S/75,90: 57 min al mes (12 min más por solo S/16,00 más)" in texto and "menos dinero" in texto
         s = await minutos.recargar(lib, f, "30")
         assert s.plan_s == 75 * 60 and s.queda_s == 2310
     correr(flujo())
@@ -693,11 +693,11 @@ def test_planes_de_hector_e_ilimitado():
     from secretaria.modelos import PLANES
 
     assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k != "ilimitado"] == [
-        (0.00, 15), (59.90, 45), (75.90, 76), (99.90, 100)]
+        (0.00, 15), (59.90, 45), (75.90, 57), (99.90, 75)]
     f = ficha(plan="vip_99")
     assert minutos.plan_siguiente(f)[0] == "ilimitado"
     lib = LibretaMemoria([f])
-    s = minutos.Saldo(85 * 60, 100 * 60)
+    s = minutos.Saldo(65 * 60, 75 * 60)
     assert "plan ilimitado por S/400,00" in correr(minutos.mensaje_minutos_bajos(lib, f, s, "Doctor"))
     g = ficha(plan="ilimitado")
     texto = correr(minutos.mensaje_minutos_bajos(LibretaMemoria([g]), g, minutos.Saldo(800 * 60, 1000 * 60), "Doctor"))
