@@ -30,8 +30,15 @@ HUECOS = {
     "CLAVE_BOT": "SIP_PASSWORD",
     "CELULAR_TITULAR": "MOVIL_TITULAR",
     "NUMERO_ADUANA": "NUMERO_ADUANA",
+    "CLAVE_PRUEBA": "CLAVE_PRUEBA",
 }
-SECRETOS = {"TRONCAL_CLAVE", "SIP_PASSWORD"}
+SECRETOS = {"TRONCAL_CLAVE", "SIP_PASSWORD", "CLAVE_PRUEBA"}
+# Bloques opcionales "; >>> nombre" ... "; <<< nombre" y sus variables.
+BLOQUES = {
+    "troncal": ("TRONCAL_HOST", "TRONCAL_USUARIO", "TRONCAL_CLAVE"),
+    "prueba": ("CLAVE_PRUEBA",),
+}
+MIN_CLAVE_PRUEBA = 20
 HUECO = re.compile(r"<([A-Z_]+)>")
 SEGURO = re.compile(r"^[A-Za-z0-9.@_+\-:]+$")  # nada de ; [ ] ni espacios
 
@@ -49,9 +56,35 @@ def leer_env(ruta: Path) -> dict[str, str]:
     return datos
 
 
+def activos(env: dict[str, str]) -> set[str]:
+    """Troncal si hay usuario de troncal; prueba si hay clave de prueba."""
+    act = set()
+    if env.get("TRONCAL_USUARIO"):
+        act.add("troncal")
+    if env.get("CLAVE_PRUEBA"):
+        act.add("prueba")
+    return act
+
+
+def requeridas(env: dict[str, str]) -> list[str]:
+    fuera = {v for b, vs in BLOQUES.items() if b not in activos(env) for v in vs}
+    return [v for v in HUECOS.values() if v not in fuera]
+
+
+def quitar_bloques(texto: str, env: dict[str, str]) -> str:
+    for b in BLOQUES:
+        if b not in activos(env):
+            texto = re.sub(rf"; >>> {b}\b.*?; <<< {b}\n", "", texto, flags=re.S)
+    return texto
+
+
 def problemas(env: dict[str, str]) -> list[str]:
     malos = []
-    for hueco, var in HUECOS.items():
+    if not activos(env):
+        malos.append("falta TRONCAL_USUARIO (número real) o CLAVE_PRUEBA (modo prueba)")
+    if env.get("CLAVE_PRUEBA") and len(env["CLAVE_PRUEBA"]) < MIN_CLAVE_PRUEBA:
+        malos.append(f"CLAVE_PRUEBA debe tener al menos {MIN_CLAVE_PRUEBA} caracteres")
+    for var in requeridas(env):
         v = env.get(var, "")
         if not v or v.startswith("cambia") or v.startswith("<"):
             malos.append(f"falta {var}")
@@ -67,7 +100,7 @@ def armar(env: dict[str, str]) -> list[Path]:
     SALIDA.chmod(0o700)
     hechos = []
     for nombre in ARCHIVOS:
-        texto = (PLANTILLAS / nombre).read_text()
+        texto = quitar_bloques((PLANTILLAS / nombre).read_text(), env)
         texto = HUECO.sub(lambda m: env[HUECOS[m.group(1)]] if m.group(1) in HUECOS else m.group(0), texto)
         sobra = HUECO.findall(texto)
         if sobra:
@@ -82,7 +115,8 @@ def armar(env: dict[str, str]) -> list[Path]:
 def main(argv: list[str]) -> int:
     env = leer_env(BASE / ".env")
     malos = problemas(env)
-    for var in HUECOS.values():
+    print("  Activo: " + (", ".join(sorted(activos(env))) or "nada"))
+    for var in requeridas(env):
         estado = "FALTA" if any(m.startswith(f"falta {var}") or m.startswith(var) for m in malos) else "ok"
         valor = "(oculto)" if var in SECRETOS else env.get(var, "")
         print(f"  {var:16} {estado:6} {valor if estado == 'ok' else ''}")
