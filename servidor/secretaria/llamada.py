@@ -34,7 +34,7 @@ from app.avisos import Avisos
 from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
-from . import agenda, minutos
+from . import agenda, aviso_voz, minutos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo
 from .modelos import Ficha, LlamadaDia
@@ -153,12 +153,13 @@ class SesionSecretaria:
     async def h_mensaje(self, p: FunctionCallParams):
         a = p.arguments
         m = {"nombre": self.nombre or a.get("nombre", ""), "mensaje": a.get("mensaje", ""), "urgente": bool(a.get("urgente")),
-             "celular": normalizar(a.get("celular", "") or self.numero)}
+             "celular": normalizar(a.get("celular", "") or self.numero), "empresa": a.get("empresa", ""),
+             "motivo": a.get("motivo", ""), "resumen": a.get("resumen", "")}
         self.mensajes.append(m)
+        if self.ficha.modo_aviso == "inmediato" or m["urgente"]:
+            self._tarea(self.avisar_al_instante(m))
         self.nombre = self.nombre or m["nombre"]
         self.urgente = self.urgente or m["urgente"]
-        if m["urgente"]:  # lo urgente no espera al resumen
-            await self.avisos.enviar("secretaria_urgente", {"cliente_id": self.ficha.cliente_id, **m})
         await p.result_callback({"ok": True})
 
     async def h_identificar(self, p: FunctionCallParams):
@@ -209,6 +210,13 @@ class SesionSecretaria:
             logger.error(f"[{self.id}] Falló la transferencia: {error}")
             self.transferida = False
             await self.decir_sistema("La transferencia falló. Discúlpate y toma el mensaje.")
+
+    async def avisar_al_instante(self, m: dict):
+        """El mensaje le llega ya, en texto y (si lo pidió) en voz: sirve aunque esté en ruta sin señal."""
+        texto = aviso_voz.guion(self.ficha, m, datetime.now(LIMA))
+        audio = await aviso_voz.sintetizar(texto) if self.ficha.aviso_voz else ""
+        await self.avisos.enviar("secretaria_urgente" if m["urgente"] else "secretaria_mensaje", {
+            "cliente_id": self.ficha.cliente_id, "texto": texto, "audio": audio, **m})
 
     # ---------- emergencias ----------
     async def emergencia(self, motivo: str = ""):
@@ -275,8 +283,10 @@ class SesionSecretaria:
             return
         duracion = time.monotonic() - self.inicio
         saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, duracion)
-        partes = ([f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
-                  + [f"mensaje: {m['mensaje']}" for m in self.mensajes] + (["te pasé la llamada"] if self.transferida else [])
+        partes = ((["le di tu aviso"] if self.ficha.aviso_del_dia and not self.jefe else [])
+                  + [f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
+                  + [(f"de {m['empresa']}, " if m.get("empresa") else "") + f"mensaje: {m.get('resumen') or m['mensaje']}"
+                     for m in self.mensajes] + (["te pasé la llamada"] if self.transferida else [])
                   + ([f"órdenes: {len(self.ordenes_jefe)}"] if self.jefe else []))
         await self.libreta.registrar_llamada(LlamadaDia(
             self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
@@ -301,7 +311,10 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             "celular": {"type": "string"}, "motivo": {"type": "string"},
         }, ["inicio_iso"], handler=s.h_agendar),
         FunctionSchema("tomar_mensaje", "Guarda un mensaje para el profesional (a nombre de quien llama).", {
-            "mensaje": {"type": "string"},
+            "mensaje": {"type": "string", "description": "Lo que dijo, con detalle"},
+            "motivo": {"type": "string", "description": "La intención, de los motivos del perfil si calza"},
+            "empresa": {"type": "string"},
+            "resumen": {"type": "string", "description": "1-2 frases en tercera persona para el profesional"},
             "celular": {"type": "string"}, "urgente": {"type": "boolean"},
         }, ["mensaje"], handler=s.h_mensaje),
         FunctionSchema("identificar_persona", "Con el nombre y apellido de quien llama: recados y pase directo.", {

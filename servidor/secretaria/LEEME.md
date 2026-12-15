@@ -83,6 +83,22 @@ WhatsApp da la misma cuenta en cualquier momento.
 | `fichas_ejemplo.json` | Un cliente de prueba |
 | `../../supabase/003_secretaria.sql` | Tablas (solo el servidor las lee) |
 
+## Perfiles por profesión
+
+`profesiones.py` tiene un perfil por profesión (médico, psicólogo, odontólogo, abogado, contador,
+ingeniero, arquitecto, empresario, otro). Cada uno define cómo se nombra al profesional
+("la doctora", "el ingeniero"), los motivos típicos de llamada, qué datos extra pedir (al ingeniero
+le importa la empresa y el repuesto) y qué es urgente en ese rubro. Son supuestos para empezar.
+
+**Aviso al instante, con voz (modo_aviso="inmediato", aviso_voz=true):** para quien está en ruta o
+fuera de Lima. Cada mensaje le llega apenas cuelga quien llamó: "Ingeniero, lo llamó Juan Pérez, de
+la empresa Repuestos Andinos, a las 10:15. Me indica lo siguiente: ...". La voz la genera Piper en el
+servidor (gratis); WhatsApp la entrega cuando vuelve la señal.
+
+**Aviso para todos con hora de fin:** "estoy viajando a Chiclayo, aterrizo a las 9 de la noche".
+La secretaria se lo dice a cada persona y toma su recado. A las 9 el aviso se apaga solo y llega
+"Mientras tanto te llamaron 3 personas: ...".
+
 ## Emergencias
 
 Si quien llama dice "emergencia" (o "urgencia", "no respira", "se desmayó", "accidente"...), la

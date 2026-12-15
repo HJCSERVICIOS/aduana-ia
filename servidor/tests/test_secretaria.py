@@ -408,3 +408,94 @@ def test_emergencia_pasa_la_llamada_aunque_no_haya_dado_su_nombre():
         ll.asyncio.sleep = original
     assert s.transport.refer["toEndPoint"] == "sip:profesional-abogado-1@127.0.0.1"
     assert s.transferida and s.urgente and s.avisos.eventos == ["secretaria_emergencia"]
+
+
+
+# ---------- perfiles por profesión y aviso de voz ----------
+
+def test_perfiles_por_profesion():
+    from secretaria.profesiones import bloque_prompt, perfil
+    from secretaria.prompts import instrucciones
+
+    assert perfil("psicologo").titulo("f") == "doctora" and perfil("ingeniero").titulo("f") == "ingeniera"
+    assert perfil("abogado").titulo("m") == "doctor" and perfil("xyz").clave == "otro"
+    assert "empresa" in bloque_prompt(perfil("ingeniero")) and "repuestos" in bloque_prompt(perfil("ingeniero"))
+    assert "empresa" not in bloque_prompt(perfil("medico"))
+    texto = instrucciones(ficha(rubro="ingeniero", profesional="el ingeniero Pedro Pérez"))
+    assert "secretaria del ingeniero Pedro Pérez" in texto and "maquinaria" in texto
+
+
+def test_aviso_de_voz_para_el_ingeniero_en_ruta():
+    from secretaria.aviso_voz import guion, numero_hablado
+
+    f = ficha(rubro="ingeniero", modo_aviso="inmediato", aviso_voz=True)
+    m = {"nombre": "Juan Pérez", "empresa": "Repuestos Andinos", "celular": "987654321", "urgente": False,
+         "resumen": "sus repuestos para la maquinaria pesada ya están en Lima; que lo llame para enviárselos"}
+    t = guion(f, m, MARTES.replace(hour=10, minute=15))
+    assert t == ("Ingeniero, lo llamó Juan Pérez, de la empresa Repuestos Andinos, a las 10:15. Me indica lo "
+                 "siguiente: sus repuestos para la maquinaria pesada ya están en Lima; que lo llame para "
+                 "enviárselos. Su número es 987 654 321.")
+    t = guion(ficha(rubro="psicologo", genero="f"), {**m, "urgente": True, "empresa": ""}, MARTES)
+    assert t.startswith("Es urgente. Doctora, la llamó Juan Pérez, a las")
+    assert numero_hablado("+51 987654321") == "519 876 543 21"
+
+
+def test_mensaje_inmediato_se_avisa_al_colgar():
+    from secretaria.llamada import SesionSecretaria
+
+    class Avisos:
+        def __init__(self):
+            self.eventos = []
+
+        async def enviar(self, evento, datos):
+            self.eventos.append((evento, datos))
+
+    class P:
+        def __init__(self, **a):
+            self.arguments = a
+
+        async def result_callback(self, r):
+            pass
+
+    async def flujo():
+        s = SesionSecretaria(cfg=None, libreta=LibretaMemoria([ficha()]), avisos=Avisos())
+        s.ficha = ficha(rubro="ingeniero", modo_aviso="inmediato")
+        s.numero, s.nombre = "987654321", "Juan Pérez"
+        await s.h_mensaje(P(mensaje="los repuestos llegaron", empresa="Repuestos Andinos",
+                            resumen="sus repuestos ya están en Lima"))
+        await asyncio.gather(*list(s._tareas))
+        return s.avisos.eventos
+
+    eventos = correr(flujo())
+    assert eventos[0][0] == "secretaria_mensaje" and "Repuestos Andinos" in eventos[0][1]["texto"]
+    assert eventos[0][1]["audio"] == ""          # sin voz pedida: solo texto
+
+
+
+def test_aviso_de_viaje_a_chiclayo_y_lista_al_aterrizar():
+    from secretaria.modelos import LlamadaDia
+    from secretaria.ordenes import Orden, aplicar
+    from secretaria.resumen import revisar
+
+    f = ficha()
+    lib = LibretaMemoria([f])
+    salida = MARTES.replace(hour=15)
+    texto = "el doctor está viajando a Chiclayo en avión; aterriza a las 9 de la noche"
+    hechas = correr(aplicar(lib, f, [Orden("aviso", texto=texto, fecha="2026-12-15", hora="21:00")], ahora=salida))
+    assert "Les diré a todos" in hechas[0] and "9 de la noche" in hechas[0]
+    for h, quien in ((16, "Juan Pérez"), (17, "Lucho Díaz"), (19, "Carlos Ruiz")):
+        correr(lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=h), "9", "secretaria", quien,
+                                                "le di tu aviso; mensaje: que lo llame", segundos=60)))
+    enviados = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            enviados.append((evento, datos["texto"]))
+
+    correr(revisar(lib, Avisos(), MARTES.replace(hour=20, minute=59), set()))
+    assert enviados == [] and f.aviso_del_dia                     # todavía está en el avión
+    correr(revisar(lib, Avisos(), MARTES.replace(hour=21), set()))
+    evento, resumen = enviados[0]
+    assert evento == "secretaria_fin_aviso" and "te llamaron 3 persona(s)" in resumen
+    assert "16:00 Juan Pérez" in resumen and "Lucho Díaz" in resumen and "Chiclayo" in resumen
+    assert f.aviso_del_dia == ""                                   # se apagó solo

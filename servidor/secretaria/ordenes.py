@@ -129,8 +129,23 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             hechas.append(f"Guardé a {o.nombre}: {numero}.")
         elif o.tipo == "aviso":
             ficha.aviso_del_dia = o.texto
+            ficha.aviso_desde = ahora.isoformat() if o.texto else ""
+            hasta = ""
+            if o.texto and o.hora:
+                try:
+                    f = _fecha(o, hoy) or hoy
+                    fin = datetime.combine(f, time.fromisoformat(o.hora), LIMA)
+                    hasta = fin.isoformat() if fin > ahora else ""
+                except ValueError:
+                    pass
+            ficha.aviso_hasta = hasta
             cambio_ficha = True
-            hechas.append(f"Aviso para todos: «{o.texto}»." if o.texto else "Aviso borrado.")
+            if not o.texto:
+                hechas.append("Aviso borrado.")
+            else:
+                vence = (f" Vale hasta el {agenda.decir_hora(datetime.fromisoformat(hasta))}; a esa hora te mando "
+                         "quién llamó mientras tanto.") if hasta else " Vale hasta el fin del día."
+                hechas.append(f"Les diré a todos: «{o.texto}».{vence}")
         else:
             hechas.append(f"⚠️ No pude hacer: {o.tipo} {o.nombre} {o.texto}".strip())
     if cambio_ficha:

@@ -33,7 +33,9 @@ Tipos de orden:
   (ej. "mis hijos Ernesto, María y Juan" = tres órdenes; agrega el parentesco al nombre: "Ernesto (hijo)").
 - quitar_pase_directo: ya no pasar directo a <nombre>.
 - contacto: guardar el número de <nombre>.
-- aviso: algo que se dice a todos los que llamen hoy (texto). Texto vacío = borrar el aviso.
+- aviso: algo que se dice a TODOS los que llamen (texto, en tercera persona: "el doctor está viajando a
+  Chiclayo en avión; aterriza a las 9 de la noche"). Si dice hasta cuándo vale ("aterrizo a las 9"),
+  pon fecha y hora de fin. Texto vacío = borrar el aviso.
 Si no hay ninguna orden, devuelve [].
 """
 

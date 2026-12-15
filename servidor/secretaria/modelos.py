@@ -39,7 +39,8 @@ class Ficha:
     profesional: str            # con su profesión: "el doctor Pedro Pérez", "la contadora Ana Ruiz"
     # Saludo exacto. Vacío = "Buenos días, soy la secretaria del doctor Pedro Pérez." (con la profesión)
     saludo: str = ""
-    rubro: str = ""             # abogado | medico | contador | empresario
+    rubro: str = "otro"         # profesión: ver profesiones.py (medico, psicologo, abogado, ingeniero...)
+    genero: str = "m"           # "m" | "f": doctor/doctora, ingeniero/ingeniera
     movil: str = ""             # celular del profesional (para transferir)
     plan: str = PLAN_POR_DEFECTO
     productos: list[str] = field(default_factory=lambda: ["secretaria"])  # + "aduana"
@@ -54,7 +55,9 @@ class Ficha:
     web: str = ""
     # Quién puede pasar al celular del profesional: "nadie" | "contactos" | "urgentes"
     transferir: str = "urgentes"
-    aviso_del_dia: str = ""     # "Hoy el doctor está en audiencia hasta las 3"
+    aviso_del_dia: str = ""     # "Estoy viajando a Chiclayo en avión; aterrizo a las 9 de la noche"
+    aviso_desde: str = ""       # ISO: cuándo lo dio (para el resumen de quién llamó mientras tanto)
+    aviso_hasta: str = ""       # ISO: cuándo vence solo; vacío = hasta el fin del día
     # Pase directo: estas personas van al celular sin pasar por la secretaria ni gastar IA.
     # [{"nombre": "Luisa (esposa)", "numero": "987654321"}]. Sin número: se reconoce por nombre.
     pase_directo: list[dict] = field(default_factory=list)
@@ -62,6 +65,10 @@ class Ficha:
     contactos: dict[str, str] = field(default_factory=dict)
     # Clave del jefe: el profesional la dice al llamar para dar órdenes (el número se puede falsificar)
     clave_jefe: str = ""
+    # "resumen": los mensajes llegan en el resumen diario (y los urgentes al instante).
+    # "inmediato": cada mensaje llega apenas cuelga quien llamó (para quien está en ruta o sin señal).
+    modo_aviso: str = "resumen"
+    aviso_voz: bool = False     # además del texto, una nota de voz de la secretaria
     hora_agenda: str = "07:30"   # WhatsApp con lo que tiene que hacer hoy
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
 

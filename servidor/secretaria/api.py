@@ -111,10 +111,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": f"✅ Anotado. Cuando llame {rec.para_nombre} le diré: «{rec.texto}».{extra}"}
         if o.tipo == "aviso":
             ficha.aviso_del_dia = o.datos["texto"]
+            ficha.aviso_desde, ficha.aviso_hasta = datetime.now(LIMA).isoformat(), ""
             await lib.guardar_ficha(ficha)
             return {"respuesta": f"✅ Aviso para todos hoy: «{ficha.aviso_del_dia}»"}
         if o.tipo == "aviso_borrar":
-            ficha.aviso_del_dia = ""
+            ficha.aviso_del_dia = ficha.aviso_desde = ficha.aviso_hasta = ""
             await lib.guardar_ficha(ficha)
             return {"respuesta": "✅ Aviso borrado"}
         if o.tipo == "listar":

@@ -6,6 +6,7 @@ from datetime import datetime
 
 from .agenda import DIAS_ES, decir_hora
 from .modelos import DIAS, Ficha, Recado
+from .profesiones import bloque_prompt, perfil
 
 REGLAS = """\
 REGLAS FIJAS:
@@ -63,6 +64,8 @@ PASO 1 — SALUDO E IDENTIFICACIÓN (siempre, antes de cualquier otra cosa):
 
 PASO 2 — ATENDER:
 - Si identificar_persona te dio un recado: entrégalo con tus palabras y llama a recado_entregado.
+- Si trae aviso_del_dia: díselo SIEMPRE (ej. "El doctor está viajando a Chiclayo y aterriza a las 9 de la
+  noche; puede llamarlo desde esa hora o dejarme su recado") y toma su recado con tomar_mensaje.
 - Luego: "{f.profesional[:1].upper() + f.profesional[1:]} en este momento no puede atender. ¿Cuál es el
   motivo de su llamada?". Escucha todo lo que la persona quiera decir.
 
@@ -75,10 +78,15 @@ QUÉ PUEDES HACER:
 {faq}
 2. Agendar citas: usa ver_horarios_libres, ofrece 2 o 3 opciones, confirma celular y llama a
    agendar_cita. Repite la cita confirmada.
-3. Tomar mensajes: el motivo con detalle, un celular de retorno y si es urgente → tomar_mensaje.
+3. Tomar mensajes: entiende la INTENCIÓN (para qué llama), pide los datos que hagan falta, un celular
+   de retorno y si es urgente → tomar_mensaje con un resumen corto en tercera persona, listo para que
+   el profesional lo lea ("sus repuestos para la maquinaria pesada ya están en Lima; que lo llame para
+   enviárselos").
 4. Pasar la llamada: {transferir} Usa transferir_al_profesional.
 {pase}
 (La llamada puede ser grabada: dilo si te preguntan.)
+
+{bloque_prompt(perfil(f.rubro))}
 
 {REGLAS}"""
 
@@ -89,7 +97,8 @@ def recado_para_entregar(r: Recado) -> str:
 
 
 def aviso_del_dia(f: Ficha) -> str:
-    return f"Aviso del profesional para hoy (puedes decirlo si viene al caso): {f.aviso_del_dia}"
+    return (f"AVISO DEL PROFESIONAL PARA TODOS LOS QUE LLAMEN (díselo a cada persona apenas la identifiques, "
+            f"con tus palabras, y ofrece tomar su recado): {f.aviso_del_dia}")
 
 
 def contexto_inicial(f: Ficha, ahora: datetime, numero: str, conocido: str = "") -> str:
@@ -118,7 +127,9 @@ dar_ordenes con TODAS las órdenes (una frase puede traer varias):
 - pase_directo / quitar_pase_directo: "cuando me llamen mis hijos Ernesto, María o mi esposa Luisa,
   pásamelos directo" (una orden por persona, con parentesco en el nombre).
 - contacto: guardar el número de alguien.
-- aviso: algo que se dice a todos los que llamen hoy.
+- aviso: algo que se dice a TODOS los que llamen ("estoy viajando a Chiclayo, aterrizo a las 9 de la
+  noche, que dejen su recado o me llamen desde esa hora"). Si dice hasta qué hora vale, ponla en fecha y
+  hora: a esa hora el aviso se apaga solo y le mando la lista de quién llamó mientras tanto.
 Convierte "el jueves", "mañana", "el 10" en fechas AAAA-MM-DD; hoy y la hora te llegan con [SISTEMA].
 Lee en voz alta las confirmaciones que devuelve dar_ordenes. Si pregunta "¿qué tengo hoy?" o "¿quién
 llamó?", usa leer_mi_dia y cuéntaselo corto. Cuando termine, despídete y llama a colgar.

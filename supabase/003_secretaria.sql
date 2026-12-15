@@ -9,7 +9,10 @@ create table if not exists public.secretaria_clientes (
   negocio           text not null,
   profesional       text not null,
   saludo            text default '',
-  rubro             text default '',
+  rubro             text default 'otro',                  -- profesión (secretaria/profesiones.py)
+  genero            text not null default 'm' check (genero in ('m','f')),
+  modo_aviso        text not null default 'resumen' check (modo_aviso in ('resumen','inmediato')),
+  aviso_voz         boolean not null default false,
   movil             text default '',
   plan              text not null default 'vip_49',
   productos         text[] not null default array['secretaria'],
@@ -21,6 +24,8 @@ create table if not exists public.secretaria_clientes (
   web               text default '',
   transferir        text not null default 'urgentes' check (transferir in ('nadie','contactos','urgentes')),
   aviso_del_dia     text default '',
+  aviso_desde       text default '',
+  aviso_hasta       text default '',
   pase_directo      jsonb not null default '[]'::jsonb,   -- [{"nombre":"Luisa (esposa)","numero":"9..."}]
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',

@@ -91,10 +91,42 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     return "\n".join(lineas)
 
 
+async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datetime) -> str:
+    """'Mientras estabas en el avión te llamaron: ...'"""
+    llamadas = []
+    d = desde.date()
+    while d <= hasta.date():
+        llamadas += [x for x in await libreta.llamadas_del_dia(ficha.cliente_id, d) if desde <= x.hora <= hasta]
+        d += timedelta(days=1)
+    reales = [x for x in llamadas if x.accion not in ("spam", "jefe")]
+    if not reales:
+        return f"✈️ Tu aviso («{ficha.aviso_del_dia}») terminó. Nadie llamó mientras tanto."
+    lineas = [f"✈️ Tu aviso terminó. Mientras tanto te llamaron {len(reales)} persona(s), y a todas les dije: "
+              f"«{ficha.aviso_del_dia}»."]
+    for x in reales:
+        quien = x.nombre or (f"{x.numero} (no dijo su nombre)" if x.numero else "número oculto")
+        lineas.append(f"• {_hora(x.hora)} {quien}" + (" ❗URGENTE" if x.urgente else "")
+                      + (f" — {x.detalle}" if x.detalle else ""))
+    return "\n".join(lineas)
+
+
 async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
-    """Manda la agenda o el resumen a quien le toque en este minuto (una sola vez por día)."""
+    """Manda la agenda o el resumen a quien le toque en este minuto (una sola vez por día).
+
+    También apaga los avisos que vencieron ("aterrizo a las 9") y manda quién llamó mientras tanto;
+    los avisos sin hora se apagan al terminar el día.
+    """
     hhmm = ahora.strftime("%H:%M")
     for f in await libreta.todas_las_fichas():
+        if f.aviso_del_dia:
+            hasta = datetime.fromisoformat(f.aviso_hasta) if f.aviso_hasta else None
+            desde = datetime.fromisoformat(f.aviso_desde) if f.aviso_desde else None
+            vencio = (hasta and ahora >= hasta) or (not hasta and desde and ahora.date() > desde.date())
+            if vencio:
+                texto = await resumen_del_aviso(libreta, f, desde or ahora, hasta or ahora)
+                f.aviso_del_dia = f.aviso_desde = f.aviso_hasta = ""
+                await libreta.guardar_ficha(f)
+                await avisos.enviar("secretaria_fin_aviso", {"cliente_id": f.cliente_id, "texto": texto})
         for clase, hora, armar in (("agenda", f.hora_agenda, agenda_de_hoy),
                                    ("resumen", f.hora_resumen, resumen_del_dia)):
             clave = (f.cliente_id, clase, ahora.date())
