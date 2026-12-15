@@ -145,7 +145,7 @@ def test_minutos_tope_y_aviso_al_80():
     f, lib = ficha(plan="vip_59"), LibretaMemoria([ficha()])
 
     async def flujo():
-        assert (await minutos.saldo(lib, f)).plan_s == 60 * 60
+        assert (await minutos.saldo(lib, f)).plan_s == 45 * 60
         _, aviso = await minutos.registrar(lib, f, 10)  # menos de 15 s: gratis
         assert not aviso and (await minutos.saldo(lib, f)).usados_s == 0
         _, aviso = await minutos.registrar(lib, f, 48 * 60)
@@ -214,7 +214,7 @@ def test_whatsapp_api_crea_recado_con_token(monkeypatch):
         assert len(correr(lib.recados_para_numero("abogado-1", "987654321"))) == 1
         r = cli.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": "minutos"},
                      headers={"X-Token": "secreto"})
-        assert "de 60 min" in r.json()["respuesta"]
+        assert "de 45 min" in r.json()["respuesta"]
     finally:
         main.estado["libreta"] = None
 
@@ -335,7 +335,7 @@ def test_resumen_diario_y_agenda():
         assert "10:00 999888777 (no dijo su nombre) — pasó directo a tu celular [sin costo]" in texto
         assert "Carmen Suárez — recado entregado [1 min 35 s]" in texto
         assert "hoy usaste 2 min 15 s en 2 llamada(s)" in texto
-        assert "2 min 15 s de 60 min. Te quedan 57 min 45 s" in texto
+        assert "2 min 15 s de 45 min. Te quedan 42 min 45 s" in texto
         assert "Sin costo para ti:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
         assert "Buenos días, señor. Hoy martes 15 de diciembre no tiene citas" in await agenda_de_hoy(lib, f, hoy)
@@ -625,20 +625,20 @@ def test_minutos_bajos_desglose_recarga_y_subir_plan():
     lib = LibretaMemoria([f])
 
     async def flujo():
-        for _ in range(19):
+        for _ in range(13):
             await lib.registrar_llamada(LlamadaDia("abogado-1", datetime.now(LIMA), "9", "secretaria", segundos=150))
-        await lib.sumar_segundos("abogado-1", 19 * 150)
+        await lib.sumar_segundos("abogado-1", 13 * 150)
         s, avisar = await minutos.registrar(lib, f, 3)          # llamada corta: no cobra, no cruza
         assert not avisar and s.queda_s == 750
-        s, avisar = await minutos.registrar(lib, f, 120)
+        s, avisar = await minutos.registrar(lib, f, 240)
         assert avisar and s.avisar
         texto = await minutos.mensaje_minutos_bajos(lib, f, s, "Doctor")
-        assert "se le están acabando sus minutos: le quedan 10 min 30 s" in texto
-        assert "19 llamadas atendidas por la secretaria: 47 min 30 s" in texto
+        assert "se le están acabando sus minutos: le quedan 8 min 30 s" in texto
+        assert "13 llamadas atendidas por la secretaria: 32 min 30 s" in texto
         assert "Recargar 30 min por S/34,90" in texto and "«recargar 30»" in texto
-        assert "S/75,90: 76 min al mes (16 min más por solo S/16,00 más)" in texto and "menos dinero" in texto
+        assert "S/75,90: 76 min al mes (31 min más por solo S/16,00 más)" in texto and "menos dinero" in texto
         s = await minutos.recargar(lib, f, "30")
-        assert s.plan_s == 90 * 60 and s.queda_s == 2430
+        assert s.plan_s == 75 * 60 and s.queda_s == 2310
     correr(flujo())
     assert interpretar("recargar 30").tipo == "recargar" and interpretar("Recargar 30").datos["paquete"] == "30"
     assert interpretar("subir plan").tipo == "subir_plan"
@@ -693,7 +693,7 @@ def test_planes_de_hector_e_ilimitado():
     from secretaria.modelos import PLANES
 
     assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k != "ilimitado"] == [
-        (29.90, 30), (59.90, 60), (75.90, 76), (99.90, 100)]
+        (0.00, 15), (59.90, 45), (75.90, 76), (99.90, 100)]
     f = ficha(plan="vip_99")
     assert minutos.plan_siguiente(f)[0] == "ilimitado"
     lib = LibretaMemoria([f])
@@ -702,3 +702,16 @@ def test_planes_de_hector_e_ilimitado():
     g = ficha(plan="ilimitado")
     texto = correr(minutos.mensaje_minutos_bajos(LibretaMemoria([g]), g, minutos.Saldo(800 * 60, 1000 * 60), "Doctor"))
     assert "uso justo" in texto and "recargar" not in texto
+
+
+def test_prueba_gratis_15_min_7_dias():
+    from secretaria.modelos import PLANES
+
+    assert PLANES["prueba"]["minutos"] == 15 and "basico_29" not in PLANES
+    f = ficha(plan="prueba", prueba_desde=LUNES_8AM.isoformat())
+    lib = LibretaMemoria([f])
+    assert correr(minutos.saldo(lib, f, LUNES_8AM + timedelta(days=6))).queda_s == 15 * 60
+    vencida = correr(minutos.saldo(lib, f, LUNES_8AM + timedelta(days=7)))
+    assert vencida.agotado                                     # a los 7 días, al buzón
+    texto = correr(minutos.mensaje_minutos_bajos(lib, f, vencida, "Doctor"))
+    assert "terminó su prueba gratis" in texto and "45 min al mes por S/59,90" in texto

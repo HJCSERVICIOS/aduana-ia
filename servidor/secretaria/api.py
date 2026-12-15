@@ -106,6 +106,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, "Falta el nombre del cliente")
         if ficha.plan not in PLANES:
             raise HTTPException(400, f"Plan desconocido. Opciones: {list(PLANES)}")
+        if PLANES[ficha.plan].get("prueba") and not ficha.prueba_desde:
+            ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
         await libreta().guardar_ficha(ficha)
         return {"ok": True}
 

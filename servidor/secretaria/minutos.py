@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from .modelos import (AVISO_CONSUMO, PLANES, RECARGAS, SEGUNDOS_RECORDATORIO, SEGUNDOS_RECORDATORIO_VOZ,
                       Ficha, LlamadaDia)
 
+LIMA = ZoneInfo("America/Lima")
 SEGUNDOS_GRATIS = 15        # una llamada que corta antes de esto no se cobra
 MAX_SEGUNDOS_LLAMADA = 240  # ninguna llamada con la secretaria pasa de 4 minutos
 
@@ -44,9 +46,13 @@ class Saldo:
         return min(MAX_SEGUNDOS_LLAMADA, self.queda_s)
 
 
-async def saldo(libreta, ficha: Ficha) -> Saldo:
+async def saldo(libreta, ficha: Ficha, ahora: datetime | None = None) -> Saldo:
+    """Pasados los 7 días de prueba, la prueba queda sin minutos aunque le sobren (las llamadas van al buzón)."""
+    usados = await libreta.segundos_usados(ficha.cliente_id)
+    if ficha.prueba_vencida(ahora or datetime.now(LIMA)):
+        return Saldo(usados, usados)
     extra = await libreta.segundos_extra(ficha.cliente_id)
-    return Saldo(await libreta.segundos_usados(ficha.cliente_id), ficha.minutos_plan * 60 + extra)
+    return Saldo(usados, ficha.minutos_plan * 60 + extra)
 
 
 def a_cobrar(duracion_s: float) -> int:
@@ -116,6 +122,11 @@ def plan_siguiente(ficha: Ficha) -> tuple[str, dict] | None:
 
 async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) -> str:
     """El WhatsApp de 'se le están acabando sus minutos' (Héctor 15-dic)."""
+    if PLANES.get(ficha.plan, {}).get("prueba"):
+        vip = PLANES["vip_59"]
+        return (f"⏳ {vocativo}, {'terminó' if s.agotado else 'está por terminar'} su prueba gratis de su "
+                f"asistente virtual. Para que siga contestando sus llamadas, pase a VIP: {vip['minutos']} min al mes "
+                f"por {soles(vip['precio'])} → escriba «subir plan». Mientras tanto, las llamadas van a su buzón.")
     ilimitado = PLANES.get(ficha.plan, {}).get("ilimitado")
     if ilimitado:   # uso justo: no se le vende nada, se le avisa y se revisa su caso
         return (f"⚠️ {vocativo}, este mes llegó a {decir_tiempo(s.usados_s)} de su plan ilimitado (uso justo de "

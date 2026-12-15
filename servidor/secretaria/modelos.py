@@ -3,21 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
-# Planes por minutos de IA al mes. PROVISIONALES: Héctor decide precios y topes.
-# Un minuto de secretaria con IA cuesta ~US$0,05-0,10 (voz IA + telefonía), por eso
-# cada plan tiene tope. Al pasar el tope, la llamada no se pierde: va al buzón grabado.
-# Planes de la Secretaria VIP (Héctor 15-dic 8:00): ~S/1 por minuto, entrada baja a S/29,90.
+# Planes de la Secretaria VIP (Héctor 15-dic 8:24). Sin plan básico: se entra con una PRUEBA
+# gratis de 15 min durante 7 días; luego VIP. Al pasar el tope, la llamada no se pierde: va al buzón.
 # "ilimitado" tiene un tope de uso justo (minutos) para que un solo cliente no nos haga perder.
 PLANES = {
-    "basico_29": {"precio": 29.90, "minutos": 30},
-    "vip_59": {"precio": 59.90, "minutos": 60},
+    "prueba": {"precio": 0.00, "minutos": 15, "dias": 7, "prueba": True},
+    "vip_59": {"precio": 59.90, "minutos": 45},
     "vip_75": {"precio": 75.90, "minutos": 76},
     "vip_99": {"precio": 99.90, "minutos": 100},
     "ilimitado": {"precio": 400.00, "minutos": 1000, "ilimitado": True},  # uso justo: 1.000 min/mes
 }
-PLAN_POR_DEFECTO = "basico_29"
+PLAN_POR_DEFECTO = "prueba"
 # Recargas del mes (PROVISIONAL, falta que Héctor las fije): ~S/1,15 por minuto, algo más caras que
 # subir de plan (~S/1), para que convenga subir.
 RECARGAS = {"30": {"precio": 34.90, "minutos": 30}, "60": {"precio": 68.90, "minutos": 60}}
@@ -84,7 +82,8 @@ class Ficha:
     aviso_voz: bool = False     # además del texto, una nota de voz de la secretaria
     # Habilidades que el cliente aceptó al configurarla por voz ({"citas": False}); lo que falta = activa.
     habilidades: dict[str, bool] = field(default_factory=dict)
-    configurada: bool = False   # False = la próxima vez que el jefe llame, entra en modo configuración
+    configurada: bool = False
+    prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])   # False = la próxima vez que el jefe llame, entra en modo configuración
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
 
@@ -94,6 +93,12 @@ class Ficha:
     @property
     def minutos_plan(self) -> int:
         return PLANES.get(self.plan, PLANES[PLAN_POR_DEFECTO])["minutos"]
+
+    def prueba_vencida(self, ahora: datetime) -> bool:
+        p = PLANES.get(self.plan, {})
+        if not p.get("prueba") or not self.prueba_desde:
+            return False
+        return ahora >= datetime.fromisoformat(self.prueba_desde) + timedelta(days=p["dias"])
 
     def activa(self, habilidad: str) -> bool:
         return self.habilidades.get(habilidad, True)
