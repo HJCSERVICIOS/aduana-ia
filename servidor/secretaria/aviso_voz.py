@@ -36,7 +36,10 @@ def numero_hablado(numero: str) -> str:
 
 def guion(ficha: Ficha, mensaje: dict, hora: datetime) -> str:
     """Lo que dice la nota de voz (y el texto del WhatsApp)."""
-    trato = perfil(ficha.rubro).titulo(ficha.genero)
+    if ficha.tratamiento == "nombre":
+        trato = (ficha.nombre.split() or [""])[0]           # "María, la llamó..."
+    else:
+        trato = ficha.tratamiento or perfil(ficha.rubro).titulo(ficha.genero)
     quien = mensaje.get("nombre") or "una persona que no dio su nombre"
     empresa = f", de la empresa {mensaje['empresa']}" if mensaje.get("empresa") else ""
     partes = [f"{trato[:1].upper() + trato[1:]}, lo llamó {quien}{empresa}, a las {hora.strftime('%H:%M')}."

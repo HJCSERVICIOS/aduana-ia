@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from app.config import config
 
-from . import minutos, voz
+from . import aviso_voz, minutos, tratamiento, voz
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
@@ -81,10 +81,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     @r.post("/fichas")
     async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
         autorizar(x_token)
+        """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
+        f = {"profesional": "", **f}
         try:
             ficha = Ficha(**{k: v for k, v in f.items() if k in Ficha.__dataclass_fields__})
-        except TypeError as e:
-            raise HTTPException(400, f"Ficha incompleta: {e}")
+            if ficha.nombre:
+                tratamiento.aplicar(ficha, tratamiento=ficha.tratamiento or "nombre", profesion=ficha.rubro)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"Ficha incompleta o trato inválido: {e}")
+        if not ficha.profesional:
+            raise HTTPException(400, "Falta el nombre del cliente")
         if ficha.plan not in PLANES:
             raise HTTPException(400, f"Plan desconocido. Opciones: {list(PLANES)}")
         await libreta().guardar_ficha(ficha)
@@ -131,6 +137,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if o.tipo == "minutos":
             hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
             return {"respuesta": await cuenta_de_minutos(lib, ficha, hoy)}
+        if o.tipo == "trato":
+            try:
+                tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
+                                    nombre=o.datos.get("nombre"), profesion=o.datos.get("profesion"))
+            except ValueError as e:
+                return {"respuesta": f"No entendí. {e}. Ejemplo: «llámame señorita»."}
+            await lib.guardar_ficha(ficha)
+            return await _saludo_para_escuchar(ficha, "✅ Listo. Desde ahora contesto así:")
+        if o.tipo == "escuchar_saludo":
+            return await _saludo_para_escuchar(ficha, "Así contesto tus llamadas:")
         if o.tipo == "hecho":
             n = await lib.marcar_tareas_hechas(ficha.cliente_id, o.datos["nombre"])
             return {"respuesta": f"✅ Marqué {n} pendiente(s) como hechos." if n else "No encontré ese pendiente."}
@@ -139,6 +155,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": await armar(lib, ficha, datetime.now(LIMA).date())}
         # Texto libre: lo entiende Gemini, igual que una nota de voz.
         return await _ordenes_con_ia(ficha, texto=m.texto[:2000])
+
+    async def _saludo_para_escuchar(ficha: Ficha, intro: str) -> dict:
+        """Texto + nota de voz del saludo, para que el cliente lo escuche en su celular y lo corrija."""
+        texto = tratamiento.saludo(ficha) + " ¿Me dice su nombre, por favor?"
+        return {"respuesta": f"{intro}\n«{texto}»\nPara cambiarlo: «llámame señor / señora / señorita / "
+                             f"por mi nombre» o «mi nombre: ...». Opciones: {', '.join(tratamiento.opciones(ficha))}.",
+                "audio": await aviso_voz.sintetizar(texto)}
 
     async def _ordenes_con_ia(ficha: Ficha, texto: str = "", audio: bytes = b"", tipo_audio: str = "") -> dict:
         if not config.google_api_key:

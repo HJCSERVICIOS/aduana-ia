@@ -83,6 +83,15 @@ WhatsApp da la misma cuenta en cualquier momento.
 | `fichas_ejemplo.json` | Un cliente de prueba |
 | `../../supabase/003_secretaria.sql` | Tablas (solo el servidor las lee) |
 
+## Cómo quiere que lo llamen
+
+En el registro el cliente da su profesión (o ninguna), su nombre y cómo quiere que lo nombren:
+señor, señora, señorita, su título (doctora, ingeniero...) o solo su nombre. El saludo sale solo:
+"Buenos días, soy la asistente virtual de la señorita María Suárez". Lo cambia y lo escucha **desde
+su celular**: por WhatsApp (`llámame señorita`, `llámame por mi nombre`, `mi nombre: ...`,
+`mi profesión: ...`, `escuchar saludo` → nota de voz con el saludo) o diciéndoselo a su secretaria
+cuando la llama.
+
 ## Perfiles por profesión
 
 `profesiones.py` tiene un perfil por profesión (médico, psicólogo, odontólogo, abogado, contador,

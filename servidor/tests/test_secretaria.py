@@ -243,7 +243,7 @@ def test_ficha_de_ejemplo_y_prompt():
     f = correr(lib.ficha("demo-abogado"))
     texto = instrucciones(f)
     assert "Estudio Jurídico Ejemplo" in texto and "asistente virtual" in texto and "sábados" in texto
-    assert "soy la secretaria del doctor Pedro Ejemplo" in texto
+    assert "soy la asistente virtual del doctor Pedro Ejemplo" in texto
     from secretaria.prompts import de_profesional
     assert de_profesional("la contadora Ana Ruiz") == "de la contadora Ana Ruiz"
 
@@ -422,7 +422,7 @@ def test_perfiles_por_profesion():
     assert "empresa" in bloque_prompt(perfil("ingeniero")) and "repuestos" in bloque_prompt(perfil("ingeniero"))
     assert "empresa" not in bloque_prompt(perfil("medico"))
     texto = instrucciones(ficha(rubro="ingeniero", profesional="el ingeniero Pedro Pérez"))
-    assert "secretaria del ingeniero Pedro Pérez" in texto and "maquinaria" in texto
+    assert "asistente virtual del ingeniero Pedro Pérez" in texto and "maquinaria" in texto
 
 
 def test_aviso_de_voz_para_el_ingeniero_en_ruta():
@@ -499,3 +499,62 @@ def test_aviso_de_viaje_a_chiclayo_y_lista_al_aterrizar():
     assert evento == "secretaria_fin_aviso" and "te llamaron 3 persona(s)" in resumen
     assert "16:00 Juan Pérez" in resumen and "Lucho Díaz" in resumen and "Chiclayo" in resumen
     assert f.aviso_del_dia == ""                                   # se apagó solo
+
+
+
+# ---------- cómo quiere que lo llamen (se cambia y se escucha desde el celular) ----------
+
+def test_trato_elegido_por_el_cliente():
+    from secretaria import tratamiento as tr
+
+    f = ficha(profesional="", rubro="otro")
+    assert tr.aplicar(f, tratamiento="señorita", nombre="María Suárez") == \
+        "Buenos días, soy la asistente virtual de la señorita María Suárez."
+    assert tr.aplicar(f, tratamiento="señor", nombre="Carlos Concha") == \
+        "Buenos días, soy la asistente virtual del señor Carlos Concha."
+    assert tr.aplicar(f, tratamiento="solo mi nombre", nombre="María Suárez") == \
+        "Buenos días, soy la asistente virtual de María Suárez."
+    assert tr.aplicar(f, profesion="ingeniera", tratamiento="ingeniera") == \
+        "Buenos días, soy la asistente virtual de la ingeniera María Suárez."
+    assert f.rubro == "ingeniero" and f.genero == "f"
+    assert tr.aplicar(f, profesion="psicóloga", tratamiento="doctora").endswith("de la doctora María Suárez.")
+    assert "doctora" in tr.opciones(f) and "solo mi nombre" in tr.opciones(f)
+    try:
+        tr.aplicar(f, tratamiento="capitán")
+        assert False
+    except ValueError as e:
+        assert "señorita" in str(e)
+
+
+def test_trato_desde_whatsapp_y_escuchar_saludo(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.config import config
+
+    monkeypatch.setattr(config, "api_token", "secreto")
+    f = ficha(profesional="Carlos Concha", rubro="otro", nombre="Carlos Concha")
+    lib = LibretaMemoria([f])
+    main.estado["libreta"] = lib
+    try:
+        cli = TestClient(main.api)
+
+        def wsp(texto):
+            return cli.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": texto},
+                            headers={"X-Token": "secreto"}).json()
+
+        assert "del señor Carlos Concha" in wsp("llámame señor")["respuesta"]
+        assert "de Carlos Concha" in wsp("llámame por mi nombre")["respuesta"]
+        r = wsp("escuchar saludo")
+        assert "asistente virtual de Carlos Concha" in r["respuesta"] and "audio" in r
+        assert "del señor Carlos Concha Ruiz" in (wsp("llámame señor"), wsp("mi nombre: Carlos Concha Ruiz"))[1]["respuesta"]
+    finally:
+        main.estado["libreta"] = None
+
+
+def test_voz_del_aviso_usa_el_trato_elegido():
+    from secretaria.aviso_voz import guion
+
+    m = {"nombre": "Juan Pérez", "resumen": "llámelo", "urgente": False}
+    assert guion(ficha(tratamiento="señorita", genero="f", nombre="María Suárez"), m, MARTES).startswith("Señorita, la llamó")
+    assert guion(ficha(tratamiento="nombre", genero="f", nombre="María Suárez"), m, MARTES).startswith("María, la llamó")

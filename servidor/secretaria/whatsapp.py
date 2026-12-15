@@ -11,6 +11,10 @@ Sin IA, para que no cueste nada. Formatos:
   minutos                                                 (cuánto queda del plan)
   hecho Carmen                                            (ya hice la llamada pendiente)
   resumen | agenda                                        (resumen de hoy | agenda de hoy)
+  llámame señorita | llámame por mi nombre                (cómo te nombra la secretaria)
+  mi nombre: María Suárez                                 (tu nombre para el saludo)
+  mi profesión: ingeniera | sin profesión
+  escuchar saludo                                         (te manda una nota de voz con el saludo)
 Todo lo demás (y las notas de voz) lo entiende Gemini: ver voz.py.
 """
 
@@ -54,6 +58,16 @@ def interpretar(texto: str) -> Orden:
         return Orden("borrar", {"para_nombre": t[len("borrar recado "):].strip()})
     if bajo in ("minutos", "saldo"):
         return Orden("minutos")
+    if bajo.startswith(("llámame ", "llamame ")):
+        return Orden("trato", {"tratamiento": t.split(" ", 1)[1].strip().removeprefix("por ").removeprefix("solo ")})
+    if bajo.startswith("mi nombre"):
+        return Orden("trato", {"nombre": t.split(":", 1)[1].strip() if ":" in t else t[len("mi nombre"):].strip().removeprefix("es ").strip()})
+    if bajo.startswith(("mi profesión", "mi profesion")):
+        return Orden("trato", {"profesion": t.split(":", 1)[1].strip() if ":" in t else t.split(" ", 2)[-1].strip()})
+    if bajo in ("sin profesión", "sin profesion", "no tengo profesión", "no tengo profesion"):
+        return Orden("trato", {"profesion": "ninguna"})
+    if bajo in ("escuchar saludo", "saludo", "mi saludo"):
+        return Orden("escuchar_saludo")
     if bajo.startswith("hecho "):
         return Orden("hecho", {"nombre": t[len("hecho "):].strip()})
     if bajo in ("resumen", "agenda"):

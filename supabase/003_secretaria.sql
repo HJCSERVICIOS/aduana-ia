@@ -7,7 +7,9 @@
 create table if not exists public.secretaria_clientes (
   cliente_id        text primary key,           -- mismo id de usuario que Aduana
   negocio           text not null,
-  profesional       text not null,
+  profesional       text not null,                        -- como lo nombra: "la señorita María Suárez"
+  nombre            text default '',
+  tratamiento       text default '',                      -- señor|señora|señorita|título|nombre
   saludo            text default '',
   rubro             text default 'otro',                  -- profesión (secretaria/profesiones.py)
   genero            text not null default 'm' check (genero in ('m','f')),

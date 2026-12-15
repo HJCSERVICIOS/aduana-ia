@@ -22,12 +22,7 @@ REGLAS FIJAS:
 - Si quien llama se despide, despídete y llama a colgar."""
 
 
-def de_profesional(profesional: str) -> str:
-    """'el doctor Pedro Pérez' → 'del doctor Pedro Pérez'; 'la doctora Ana' → 'de la doctora Ana'."""
-    p = (profesional or "").strip()
-    if p.lower().startswith("el "):
-        return "del " + p[3:]
-    return "de " + p
+from .tratamiento import de_quien as de_profesional  # noqa: E402  (mismo texto que el saludo de prueba)
 
 
 def _horario(f: Ficha) -> str:
@@ -42,7 +37,7 @@ def instrucciones(f: Ficha) -> str:
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si es urgente de verdad o el servidor te dice que es un contacto conocido.",
     }.get(f.transferir, "Toma mensaje.")
-    saludo = f.saludo or f"Buenos días (o tardes/noches), soy la secretaria {de_profesional(f.profesional)}."
+    saludo = f.saludo or f"Buenos días (o tardes/noches), soy la asistente virtual {de_profesional(f.profesional)}."
     nombres = ", ".join(p.get("nombre", "") for p in f.pase_directo if p.get("nombre"))
     pase = ("   PASE DIRECTO: si identificar_persona dice pase_directo, di 'Un momento, le comunico' y llama a "
             "transferir_al_profesional (aunque no sea urgente).") if nombres else ""
@@ -127,6 +122,9 @@ dar_ordenes con TODAS las órdenes (una frase puede traer varias):
 - pase_directo / quitar_pase_directo: "cuando me llamen mis hijos Ernesto, María o mi esposa Luisa,
   pásamelos directo" (una orden por persona, con parentesco en el nombre).
 - contacto: guardar el número de alguien.
+- trato: cómo quiere que lo nombres ("llámame señorita", "di solo mi nombre", "mi nombre es Carlos
+  Concha"): texto = señor/señora/señorita/su título/"nombre", nombre = su nombre si lo dice. Después
+  dile cómo quedó el saludo, en voz alta, para que lo apruebe.
 - aviso: algo que se dice a TODOS los que llamen ("estoy viajando a Chiclayo, aterrizo a las 9 de la
   noche, que dejen su recado o me llamen desde esa hora"). Si dice hasta qué hora vale, ponla en fecha y
   hora: a esa hora el aviso se apaga solo y le mando la lista de quién llamó mientras tanto.

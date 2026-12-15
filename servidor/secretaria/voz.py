@@ -33,6 +33,8 @@ Tipos de orden:
   (ej. "mis hijos Ernesto, María y Juan" = tres órdenes; agrega el parentesco al nombre: "Ernesto (hijo)").
 - quitar_pase_directo: ya no pasar directo a <nombre>.
 - contacto: guardar el número de <nombre>.
+- trato: cómo quiere que lo nombre la secretaria: texto = señor | señora | señorita | su título
+  (doctora, ingeniero...) | nombre (solo su nombre); nombre = su nombre completo si lo dice.
 - aviso: algo que se dice a TODOS los que llamen (texto, en tercera persona: "el doctor está viajando a
   Chiclayo en avión; aterriza a las 9 de la noche"). Si dice hasta cuándo vale ("aterrizo a las 9"),
   pon fecha y hora de fin. Texto vacío = borrar el aviso.

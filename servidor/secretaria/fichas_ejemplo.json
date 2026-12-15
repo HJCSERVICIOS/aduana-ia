@@ -52,6 +52,9 @@
     "contactos": {},
     "clave_jefe": "",
     "hora_agenda": "07:30",
-    "hora_resumen": "20:00"
+    "hora_resumen": "20:00",
+    "nombre": "Pedro Ejemplo",
+    "tratamiento": "doctor",
+    "genero": "m"
   }
 ]

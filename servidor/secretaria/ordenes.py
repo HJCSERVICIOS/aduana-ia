@@ -18,11 +18,11 @@ from datetime import date, datetime, time, timedelta
 
 from app.almacen import normalizar
 
-from . import agenda
+from . import agenda, tratamiento
 from .libreta import LIMA, mismo_nombre, mismo_nombre_completo, nombre_completo
 from .modelos import Cita, Ficha, Recado, Tarea
 
-TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "cita", "aviso", "contacto")
+TIPOS = ("recado", "pase_directo", "quitar_pase_directo", "llamar", "cita", "aviso", "contacto", "trato")
 VIGENCIA_RECADO = timedelta(days=30)
 
 
@@ -127,6 +127,14 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
                     p["numero"] = numero
             cambio_ficha = True
             hechas.append(f"Guardé a {o.nombre}: {numero}.")
+        elif o.tipo == "trato" and (o.texto or o.nombre):
+            try:
+                nuevo = tratamiento.aplicar(ficha, tratamiento=o.texto or None, nombre=o.nombre or None)
+            except ValueError as e:
+                hechas.append(f"⚠️ No entendí cómo llamarte. {e}.")
+                continue
+            cambio_ficha = True
+            hechas.append(f"Desde ahora contesto así: «{nuevo}»")
         elif o.tipo == "aviso":
             ficha.aviso_del_dia = o.texto
             ficha.aviso_desde = ahora.isoformat() if o.texto else ""
