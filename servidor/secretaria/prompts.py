@@ -21,6 +21,14 @@ REGLAS FIJAS:
 - Si quien llama se despide, despídete y llama a colgar."""
 
 
+def de_profesional(profesional: str) -> str:
+    """'el doctor Pedro Pérez' → 'del doctor Pedro Pérez'; 'la doctora Ana' → 'de la doctora Ana'."""
+    p = (profesional or "").strip()
+    if p.lower().startswith("el "):
+        return "del " + p[3:]
+    return "de " + p
+
+
 def _horario(f: Ficha) -> str:
     lineas = [f"{DIAS_ES[DIAS.index(d)]}: {', '.join(t)}" for d, t in f.horario.items() if d in DIAS]
     return "; ".join(lineas) or "no indicado"
@@ -33,7 +41,7 @@ def instrucciones(f: Ficha) -> str:
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si es urgente de verdad o el servidor te dice que es un contacto conocido.",
     }.get(f.transferir, "Toma mensaje.")
-    saludo = f.saludo or f"Buenos días (o tardes/noches), le saluda la secretaria de {f.profesional}."
+    saludo = f.saludo or f"Buenos días (o tardes/noches), soy la secretaria {de_profesional(f.profesional)}."
     nombres = ", ".join(p.get("nombre", "") for p in f.pase_directo if p.get("nombre"))
     pase = ("   PASE DIRECTO: si identificar_persona dice pase_directo, di 'Un momento, le comunico' y llama a "
             "transferir_al_profesional (aunque no sea urgente).") if nombres else ""

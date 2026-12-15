@@ -145,10 +145,10 @@ def test_minutos_tope_y_aviso_al_80():
     f, lib = ficha(plan="vip_49"), LibretaMemoria([ficha()])
 
     async def flujo():
-        assert (await minutos.saldo(lib, f)).plan_s == 90 * 60
+        assert (await minutos.saldo(lib, f)).plan_s == 60 * 60
         _, aviso = await minutos.registrar(lib, f, 10)  # menos de 15 s: gratis
         assert not aviso and (await minutos.saldo(lib, f)).usados_s == 0
-        _, aviso = await minutos.registrar(lib, f, 72 * 60)
+        _, aviso = await minutos.registrar(lib, f, 48 * 60)
         assert aviso                                    # cruzó el 80 %
         _, aviso = await minutos.registrar(lib, f, 60)
         assert not aviso                                # se avisa una sola vez
@@ -214,7 +214,7 @@ def test_whatsapp_api_crea_recado_con_token(monkeypatch):
         assert len(correr(lib.recados_para_numero("abogado-1", "987654321"))) == 1
         r = cli.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": "minutos"},
                      headers={"X-Token": "secreto"})
-        assert "90" in r.json()["respuesta"]
+        assert "60" in r.json()["respuesta"]
     finally:
         main.estado["libreta"] = None
 
@@ -243,6 +243,9 @@ def test_ficha_de_ejemplo_y_prompt():
     f = correr(lib.ficha("demo-abogado"))
     texto = instrucciones(f)
     assert "Estudio Jurídico Ejemplo" in texto and "asistente virtual" in texto and "sábados" in texto
+    assert "soy la secretaria del doctor Pedro Ejemplo" in texto
+    from secretaria.prompts import de_profesional
+    assert de_profesional("la contadora Ana Ruiz") == "de la contadora Ana Ruiz"
 
 
 # ---------- órdenes del jefe por voz (casos de Héctor) ----------

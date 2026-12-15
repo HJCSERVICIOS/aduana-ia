@@ -9,9 +9,9 @@ from datetime import date, datetime, time
 # Un minuto de secretaria con IA cuesta ~US$0,05-0,10 (voz IA + telefonía), por eso
 # cada plan tiene tope. Al pasar el tope, la llamada no se pierde: va al buzón grabado.
 PLANES = {
-    "vip_49": {"precio": 49.90, "minutos": 90},
-    "vip_69": {"precio": 69.00, "minutos": 130},
-    "vip_99": {"precio": 99.00, "minutos": 200},
+    "vip_49": {"precio": 49.90, "minutos": 60},   # Héctor 15-dic: 60 / 90 / 130
+    "vip_69": {"precio": 69.00, "minutos": 90},
+    "vip_99": {"precio": 99.00, "minutos": 130},
 }
 PLAN_POR_DEFECTO = "vip_49"
 AVISO_CONSUMO = 0.8  # se avisa al cliente cuando gastó el 80 % de sus minutos
@@ -36,9 +36,8 @@ class Ficha:
     """Todo lo que la secretaria sabe del profesional al que atiende."""
     cliente_id: str             # el mismo id de usuario que usa Aduana (correlación)
     negocio: str                # "Estudio Jurídico Pérez"
-    profesional: str            # "el doctor Pérez" o solo "Pedro Pérez"
-    # Saludo exacto. Vacío = "Buenos días, le saluda la secretaria de <profesional>."
-    # Ej.: "Buenos días, soy la secretaria de Pedro Pérez." (sin decir "doctor")
+    profesional: str            # con su profesión: "el doctor Pedro Pérez", "la contadora Ana Ruiz"
+    # Saludo exacto. Vacío = "Buenos días, soy la secretaria del doctor Pedro Pérez." (con la profesión)
     saludo: str = ""
     rubro: str = ""             # abogado | medico | contador | empresario
     movil: str = ""             # celular del profesional (para transferir)
