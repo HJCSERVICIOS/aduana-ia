@@ -166,6 +166,9 @@ def transcribir(audio: bytes) -> str:
     from faster_whisper import WhisperModel
     if not _OIDO:
         _OIDO.append(WhisperModel(os.getenv("WHISPER_MODELO_SIMULADOR", "small"), device="cpu", compute_type="int8"))
+    if not audio:
+        return ""
+
     def leer(vad: bool) -> str:
         segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=vad,
                                            initial_prompt="Llamada a la secretaria de un profesional en Lima, Perú.")
@@ -599,6 +602,14 @@ def crear_app() -> FastAPI:
         return {"ok": True}
 
     app.include_router(r)
+
+    @app.on_event("startup")
+    async def precargar_oido():
+        """Carga el modelo de voz al arrancar (si no, la primera frase tarda ~40 s)."""
+        import importlib.util
+        import threading
+        if importlib.util.find_spec("faster_whisper"):
+            threading.Thread(target=lambda: transcribir(b""), daemon=True).start()
     return app
 
 
