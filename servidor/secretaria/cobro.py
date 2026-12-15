@@ -101,7 +101,7 @@ def tarjeta_png(ficha: Ficha, c: "Cobro | None" = None) -> bytes:
     from .tarjeta_yape import tarjeta
     c = c or Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, datetime.now())
     motivo = ("Tu recarga de minutos", "para tu Secretaria VIP") if concepto(c)[0] == "recarga" else \
-        ("Tu Secretaria VIP requiere", "el pago de tu suscripción")
+        ("Tu Secretaria VIP requiere", "el pago de su sueldo")
     return tarjeta(trato_tarjeta(ficha), c.monto, YAPE_NUMERO, detalle=detalle(c, ficha),
                    texto_qr=YAPE_QR_TEXTO, ruta_imagen=YAPE_QR, motivo=motivo)
 

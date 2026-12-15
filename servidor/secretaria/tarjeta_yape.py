@@ -19,7 +19,7 @@ MORADO = (116, 34, 132)
 MORADO_OSCURO = (74, 20, 90)
 TURQUESA = (0, 205, 190)
 BLANCO = (255, 255, 255)
-ANCHO, ALTO = 800, 1240
+ANCHO, ALTO = 800, 1300
 FUENTES = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")
 FUENTES_NORMAL = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -73,14 +73,14 @@ def imagen_qr(texto_qr: str = "", ruta_imagen: str = "", lado: int = 440) -> Ima
 
 
 def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str = "", texto_qr: str = "",
-            ruta_imagen: str = "", motivo: tuple[str, str] = ("Tu Secretaria VIP requiere", "el pago de tu suscripción")
+            ruta_imagen: str = "", motivo: tuple[str, str] = ("Tu Secretaria VIP requiere", "el pago de su sueldo")
             ) -> bytes:
     """PNG listo para WhatsApp."""
     im = Image.new("RGB", (ANCHO, ALTO), MORADO)
     d = ImageDraw.Draw(im)
-    y = _saludo(d, 50, nombre_doctor) + 22
-    y = _centrado(d, y, motivo[0], _fuente(32, False), BLANCO) + 10
-    y = _centrado(d, y, motivo[1], _fuente(32, False), BLANCO) + 40
+    y = _saludo(d, 50, nombre_doctor) + 34
+    y = _centrado(d, y, motivo[0], _fuente(40), BLANCO) + 10
+    y = _centrado(d, y, motivo[1], _fuente(40), BLANCO) + 40
     y = _centrado(d, y, "Yapea al", _fuente(34), TURQUESA) + 12
     numero = " ".join(numero_yape[i:i + 3] for i in range(0, len(numero_yape), 3)) if numero_yape.isdigit() \
         else numero_yape
