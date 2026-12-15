@@ -398,8 +398,8 @@ async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict
 
 # Héctor 22:26: "súper pendiente": con la ventana abierta, cada hora y media le pregunta cómo va.
 CADA_MIN = int(os.getenv("SECRETARIA_SEGUIMIENTO_MIN", "90"))
-# Lo que descuenta cada «¿cómo vamos?» (en la ventana WhatsApp no cobra y la voz es nuestra). Por decidir.
-SEGUNDOS_SEGUIMIENTO = int(os.getenv("SECRETARIA_SEGUNDOS_SEGUIMIENTO", "0"))
+# Lo que descuenta cada «¿cómo vamos?» (decidido por Héctor: 10 s cada uno; «todo se cobra»).
+SEGUNDOS_SEGUIMIENTO = int(os.getenv("SECRETARIA_SEGUNDOS_SEGUIMIENTO", "10"))   # Héctor 15-dic 23:05: 10 s
 BOTONES_SEGUIMIENTO = ["🎙️ Dar órdenes", "👍 Todo bien"]
 
 

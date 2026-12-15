@@ -296,7 +296,7 @@ WhatsApp" y al jefe "llamó Greco Contratistas y pidió una reunión para el vie
 (cita por confirmar, «¿qué le respondo?»); si no hay nada, "Doctor, disculpe que lo interrumpa. ¿Cómo
 vamos? ¿Tiene nuevas órdenes para mí?" (`secretaria_seguimiento`). No interrumpe si escribió o se le
 habló hace menos de 1 h 30, ni si dijo «no» ese día. Con la ventana abierta reemplaza a la tarjeta de
-órdenes. Descuento del «¿cómo vamos?»: `SECRETARIA_SEGUNDOS_SEGUIMIENTO` (0 = gratis, por decidir).
+órdenes. Descuento del «¿cómo vamos?»: `SECRETARIA_SEGUNDOS_SEGUIMIENTO` (10 s cada uno, decidido por Héctor).
 
 ## Recados por nombre y apellido
 
