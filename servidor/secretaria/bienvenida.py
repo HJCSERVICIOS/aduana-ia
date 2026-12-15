@@ -48,7 +48,8 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
              f"1️⃣ Guárdeme como «Mi Secretaria».\n"
              f"2️⃣ Marque {codigo_desvio(numero)} y llame: así, cuando usted no pueda contestar, contesto yo. "
              f"(Para quitarlo: ##004#)\n"
-             f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.")
+             f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.\n"
+             f"📞 Cada mañana le doy un timbrazo: cuando vea mi llamada perdida, escríbame «hola» y le pido su agenda del día.")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/bienvenida/{ficha.cliente_id}.png"}
 

@@ -32,11 +32,6 @@ def _marcar(clave: str):
     return f
 
 
-def _pasar(ficha: Ficha, si: bool):
-    ficha.transferir = "urgentes" if si else "nadie"
-    ficha.habilidades["pasar_llamadas"] = si
-
-
 def _al_instante(ficha: Ficha, si: bool):
     ficha.modo_aviso, ficha.aviso_voz = ("inmediato", True) if si else ("resumen", False)
     ficha.habilidades["aviso_inmediato"] = si
@@ -46,22 +41,39 @@ HABILIDADES: tuple[Habilidad, ...] = (
     Habilidad("recados", "Cuando alguien llame, puedo entregarle los recados que usted me deje para esa "
               "persona; la reconozco por su nombre y apellido, llame del número que llame.",
               "Entregar sus recados por nombre y apellido", _marcar("recados")),
-    Habilidad("citas", "Puedo agendar citas a quienes llamen, solo dentro de su horario de atención.",
-              "Agendar citas en su horario", _marcar("citas")),
-    Habilidad("pasar_llamadas", "Si una llamada es urgente de verdad, puedo pasársela a su celular.",
-              "Pasarle las llamadas urgentes", _pasar),
+    Habilidad("citas", "Puedo agendar {citas} a quienes llamen, a cualquier hora; usted decide después.",
+              "Agendar {citas}", _marcar("citas")),
     Habilidad("aviso_inmediato", "Apenas alguien deja un mensaje, puedo mandárselo al instante por WhatsApp, "
-              "con una nota de voz mía. Sirve si anda en ruta o sin señal. Si no, se lo doy en el resumen.",
+              "con una nota de voz mía. Si no, se lo doy en el resumen de la noche.",
               "Avisarle al instante, con nota de voz", _al_instante),
-    Habilidad("recordatorios", "Puedo recordarle por WhatsApp sus llamadas 10 minutos antes y sus salidas una "
-              "hora antes, por el tráfico. Cada recordatorio usa unos segundos de su plan.",
-              "Recordatorios antes de cada pendiente", _marcar("recordatorios")),
-    Habilidad("agenda_manana", "Puedo mandarle cada mañana a las 9 su agenda del día.",
-              "Agenda a las 9 de la mañana", _marcar("agenda_manana")),
-    Habilidad("resumen_noche", "Puedo mandarle cada noche a las 8 quién llamó, qué dejaron y cuántos minutos "
-              "usó.",
-              "Resumen de la noche con sus minutos", _marcar("resumen_noche")),
+    Habilidad("recordatorios", "Puedo recordarle por WhatsApp sus llamadas 10 minutos antes y sus compromisos "
+              "una hora antes.",
+              "Recordarle llamadas (10 min antes) y compromisos (1 hora antes)", _marcar("recordatorios")),
+    Habilidad("agenda_manana", "Puedo mandarle cada mañana, a las 9 de la mañana, su agenda del día: sus "
+              "compromisos y sus llamadas pendientes.",
+              "Agenda del día a las 9 de la mañana", _marcar("agenda_manana")),
+    Habilidad("resumen_noche", "Puedo mandarle cada noche, a las 8 de la noche, la relación de sus llamadas y "
+              "los mensajes que le dejaron.",
+              "Llamadas y mensajes del día a las 8 de la noche", _marcar("resumen_noche")),
 )
+# Héctor 15-dic: un ingeniero o un empresario no agenda citas, agenda reuniones.
+REUNIONES = ("ingeniero", "arquitecto", "empresario", "contador")
+
+
+def citas_o_reuniones(ficha: Ficha) -> str:
+    return "reuniones" if ficha.rubro in REUNIONES else "citas"
+
+
+def oferta(h: Habilidad, ficha: Ficha) -> str:
+    return h.oferta.replace("{citas}", citas_o_reuniones(ficha))
+
+
+def corto(h: Habilidad, ficha: Ficha) -> str:
+    return h.corto.replace("{citas}", citas_o_reuniones(ficha))
+
+
+EMERGENCIAS = ("Las emergencias siempre están activas: si alguien llama por algo grave, le aviso al instante "
+               "por WhatsApp quién llama y por qué. No le paso la llamada; usted decide si la devuelve.")
 POR_CLAVE = {h.clave: h for h in HABILIDADES}
 MAX_SEGUNDOS = 600  # la llamada de configuración dura hasta 10 min y es lo único que no se cobra
 
@@ -71,7 +83,7 @@ def activar(ficha: Ficha, clave: str, si: bool) -> str:
     if not h:
         raise ValueError(f"No conozco esa habilidad. Hay: {', '.join(POR_CLAVE)}")
     h.aplicar(ficha, si)
-    return f"{'✅' if si else '❌'} {h.corto}"
+    return f"{'✅' if si else '❌'} {corto(h, ficha)}"
 
 
 def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | None = None,
@@ -84,37 +96,38 @@ def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | No
     trato = (tratamiento_elegido or "").strip()
     if trato.lower() in ("titulo", "título", "profesion", "profesión"):   # "con mi profesión por delante"
         from .profesiones import perfil
-        trato = perfil(ficha.rubro).titulo(ficha.genero)
+        trato = ficha.profesion if (ficha.rubro == "otro" and ficha.profesion) else perfil(ficha.rubro).titulo(ficha.genero)
     return tratamiento.aplicar(ficha, tratamiento=trato or None, nombre=nombre)
 
 
 def resumen(ficha: Ficha) -> str:
     lineas = ["🎙️ Su secretaria quedó así:", f"«{tratamiento.saludo(ficha)}»"]
-    lineas += [f"{'✅' if ficha.activa(h.clave) else '❌'} {h.corto}" for h in HABILIDADES]
-    lineas.append("🚨 Emergencias: siempre le paso la llamada (no se puede apagar).")
+    lineas += [f"{'✅' if ficha.activa(h.clave) else '❌'} {corto(h, ficha)}" for h in HABILIDADES]
+    lineas.append("🚨 Emergencias: siempre activas; le aviso al instante quién llama y por qué (no le paso la llamada).")
     lineas.append("Para cambiar algo, escriba «configurar» o llámeme y dígamelo.")
     return "\n".join(lineas)
 
 
 def instrucciones_configuracion(ficha: Ficha) -> str:
-    ofertas = "\n".join(f"   {i}. [{h.clave}] \"{h.oferta}\"" for i, h in enumerate(HABILIDADES, 1))
+    ofertas = "\n".join(f"   {i}. [{h.clave}] \"{oferta(h, ficha)}\"" for i, h in enumerate(HABILIDADES, 1))
     return f"""\
 MODO CONFIGURACIÓN. Quien llama es TU JEFE y quiere configurarte por voz. Habla tranquila, una cosa a la vez,
 y espera su respuesta antes de seguir. Frases cortas.
 
-1. Preséntate: "Hola, soy su secretaria personal. Le voy a contar lo que sé hacer y usted me dice si lo
-   quiere o no. Son unos minutos."
-2. Cómo nombrarlo: pregúntale si tiene profesión (médico, abogado, ingeniero, contador, arquitecto,
-   psicólogo, odontólogo, empresario o ninguna) y su nombre completo. Luego: "¿Cómo quiere que lo nombre
-   cuando conteste? ¿Con su profesión por delante, por ejemplo doctor o doctora, o por su nombre, o señor,
-   señora, señorita?". Si es médico y hombre es doctor; si es mujer, doctora. Llama a elegir_trato y LEE EN
-   VOZ ALTA el saludo que te devuelve: "Así voy a contestar: ... ¿Le parece bien?". Si no, corrígelo.
+1. Preséntate: "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme."
+   No hables de minutos ni de costos.
+2. "Indique su profesión. Si no tiene, diga no tengo." Acepta CUALQUIER profesión (enfermera, nutricionista,
+   geriatra...): "Perfecto, anotado". Luego su nombre y apellido, y repíteselos para confirmar.
+   Luego: "¿Cómo quiere que se le denomine? Por ejemplo doctor, ingeniero, licenciada, señor, señora o solo
+   su nombre." Acepta lo que diga. Llama a elegir_trato y LEE EN VOZ ALTA el saludo que te devuelve
+   (solo el saludo, sin "¿me dice su nombre?"): "Así voy a contestar: ... ¿Le parece bien?".
 3. Ofrece cada habilidad, EN ESTE ORDEN, una por una, y termina cada una con "¿La activo?":
 {ofertas}
    Con su respuesta llama a activar_habilidad (clave, activar = sí o no) y sigue con la siguiente.
    Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
-4. Cuéntale que las emergencias SIEMPRE se le pasan: "Si alguien dice emergencia, le paso la llamada al
-   instante; eso no se puede apagar".
-5. Llama a terminar_configuracion, lee en voz alta lo que quedó activado y dile que también se lo mando
+4. Cuéntale: "{EMERGENCIAS}"
+5. Pregúntale si quiere dejarte alguna indicación (una cita de alguien, un recado, un pendiente) y tómala
+   con dar_ordenes. Repite hasta que diga que no.
+6. Llama a terminar_configuracion, lee en voz alta lo que quedó activado y dile que también se lo mando
    por WhatsApp. Despídete y llama a colgar.
 Si en medio te da una orden (un recado, un pendiente), tómala con dar_ordenes y vuelve donde estabas."""

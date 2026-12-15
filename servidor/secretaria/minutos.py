@@ -94,12 +94,27 @@ async def registrar(libreta, ficha: Ficha, duracion_s: float) -> tuple[Saldo, bo
 
 
 async def cobrar_recordatorio(libreta, ficha: Ficha, texto: str, ahora: datetime,
-                              voz: bool = False) -> tuple[Saldo, bool]:
-    """Un recordatorio o la agenda de la mañana: se descuenta y queda en el registro del día."""
-    seg = SEGUNDOS_RECORDATORIO_VOZ if voz else SEGUNDOS_RECORDATORIO
+                              voz: bool = False, extra: int = 0) -> tuple[Saldo, bool]:
+    """Un recordatorio o la agenda de la mañana: se descuenta y queda en el registro del día.
+    extra = lo que cobra WhatsApp en minutos si va fuera de la ventana de 24 h (plantilla)."""
+    seg = (SEGUNDOS_RECORDATORIO_VOZ if voz else SEGUNDOS_RECORDATORIO) + extra
     await libreta.registrar_llamada(LlamadaDia(ficha.cliente_id, ahora, "", "recordatorio",
                                                detalle=texto[:120], segundos=seg))
     return await _sumar(libreta, ficha, seg)
+
+
+def segundos_de_lectura(texto: str) -> int:
+    """Lo que tarda la secretaria en leerlo en voz alta (~15 letras por segundo), mínimo 5 s."""
+    return max(5, round(len(texto or "") / 15))
+
+
+async def cobrar_lectura(libreta, ficha: Ficha, texto: str, ahora: datetime, que: str = "lectura de sus órdenes",
+                         segundos: int | None = None) -> tuple[Saldo, bool, int]:
+    """Héctor 15-dic: cuando la secretaria le LEE lo que entendió de sus órdenes, se descuenta."""
+    seg = segundos if segundos is not None else segundos_de_lectura(texto)
+    await libreta.registrar_llamada(LlamadaDia(ficha.cliente_id, ahora, "", "recordatorio", detalle=que, segundos=seg))
+    s, avisar = await _sumar(libreta, ficha, seg)
+    return s, avisar, seg
 
 
 async def recargar(libreta, ficha: Ficha, paquete: str) -> Saldo:

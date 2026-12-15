@@ -56,7 +56,7 @@ class DetectorEmergencia(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame) and es_emergencia(frame.text):
+        if isinstance(frame, TranscriptionFrame) and es_emergencia(frame.text, getattr(self.sesion.ficha, 'rubro', '')):
             self.sesion._tarea(self.sesion.emergencia(frame.text))
         await self.push_frame(frame, direction)
 
@@ -233,34 +233,24 @@ class SesionSecretaria:
 
     # ---------- emergencias ----------
     async def emergencia(self, motivo: str = ""):
-        """Desvío inmediato al profesional, sin nombre ni preguntas, aunque sus reglas digan 'nadie'."""
+        """Posible emergencia: ALERTA al instante por WhatsApp; nunca se pasa la llamada (Héctor 15-dic 16:56:
+        si los cobradores descubren que "emergencia" pasa la llamada, todos lo dirían). El profesional decide."""
         if self.en_emergencia or self.jefe or not self.ficha:
             return
         self.en_emergencia = self.urgente = True
-        self.mensajes.append({"nombre": self.nombre, "mensaje": f"EMERGENCIA: {motivo}", "urgente": True,
+        self.mensajes.append({"nombre": self.nombre, "mensaje": f"POSIBLE EMERGENCIA: {motivo}", "urgente": True,
                               "celular": self.numero})
         await self.avisos.enviar("secretaria_emergencia", {"cliente_id": self.ficha.cliente_id,
                                  "celular": self.ficha.movil, "nombre": self.nombre, "numero": self.numero,
                                  "motivo": motivo})
-        if not self.ficha.movil:
-            await self.decir_sistema("EMERGENCIA y no hay celular para pasarla. Indica llamar ya al 106 (SAMU) "
-                                     "o 105 (Policía), di que avisaste al profesional y quédate en línea.")
-            return
-        await self.decir_sistema("EMERGENCIA: di solo 'Le comunico de inmediato, no cuelgue'. Ya estoy transfiriendo.")
-        await asyncio.sleep(1.5)
-        self.transferida = True
-        error = await self.transport.sip_refer({
-            "toEndPoint": f"sip:profesional-{self.ficha.cliente_id}@127.0.0.1",
-            "sipHeaders": {"X-Aduana-Origen": self.numero, "X-Aduana-Llamada": self.id, "X-Secretaria-Emergencia": "1"},
-        })
-        if error:
-            logger.error(f"[{self.id}] Falló el desvío de emergencia: {error}")
-            self.transferida = False
-            await self.decir_sistema("No se pudo pasar la llamada. Indica llamar al 106 (SAMU) o 105 (Policía) "
-                                     "y toma nombre y número: el profesional ya fue avisado.")
+        await self.decir_sistema(
+            "POSIBLE EMERGENCIA: ya le mandé al profesional una alerta por WhatsApp con lo que dijo. NO pases la "
+            "llamada. Di: 'Entiendo. Le aviso ahora mismo con su mensaje; si puede, le devuelve la llamada.' Si "
+            "falta, pide nombre y apellido y un número para devolverle la llamada. Si hay riesgo de vida, indica "
+            "llamar ya al 106 (SAMU), 116 (Bomberos) o 105 (Policía).")
 
     async def h_emergencia(self, p: FunctionCallParams):
-        await p.result_callback({"estado": "derivando al profesional"})
+        await p.result_callback({"estado": "alerta enviada al profesional; no se pasa la llamada"})
         self._tarea(self.emergencia(p.arguments.get("motivo", "")))
 
     # ---------- modo jefe ----------
@@ -364,6 +354,12 @@ class SesionSecretaria:
             "mensajes": self.mensajes, "transferida": self.transferida,
             "minutos_quedan": saldo.queda_s // 60,
         })
+        if not self.jefe and not self.configurando:   # ¿dejó preguntas? → «¿qué le respondo cuando llame?»
+            from . import respuestas
+            for m in self.mensajes:
+                if not m.get("urgente"):
+                    await respuestas.anotar(self.libreta, self.avisos, self.ficha, self.nombre, self.numero,
+                                            m.get("mensaje", ""), datetime.now(LIMA))
         if cruzo_80:
             texto = await minutos.mensaje_minutos_bajos(self.libreta, self.ficha, saldo,
                                                         aviso_voz.vocativo(self.ficha))
@@ -418,7 +414,7 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             "activar": {"type": "boolean"}}, ["clave", "activar"], handler=s.h_habilidad),
         FunctionSchema("terminar_configuracion", "Solo con el jefe: guarda y devuelve lo que quedó, para leerlo.",
                        {}, [], handler=s.h_config_fin),
-        FunctionSchema("emergencia", "Quien llama tiene una emergencia: pasa la llamada al profesional YA.",
+        FunctionSchema("emergencia", "Posible emergencia: avisa YA al profesional por WhatsApp (no pasa la llamada).",
                        {"motivo": {"type": "string"}}, [], handler=s.h_emergencia),
         FunctionSchema("colgar", "Termina la llamada después de despedirte.", {}, [], handler=s.h_colgar),
     ]

@@ -12,6 +12,10 @@ create table if not exists public.secretaria_clientes (
   tratamiento       text default '',                      -- señor|señora|señorita|título|nombre
   saludo            text default '',
   rubro             text default 'otro',                  -- profesión (secretaria/profesiones.py)
+  profesion         text default '',                      -- como la dijo el cliente (enfermera, nutricionista...)
+  ultimo_mensaje    text default '',                      -- última vez que escribió (ventana de 24 h de WhatsApp)
+  timbrazo          text default '',                      -- día del timbrazo de la mañana
+  ordenes_no        text default '',                      -- día en que dijo «no» a «¿necesita dar órdenes?»
   genero            text not null default 'm' check (genero in ('m','f')),
   modo_aviso        text not null default 'resumen' check (modo_aviso in ('resumen','inmediato')),
   aviso_voz         boolean not null default false,
@@ -30,6 +34,7 @@ create table if not exists public.secretaria_clientes (
   aviso_desde       text default '',
   aviso_hasta       text default '',
   pase_directo      jsonb not null default '[]'::jsonb,   -- [{"nombre":"Luisa (esposa)","numero":"9..."}]
+  por_responder     jsonb not null default '[]'::jsonb,   -- preguntas de quien llamó que esperan la respuesta del jefe
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',
   habilidades       jsonb not null default '{}'::jsonb,  -- {"citas": false}: lo que el cliente apagó por voz

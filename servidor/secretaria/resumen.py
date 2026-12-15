@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import date, datetime, timedelta
 
 from loguru import logger
@@ -51,8 +52,8 @@ async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
     recados = await libreta.recados(ficha.cliente_id)
     trato = vocativo(ficha, inicio=False)
     if not (citas or tareas):
-        return f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene citas ni pendientes."
-    lineas = [f"☀️ Buenos días, {trato}. Su agenda de hoy {decir_dia(hoy)}:"]
+        return f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene compromisos ni llamadas pendientes."
+    lineas = [f"☀️ Buenos días, {trato}. Su agenda de hoy {decir_dia(hoy)}, compromisos y llamadas pendientes:"]
     # Citas y pendientes juntos, en orden de hora.
     items = [(_hora(c.inicio), f"🗓️ {_hora(c.inicio)} cita con {c.nombre}" + (f" — {c.motivo}" if c.motivo else ""))
              for c in citas] + [(t.hora or "99:99", _linea_tarea(t)) for t in tareas]
@@ -73,9 +74,8 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     for x in reales:
         # Todo sale a nombre propio; el número solo si la persona no dijo su nombre.
         quien = x.nombre or (f"{x.numero} (no dijo su nombre)" if x.numero else "número oculto")
-        costo = f" [{decir_tiempo(x.segundos)}]" if x.segundos else " [sin costo]"
         lineas.append(f"{ICONO.get(x.accion, '•')} {_hora(x.hora)} {quien}" + (" ❗URGENTE" if x.urgente else "")
-                      + (f" — {x.detalle}" if x.detalle else "") + costo)
+                      + (f" — {x.detalle}" if x.detalle else ""))
     manana = hoy + timedelta(days=1)
     citas = await _citas_del_dia(libreta, ficha, manana)
     tareas = await libreta.tareas_entre(ficha.cliente_id, manana, manana)
@@ -86,8 +86,7 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
     pend = await libreta.recados(ficha.cliente_id)
     if pend:
         lineas.append("\n📝 Recados sin entregar: " + "; ".join(r.para_nombre for r in pend))
-    lineas.append("\n" + await cuenta_de_minutos(libreta, ficha, llamadas))
-    return "\n".join(lineas)
+    return "\n".join(lineas)   # los minutos van aparte (Héctor 15-dic: el resumen es solo llamadas y mensajes)
 
 
 SIN_COSTO = {"configuracion": "configuración por voz", "spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", "buzon": "mensaje(s) en el buzón"}
@@ -118,6 +117,8 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
                 x.accion if x.accion in SIN_COSTO else "corta"
             gratis[clave] = gratis.get(clave, 0) + 1
     s = await minutos.saldo(libreta, ficha)
+    detalle = [f"• {_hora(x.hora)} {x.nombre or x.numero or 'número oculto'}: {decir_tiempo(x.segundos)}"
+               for x in llamadas_hoy if x.segundos]
     lineas = [f"⏱️ Sus minutos: hoy usó {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
               + (f" y {len(recordatorios)} recordatorio(s) por WhatsApp "
                  f"({decir_tiempo(sum(x.segundos for x in recordatorios))})" if recordatorios else "") + ".",
@@ -125,7 +126,7 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     if gratis:
         textos = [f"{n} {SIN_COSTO.get(k, 'llamada(s) de menos de 15 s')}" for k, n in gratis.items()]
         lineas.append("Sin costo para usted: " + ", ".join(textos) + ".")
-    return "\n".join(lineas)
+    return "\n".join(lineas[:1] + detalle + lineas[1:])
 
 
 async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datetime) -> str:
@@ -155,7 +156,7 @@ def texto_recordatorio(ficha: Ficha, t: Tarea) -> str:
     if t.tipo == "ir":
         donde = f" en {t.lugar}" if t.lugar else ""
         que = f"que {t.texto}" if t.texto.lower().startswith("ir ") else t.texto
-        return f"🚗 {trato}, tiene {que}{donde} {a_las}. Le aviso con una hora para el tráfico."
+        return f"🗓️ {trato}, tiene {que}{donde} {a_las}."
     if t.tipo == "llamar":
         texto = t.texto if t.texto.lower().startswith("llamar") else f"llamar: {t.texto}"
         return f"📞 {trato}, recuerde {texto[:1].lower() + texto[1:]} {a_las}."
@@ -163,8 +164,11 @@ def texto_recordatorio(ficha: Ficha, t: Tarea) -> str:
 
 
 async def _enviar_cobrando(libreta, avisos, f: Ficha, evento: str, datos: dict, ahora: datetime) -> None:
-    await avisos.enviar(evento, datos)
-    s, avisar = await minutos.cobrar_recordatorio(libreta, f, datos["texto"], ahora)
+    """Héctor 15-dic: si el cliente no nos escribió en 24 h, WhatsApp cobra la plantilla: se descuenta también."""
+    fuera = not ventana_abierta(f, ahora)
+    await avisos.enviar(evento, {**datos, "plantilla": fuera})
+    s, avisar = await minutos.cobrar_recordatorio(libreta, f, datos["texto"], ahora,
+                                                  extra=SEGUNDOS_PLANTILLA_WHATSAPP if fuera else 0)
     if avisar:
         await avisos.enviar("secretaria_minutos", {
             "cliente_id": f.cliente_id, "minutos_quedan": s.queda_s // 60,
@@ -183,6 +187,97 @@ async def recordatorios(libreta, avisos, f: Ficha, ahora: datetime) -> None:
             await _enviar_cobrando(libreta, avisos, f, "secretaria_recordatorio",
                                    {"cliente_id": f.cliente_id, "texto": texto_recordatorio(f, t)}, ahora)
     await libreta.borrar_tareas_vencidas(f.cliente_id, ahora)
+
+
+# «¿Necesita dar órdenes?» (Héctor 15-dic, 17:03): a las 9 am, 12 m, 3 pm y 6 pm. Si el cliente nos escribió
+# en las últimas 24 h, WhatsApp no cobra y va directo la tarjetita. Si no, a las 9 va solo la PREGUNTA corta
+# (plantilla pagada); si responde «sí» se abre la ventana y la tarjetita ya sale gratis; si dice «no», ese día
+# no se le manda nada más. Todo descuenta minutos (y la plantilla, lo que cobra WhatsApp).
+HORAS_TARJETA_ORDENES = tuple(h.strip() for h in
+                              os.getenv("SECRETARIA_HORAS_TARJETA", "09:00,12:00,15:00,18:00").split(",") if h.strip())
+# Meta, Perú (vigente 1-oct-2026): utility S/0,0998 por plantilla; a S/0,15 el minuto ≈ 40 s.
+SEGUNDOS_PLANTILLA_WHATSAPP = round(0.0998 / 0.15 * 60)
+# Botones de respuesta rápida: con un toque, el cliente nos ESCRIBE y la ventana gratis se renueva 24 h.
+BOTONES = ["🎙️ Dar órdenes", "👍 Todo bien", "⏱️ Mis minutos"]
+# El timbrazo cuelga antes de que salte el desvío por "no contesta" (~20 s) y del buzón del operador.
+TIMBRAZO = os.getenv("SECRETARIA_TIMBRAZO", "si").lower() in ("si", "sí", "1", "true")
+SEGUNDOS_TIMBRAZO = 8
+TEXTO_TARJETA = ("🎙️ Darle órdenes a su secretaria: agende lo que guste o dé las directivas que desea coordinar. "
+                 "Mantenga presionado el micrófono y hábleme.")
+
+
+def ventana_abierta(f: Ficha, ahora: datetime) -> bool:
+    try:
+        return ahora - datetime.fromisoformat(f.ultimo_mensaje) < timedelta(hours=24)
+    except ValueError:
+        return False
+
+
+async def _dio_ordenes_hace_poco(libreta, f: Ficha, ahora: datetime, horas: int = 3) -> bool:
+    return any(x.accion == "jefe" or (x.detalle or "").startswith(("lectura de sus órdenes", "pregunta de su secretaria"))
+               for x in await libreta.llamadas_desde(f.cliente_id, ahora - timedelta(hours=horas)))
+
+
+async def enviar_tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime) -> None:
+    await avisos.enviar("secretaria_tarjeta_ordenes", {"cliente_id": f.cliente_id, "texto": TEXTO_TARJETA,
+                                                       "imagen": f"/secretaria/ordenes/{f.cliente_id}/tarjeta.png",
+                                                       "botones": BOTONES})
+    await minutos.cobrar_lectura(libreta, f, TEXTO_TARJETA, ahora, "tarjeta «darle órdenes»", segundos=10)
+
+
+async def timbrar(libreta, avisos, f: Ficha, ahora: datetime, segundo: bool) -> None:
+    """Llamada perdida desde la central. Si contesta, una frase grabada y se cuelga (Héctor 17:06)."""
+    frase = f"{vocativo(f)}, escriba «buenos días» a su secretaria por WhatsApp" + (
+        ", porque tenemos información importante para usted." if segundo else ".")
+    await avisos.enviar("secretaria_timbrazo", {"cliente_id": f.cliente_id, "celular": f.movil,
+                                                "segundos": SEGUNDOS_TIMBRAZO, "si_contesta": frase, "segundo": segundo})
+    await minutos.cobrar_lectura(libreta, f, frase, ahora, "segundo timbrazo" if segundo else "timbrazo de la mañana",
+                                 segundos=10)
+
+
+async def segundo_timbrazo(libreta, avisos, f: Ficha, ahora: datetime, enviados: set) -> None:
+    """Si a los 60 min del timbrazo no escribió nada, se le timbra otra vez (una sola vez)."""
+    if not f.timbrazo or f.timbrazo[:10] != ahora.date().isoformat():
+        return
+    clave = (f.cliente_id, "timbrazo2", ahora.date())
+    try:
+        primero = datetime.fromisoformat(f.timbrazo)
+    except ValueError:
+        return
+    if clave in enviados or ahora - primero < timedelta(minutes=60) or ventana_abierta(f, ahora):
+        return
+    enviados.add(clave)
+    await timbrar(libreta, avisos, f, ahora, segundo=True)
+
+
+async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: set) -> None:
+    hhmm = ahora.strftime("%H:%M")
+    clave = (f.cliente_id, "tarjeta", ahora.date(), hhmm)
+    if hhmm not in HORAS_TARJETA_ORDENES or clave in enviados or not f.configurada:
+        return
+    enviados.add(clave)
+    if f.ordenes_no == ahora.date().isoformat() or (await minutos.saldo(libreta, f, ahora)).agotado:
+        return
+    if await _dio_ordenes_hace_poco(libreta, f, ahora):
+        return                                   # ya le dio órdenes hace poco: no hace falta recordarle
+    if ventana_abierta(f, ahora):
+        await enviar_tarjeta_ordenes(libreta, avisos, f, ahora)
+    elif hhmm == HORAS_TARJETA_ORDENES[0] and (TIMBRAZO or not (f.activa("agenda_manana") and f.hora_agenda == hhmm
+                                                   and await hay_algo(libreta, f, "agenda", ahora.date()))):
+        # fuera de la ventana: el TIMBRAZO (Héctor 15-dic 17:05): una llamada perdida desde la central. No se
+        # contesta, así que no se paga; él ve "Mi Secretaria" y nos escribe → ventana abierta, todo gratis.
+        if TIMBRAZO and f.movil:
+            f.timbrazo = ahora.isoformat()
+            await libreta.guardar_ficha(f)
+            await timbrar(libreta, avisos, f, ahora, segundo=False)
+            return
+        from .cobro import trato_tarjeta
+        from .tarjeta_yape import mayuscula
+        texto = f"{mayuscula(trato_tarjeta(f))}, ¿necesita dar órdenes a su secretaria? Responda «sí» o «no»."
+        await avisos.enviar("secretaria_pregunta_ordenes", {"cliente_id": f.cliente_id, "texto": texto,
+                                                            "botones": ["Sí", "No"]})
+        await minutos.cobrar_lectura(libreta, f, texto, ahora, "pregunta «¿necesita dar órdenes?»",
+                                     segundos=10 + SEGUNDOS_PLANTILLA_WHATSAPP)
 
 
 HORA_PAGO_VENDEDORES = "09:00"
@@ -231,6 +326,8 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
             await avisos.enviar("secretaria_vendedores_por_pagar", {"texto": texto})
     for f in await libreta.todas_las_fichas():
         await recordatorios(libreta, avisos, f, ahora)
+        await tarjeta_ordenes(libreta, avisos, f, ahora, enviados)
+        await segundo_timbrazo(libreta, avisos, f, ahora, enviados)
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
             f.ultimo_cobro = ahora.date().isoformat()
             await libreta.guardar_ficha(f)
@@ -258,10 +355,20 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
                 if not await hay_algo(libreta, f, clase, ahora.date()):
                     continue   # no se manda (ni se cobra) un WhatsApp vacío
                 texto = await armar(libreta, f, ahora.date())
-                datos = {"cliente_id": f.cliente_id, "texto": texto}
+                datos = {"cliente_id": f.cliente_id, "texto": texto, "botones": BOTONES}
+                if not ventana_abierta(f, ahora) and clase == "agenda" and hhmm in HORAS_TARJETA_ORDENES and not TIMBRAZO:
+                    # la pregunta va dentro de la agenda: una sola plantilla en vez de dos
+                    datos["texto"] += "\n\n¿Necesita dar órdenes a su secretaria? Responda «sí» o «no»."
+                    datos["botones"] = ["Sí", "No"]
+                if clase == "resumen" and not ventana_abierta(f, ahora):
+                    datos["botones"] = ["⏱️ Mis minutos", "🎙️ Dar órdenes"]   # sus minutos, gratis si toca
                 # Héctor 15-dic 8:01: todo se cobra (agenda y resumen descuentan como un recordatorio).
                 await _enviar_cobrando(libreta, avisos, f, f"secretaria_{'agenda' if clase == 'agenda' else 'resumen_diario'}",
                                        datos, ahora)
+                if clase == "resumen" and ventana_abierta(f, ahora):   # sus minutos aparte (gratis en la ventana)
+                    llamadas = await libreta.llamadas_del_dia(f.cliente_id, ahora.date())
+                    await avisos.enviar("secretaria_minutos_del_dia", {
+                        "cliente_id": f.cliente_id, "texto": await cuenta_de_minutos(libreta, f, llamadas)})
 
 
 async def programador(libreta, avisos):

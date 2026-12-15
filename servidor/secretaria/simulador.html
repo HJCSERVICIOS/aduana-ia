@@ -22,7 +22,11 @@
   input, select, textarea { width:100%; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; font-family:inherit; }
   .fila { display:flex; gap:6px; } .fila > * { flex:1; }
   .telefonos { display:grid; grid-template-columns: repeat(3, minmax(260px, 1fr)); gap:14px; align-items:start; }
-  .tel { background:#111; border-radius:28px; padding:10px; }
+  .tel { background:#111; border-radius:28px; padding:10px; position:relative; }
+  .qr { display:inline-block; margin:4px 4px 0 0; padding:5px 10px; border-radius:16px; border:1px solid #25a18e; background:#fff; color:#128c7e; font-size:12px; cursor:pointer; }
+  .flotante { position:absolute; right:22px; bottom:96px; width:64px; height:64px; border-radius:50%; border:0; background:#7b2d8e; color:#fff; font-size:26px;
+              box-shadow:0 4px 12px rgba(0,0,0,.35); cursor:pointer; z-index:5; }
+  .flotante small { display:block; font-size:9px; line-height:1; }
   .tel .barra { color:#fff; padding:6px 10px 8px; font-size:13px; display:flex; justify-content:space-between; gap:6px; align-items:center; }
   .tel .barra select { width:auto; max-width:170px; font-size:12px; padding:3px; }
   .chat { background:var(--wa); height: calc(100vh - 250px); min-height: 380px; overflow-y:auto; padding:8px; border-radius:10px 10px 0 0; }
@@ -127,6 +131,7 @@
   <section class="telefonos">
     <div class="tel"><div class="barra">📱 Cliente <select id="sel_cliente" onchange="pintar()"></select></div>
       <div class="chat" id="chat_cliente"></div>
+      <button class="flotante" id="btn_ordenes" title="Darle órdenes a mi secretaria (hable y ella le lee lo que entendió)" onclick="ordenesVoz()">🎙️<small>Órdenes</small></button>
       <div class="escribir"><input id="wa_texto" placeholder="Escribir a la secretaria… (ej. plan 59)" onkeydown="if(event.key==='Enter')wa()"><button onclick="wa()">➤</button><button id="wa_mic" title="Nota de voz (dictar)" onclick="dictar()">🎙️</button></div>
       <div class="ayuda" style="color:#bbb;padding:6px 4px">Pruebe: <i>minutos</i>, <i>plan 75</i>, <i>recargar 30</i>, <i>subir plan</i>, <i>llámame ingeniero</i>, <i>escuchar saludo</i>,
         <i>Si me llama Carmen Suárez dile que su sentencia sale el jueves; yo la llamo el viernes a las 10</i>, <i>recuérdame llamar a Pedro Ruiz mañana a las 3 pm</i>,
@@ -160,7 +165,8 @@ function llenarSel(){
   if (w) t.value = w;
 }
 function burbujas(lista){
-  return (lista||[]).map(m => `<div class="msg ${m.de}">${m.imagen ? `<img src="${m.imagen}" onclick="zoom('${m.imagen}')">` : ''}${esc(m.texto)}<div class="h">${m.hora}</div></div>`).join('') || '<p class="ayuda">Sin mensajes</p>';
+  return (lista||[]).map(m => `<div class="msg ${m.de}">${m.imagen ? `<img src="${m.imagen}" onclick="zoom('${m.imagen}')">` : ''}${esc(m.texto)}${
+    (m.botones||[]).length ? '<div>' + m.botones.map(b => `<button class="qr" onclick="waTexto(${esc(JSON.stringify(b))})">${esc(b)}</button>`).join('') + '</div>' : ''}<div class="h">${m.hora}</div></div>`).join('') || '<p class="ayuda">Sin mensajes</p>';
 }
 function esc(t){ return (t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
 function zoom(src){ $('zoom_img').src = src; $('zoom').style.display = 'flex'; }
@@ -193,7 +199,13 @@ async function nuevoCliente(){
 }
 async function wa(){ const c = cliente(); if (!c) return alert('Registre un cliente');
   const t = $('wa_texto').value.trim(); if (!t) return; $('wa_texto').value='';
-  await api('/simulador/whatsapp', {cliente_id:c.id, texto:t}); await cargar(); }
+  const r = await api('/simulador/whatsapp', {cliente_id:c.id, texto:t}); await cargar(); if (r && r.voz) decir([r.voz]); }
+function waTexto(t){ $('wa_texto').value = t; wa(); }
+// Botón flotante 🎙️: el jefe le habla a su secretaria; ella le lee lo que entendió (y pregunta el apellido si falta).
+function ordenesVoz(){ const c = cliente(); if (!c) return alert('Registre un cliente');
+  escuchar('btn_ordenes', async t => { const r = await api('/simulador/ordenes-voz', {cliente_id:c.id, texto:t}); await cargar();
+    $('btn_ordenes').innerHTML = '🎙️<small>Órdenes</small>';
+    decir([r.voz || r.respuesta || ''], () => { if (/apellido/.test(r.respuesta || '')) ordenesVoz(); }); }); }
 async function wv(){ const cel = $('sel_vend').value; if (!cel) return alert('Registre un vendedor');
   const t = $('wv_texto').value.trim(); if (!t) return; $('wv_texto').value='';
   await api('/simulador/vendedor/whatsapp', {celular:cel, texto:t}); await cargar();
@@ -208,7 +220,7 @@ async function liquidar(codigo){ await api('/secretaria/vendedores/' + codigo + 
 function hablar(textos){
   if (!$('cfg_voz').checked || !window.speechSynthesis) return;
   const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach(t => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.02; speechSynthesis.speak(u); });
+  textos.forEach(t => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; speechSynthesis.speak(u); });
 }
 function cfgPintar(d){ $('cfg_dialogo').innerHTML = d.map(x => `<div class="msg ${x.de==='cliente'?'cliente':'secretaria'}">${x.de==='cliente'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('cfg_dialogo').scrollTop = 1e6; }
 async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
@@ -225,31 +237,42 @@ function cfgMic(){ escuchar('cfg_mic', t => cfgResponder(t)); }
 // Micrófono del navegador (Chrome en Android, Safari en iPhone). Muestra en pantalla por qué no escucha.
 let OYENDO = null;
 function estadoMic(t, malo){ const e = $('mic_estado'); if (!e) return; e.textContent = t; e.style.display = t ? 'block' : 'none'; e.style.background = malo ? '#fdecea' : '#e8f8f5'; }
-function escucharNavegador(boton, alTerminar){
+// Primero el dictado del navegador (Chrome: rápido y entiende bien los nombres). Si no arranca o falla,
+// se graba y lo transcribe el servidor (Whisper), que funciona en cualquier navegador.
+let NAVEGADOR_FALLA = false;
+function escuchar(boton, alTerminar){
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (R && !NAVEGADOR_FALLA && !GRAB) return escucharNavegador(boton, alTerminar, () => { NAVEGADOR_FALLA = true; escucharGrabando(boton, alTerminar); });
+  return escucharGrabando(boton, alTerminar);
+}
+function escucharNavegador(boton, alTerminar, siFalla){
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!R) { estadoMic('Este navegador no tiene reconocimiento de voz. En Android use Chrome; en iPhone use Safari. Mientras tanto, toque el cuadro de texto y use el 🎤 del teclado.', true); return; }
   if (OYENDO) { try { OYENDO.stop(); } catch (e) {} OYENDO = null; return; }
   if (window.speechSynthesis) speechSynthesis.cancel();
   const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  let final = '', oyo = false; OYENDO = rec; $(boton).textContent = '⏺️';
-  rec.onstart = () => estadoMic('🎙️ Escuchando… hable ahora.');
+  let final = '', oyo = false, arranco = false; OYENDO = rec; $(boton).textContent = '⏺️';
+  rec.onstart = () => { arranco = true; estadoMic('🎙️ Escuchando… hable ahora.'); };
+  const vigia = setTimeout(() => { if (!arranco && siFalla) { try { rec.abort(); } catch (e) {} OYENDO = null; siFalla(); } }, 3000);
   rec.onresult = e => { oyo = true; let t = ''; for (const r of e.results) t += r[0].transcript; estadoMic('🎙️ ' + t);
     if (e.results[e.results.length - 1].isFinal) final = t; };
-  rec.onerror = e => { const m = {'not-allowed':'El navegador no tiene permiso para el micrófono. Toque el candado 🔒 junto a la dirección → Permisos → Micrófono → Permitir, y recargue la página.',
+  rec.onerror = e => { clearTimeout(vigia);
+    if (siFalla && ['network','service-not-allowed','language-not-supported','audio-capture'].includes(e.error)) { OYENDO = null; $(boton).textContent = '🎙️'; siFalla(); return; }
+    const m = {'not-allowed':'El navegador no tiene permiso para el micrófono. Toque el candado 🔒 junto a la dirección → Permisos → Micrófono → Permitir, y recargue la página.',
       'service-not-allowed':'El navegador no deja usar el dictado. En iPhone: Ajustes → General → Teclado → activar Dictado, y use Safari.',
       'no-speech':'No le oí. Toque 🎙️ y hable apenas aparezca «Escuchando».', 'audio-capture':'No encuentro micrófono en este equipo.',
       'network':'El dictado del navegador necesita internet; revise la conexión.', 'aborted':''}[e.error];
     estadoMic(m === undefined ? 'Error del micrófono: ' + e.error : m, m !== ''); };
-  rec.onend = () => { $(boton).textContent = '🎙️'; OYENDO = null; const t = final.trim();
+  rec.onend = () => { clearTimeout(vigia); $(boton).textContent = '🎙️'; OYENDO = null; const t = final.trim();
     if (t) { estadoMic(''); alTerminar(t); } else if (oyo) estadoMic(''); };
   try { rec.start(); } catch (e) { estadoMic('No pude abrir el micrófono: ' + e.message, true); OYENDO = null; $(boton).textContent = '🎙️'; }
 }
 // 🎙️ Graba con el micrófono del celular y el servidor lo transcribe (funciona en Chrome, Safari y otros).
 // Se detiene solo cuando usted deja de hablar (o toque ⏹️). Si el servidor no tiene oído, usa el dictado del navegador.
 let GRAB = null;
-async function escuchar(boton, alTerminar){
+async function escucharGrabando(boton, alTerminar){
   if (GRAB) { GRAB.parar(); return; }
-  if (!navigator.mediaDevices || !window.MediaRecorder) return escucharNavegador(boton, alTerminar);
+  if (!navigator.mediaDevices || !window.MediaRecorder) { estadoMic('Este navegador no deja grabar. Escriba, o use el 🎤 del teclado.', true); return; }
   if (window.speechSynthesis) speechSynthesis.cancel();
   let flujo;
   try { flujo = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}); }
@@ -284,7 +307,7 @@ async function escuchar(boton, alTerminar){
     if (blob.size < 2000) { estadoMic('No llegó audio del micrófono. Revise que el navegador tenga permiso y que no esté en silencio.', true); return; }
     estadoMic('✍️ Entendiendo lo que dijo…');
     try { const r = await fetch('/simulador/oir', {method:'POST', credentials:'same-origin', headers:{'content-type': blob.type}, body: blob});
-      if (r.status === 503) { estadoMic(''); return escucharNavegador(boton, alTerminar); }
+      if (r.status === 503) { estadoMic('Este servidor no tiene oído. Escriba, o use el 🎤 del teclado.', true); return; }
       if (!r.ok) { estadoMic('El servidor no pudo leer el audio (error ' + r.status + '). Avísele a Claude.', true); return; }
       const d = await r.json(); const t = (d.texto || '').trim();
       if (!t) { estadoMic('No le entendí. Toque 🎙️ y repítalo un poco más fuerte, por favor.', true); return; }
@@ -298,7 +321,7 @@ function vozPintar(){ $('v_dialogo').innerHTML = VOZ.dialogo.map(x => x.de==='si
 function decir(textos, luego){
   if (!window.speechSynthesis || !textos.length) { if (luego) luego(); return; }
   const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.02;
+  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25;
     if (i === textos.length - 1 && luego) u.onend = luego; speechSynthesis.speak(u); });
 }
 function vozRecibir(r){ VOZ.dialogo = VOZ.dialogo.concat(r.nuevo.filter(x => x.de !== 'llama')); VOZ.viva = !r.terminada; if (r.id) VOZ.id = r.id; vozPintar();

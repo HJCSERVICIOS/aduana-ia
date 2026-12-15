@@ -185,3 +185,20 @@ def tarjeta_bienvenida(trato_nombre: str, femenino: bool, *, minutos: int, dias:
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+def tarjeta_ordenes(trato_nombre: str) -> bytes:
+    """La tarjetita que llega a las 9, 12, 3 y 6 (Héctor 15-dic): recuerda que puede darle órdenes por voz."""
+    alto = 560
+    im = Image.new("RGB", (ANCHO, alto), MORADO)
+    d = ImageDraw.Draw(im)
+    y = _pegar_avatar(im, 30, 150) + 18
+    y = _centrado(d, y, f"{mayuscula(trato_nombre)}," if len(trato_nombre) < 30 else "Hola,", _fuente(30, False), BLANCO) + 8
+    y = _centrado(d, y, "Darle órdenes a su secretaria", _fuente(42), TURQUESA) + 18
+    y = _centrado(d, y, "Agende lo que guste o dé las directivas", _fuente(30, False), BLANCO) + 6
+    y = _centrado(d, y, "que desea coordinar conmigo.", _fuente(30, False), BLANCO) + 26
+    d.rounded_rectangle((90, y, ANCHO - 90, y + 76), radius=38, fill=BLANCO)
+    _centrado(d, y + 18, "Mantenga presionado el micrófono y hábleme", _fuente(28), MORADO_OSCURO)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

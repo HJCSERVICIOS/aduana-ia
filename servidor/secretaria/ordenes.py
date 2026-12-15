@@ -53,15 +53,23 @@ def numero_de_contacto(ficha: Ficha, nombre: str) -> str:
     return ""
 
 
+def _vigente(p: dict) -> bool:
+    """Un pase "esperado" ("me va a llamar Pepita") vale hasta su fecha; los de siempre no vencen."""
+    from .libreta import LIMA
+    return not p.get("hasta") or p["hasta"] >= datetime.now(LIMA).date().isoformat()
+
+
 def es_pase_directo_por_numero(ficha: Ficha | None, numero: str) -> dict | None:
     if not ficha or not numero:
         return None
-    return next((p for p in ficha.pase_directo if p.get("numero") and normalizar(p["numero"]) == numero), None)
+    return next((p for p in ficha.pase_directo if p.get("numero") and normalizar(p["numero"]) == numero
+                 and _vigente(p)), None)
 
 
 def es_pase_directo_por_nombre(ficha: Ficha, nombre: str) -> dict | None:
     """Para quien llama de un número desconocido y dice su nombre (menos seguro: va marcado)."""
-    return next((p for p in ficha.pase_directo if mismo_nombre_completo(p.get("nombre", ""), nombre)), None)
+    return next((p for p in ficha.pase_directo if mismo_nombre_completo(p.get("nombre", ""), nombre)
+                 and _vigente(p)), None)
 
 
 # ---------- aplicar ----------
@@ -100,7 +108,7 @@ async def _pendiente(libreta, ficha: Ficha, o: Orden, numero: str, ahora: dateti
     cuando = "hoy" if f == hoy else f"el {agenda.decir_dia(f)}"
     return (f"Anotado {cuando} {agenda.a_las(momento)}: {o.texto}{donde}. "
             f"Le aviso por WhatsApp {agenda.a_las(aviso)}"
-            + (" (una hora antes, por el tráfico)." if t.tipo == "ir" else "."))
+            + (" (una hora antes)." if t.tipo == "ir" else "."))
 
 
 async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime | None = None) -> list[str]:
@@ -137,6 +145,18 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             # El jefe manda: puede agendar fuera del horario de atención.
             await libreta.guardar_cita(Cita(ficha.cliente_id, inicio, fin, o.nombre, numero, o.texto))
             hechas.append(f"Cita con {o.nombre} el {agenda.decir_hora(inicio)}.")
+        elif o.tipo == "esperar" and o.nombre:
+            # "que me llame mañana a las 3" / "me va a llamar Pepita": cuando llame, se la paso (solo ese día).
+            f = _fecha(o, hoy) or hoy
+            ficha.pase_directo = [p for p in ficha.pase_directo
+                                  if not (p.get("hasta") and mismo_nombre(p.get("nombre", ""), o.nombre))]
+            ficha.pase_directo.append({"nombre": o.nombre, "numero": numero, "hasta": f.isoformat()})
+            cambio_ficha = True
+            cuando = "hoy" if f == hoy else f"el {agenda.decir_dia(f)}"
+            hora = _hora_valida(o.hora)
+            hechas.append(f"Cuando llame {o.nombre} {cuando}" + (
+                f" (la espera {agenda.a_las(datetime.combine(f, time.fromisoformat(hora)))})" if hora else "")
+                + ", le paso la llamada.")
         elif o.tipo == "pase_directo" and o.nombre:
             ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
             ficha.pase_directo.append({"nombre": o.nombre, "numero": numero})

@@ -86,6 +86,31 @@ def leer_nombre(texto: str) -> str:
                     for w in re.sub(r"[.,;!¿?¡]", " ", t).split())
 
 
+_NO_TENGO = re.compile(r"\b(no tengo|ninguna|ninguno|sin profesion|no)\b")
+
+
+def leer_profesion_libre(texto: str) -> tuple[str, str, str] | None:
+    """Cualquier profesión (Héctor 15-dic): ('medico', 'f', 'médica'), ('otro', 'f', 'enfermera'), ('otro', '', '')."""
+    t = _llano(texto)
+    if not t:
+        return None
+    conocida = leer_profesion(texto)
+    if conocida and conocida[0] != "otro":
+        clave, gen = conocida
+        return clave, gen, (_FEMENINO.get(clave, "") if gen == "f" else PROFESIONES.get(clave, ""))
+    if _NO_TENGO.fullmatch(t) or _NO_TENGO.match(t) and len(t.split()) <= 3:
+        return "otro", "", ""
+    limpio = re.sub(r"(?i)^\s*(yo\s+)?(soy|es|mi profesion es|trabajo de|trabajo como)\s+(un\s+|una\s+)?", "",
+                    (texto or "").strip(" .,!¡¿?"))
+    palabras = [w for w in re.split(r"[\s,.]+", limpio) if w][:3]
+    if not palabras:
+        return None
+    nombre = " ".join(palabras).lower()
+    ultima = _llano(palabras[-1])
+    gen = "" if ultima.endswith("ista") else "f" if ultima.endswith("a") else ""
+    return "otro", gen, nombre
+
+
 @dataclass
 class Conversacion:
     """Estado de una llamada de configuración simulada."""
@@ -93,6 +118,7 @@ class Conversacion:
     i: int = 0                                  # habilidad que se está ofreciendo
     dialogo: list[dict] = field(default_factory=list)
     terminada: bool = False
+    orden: str = ""                             # indicación del jefe que el simulador debe ejecutar
 
     def dice(self, quien: str, texto: str):
         self.dialogo.append({"de": quien, "texto": texto})
@@ -100,32 +126,42 @@ class Conversacion:
 
 def empezar(ficha: Ficha) -> Conversacion:
     c = Conversacion()
-    c.dice("secretaria", "Hola, soy su secretaria personal. Le voy a contar lo que sé hacer y usted me dice si lo "
-                         "quiere o no. Son unos minutos y esta llamada no le gasta minutos.")
-    c.dice("secretaria", "Primero, ¿tiene alguna profesión? Por ejemplo médico, abogado, ingeniero, contador, "
-                         "arquitecto, psicólogo, odontólogo, empresario, o ninguna.")
+    c.dice("secretaria", "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme.")
+    c.dice("secretaria", "Indique su profesión. Si no tiene, diga «no tengo».")
     c.paso = "profesion"
     return c
 
 
-def _ofrecer(c: Conversacion):
+def _ofrecer(c: Conversacion, ficha: Ficha):
     h = configuracion.HABILIDADES[c.i]
-    c.dice("secretaria", f"{h.oferta} ¿La activo?")
+    c.dice("secretaria", f"{configuracion.oferta(h, ficha)} ¿La activo?")
+
+
+def _es_no_mas(texto: str) -> bool:
+    t = _llano(texto)
+    return si_o_no(texto) is False or bool(re.fullmatch(r"(nada|nada mas|eso es todo|es todo|ninguna|listo|"
+                                                        r"no gracias|nada gracias|ya esta|chau|adios)( gracias)?", t))
+
+
+def _terminar(c: Conversacion, ficha: Ficha):
+    c.dice("secretaria", configuracion.resumen(ficha).replace("🎙️ ", ""))
+    c.dice("secretaria", "También se lo mando por WhatsApp. ¡Gracias, que tenga buen día!")
+    c.paso, c.terminada = "fin", True
 
 
 def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     """Avanza un paso con lo que respondió el cliente. Devuelve la misma conversación con lo nuevo."""
     c.dice("cliente", texto)
+    c.orden = ""
     if c.paso == "profesion":
-        p = leer_profesion(texto)
+        p = leer_profesion_libre(texto)
         if not p:
-            c.dice("secretaria", "Disculpe, no le entendí. ¿Es médico, abogado, ingeniero, contador, arquitecto, "
-                                 "psicólogo, odontólogo, empresario, o ninguna?")
+            c.dice("secretaria", "Disculpe, no le entendí. Dígame su profesión, o «no tengo».")
             return c
-        clave, gen = p
+        clave, gen, nombre_prof = p
         configuracion.elegir_trato(ficha, profesion=clave, genero=gen or None)
-        nombre_prof = _FEMENINO.get(clave, "") if gen == "f" else PROFESIONES.get(clave, "")
-        c.dice("secretaria", (f"Anotado: {nombre_prof}." if clave != "otro" else "Anotado, sin profesión.")
+        ficha.profesion = nombre_prof
+        c.dice("secretaria", (f"Perfecto, anotado: {nombre_prof}." if nombre_prof else "Perfecto, anotado: sin profesión.")
                + " ¿Cuál es su nombre?")
         c.paso = "nombre"
         return c
@@ -135,6 +171,8 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.dice("secretaria", "¿Me repite su nombre, por favor?")
             return c
         ficha.nombre = nombre
+        if len(nombre.split()) >= 2:        # dijo nombre y apellido de una vez
+            return _confirmar_nombre(c, ficha)
         c.dice("secretaria", "¿Y su apellido?")
         c.paso = "apellido"
         return c
@@ -144,19 +182,29 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.dice("secretaria", "¿Me repite su apellido, por favor?")
             return c
         ficha.nombre = f"{ficha.nombre} {apellido}".strip()
+        return _confirmar_nombre(c, ficha)
+    if c.paso == "confirmar_nombre":
+        r = si_o_no(texto)
+        if r is None and len(leer_nombre(texto).split()) >= 2:   # en vez de "no", dijo el nombre bien
+            ficha.nombre = leer_nombre(texto)
+            return _confirmar_nombre(c, ficha)
+        if r is None:
+            c.dice("secretaria", f"¿Su nombre es {ficha.nombre}? Dígame sí o no.")
+            return c
+        if not r:
+            c.dice("secretaria", "Disculpe. Dígame su nombre y apellido otra vez, por favor.")
+            c.paso = "nombre"
+            return c
         return _preguntar_trato(c, ficha)
     if c.paso == "trato":
-        elegido = leer_trato(texto, ficha)
-        if not elegido:
-            c.dice("secretaria", "No le entendí. Puede ser: " + ", ".join(tratamiento.opciones(ficha)) + ".")
-            return c
+        elegido = leer_trato(texto, ficha) or texto
         try:
             saludo = configuracion.elegir_trato(ficha, tratamiento_elegido=elegido, nombre=ficha.nombre)
-        except ValueError as e:
-            c.dice("secretaria", f"Esa no la tengo. {e}.")
+        except ValueError:
+            c.dice("secretaria", "No le entendí. Por ejemplo: doctor, ingeniera, licenciado, señor, señora, "
+                                 "o solo su nombre.")
             return c
-        c.dice("secretaria", f"Así voy a contestar sus llamadas: «{saludo} ¿Me dice su nombre, por favor?» "
-                             "¿Le parece bien?")
+        c.dice("secretaria", f"Así voy a contestar sus llamadas: «{saludo}» ¿Le parece bien?")
         c.paso = "aprobar_saludo"
         return c
     if c.paso == "aprobar_saludo":
@@ -166,11 +214,11 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             return c
         if not r:
             c.paso = "trato"
-            c.dice("secretaria", f"Dígame entonces cómo prefiere que {'la' if ficha.genero == 'f' else 'lo'} nombre: " + ", ".join(tratamiento.opciones(ficha)) + ".")
+            c.dice("secretaria", "Dígame entonces cómo quiere que se le denomine.")
             return c
         c.dice("secretaria", "Perfecto. Ahora le cuento lo que sé hacer.")
         c.paso, c.i = "habilidad", 0
-        _ofrecer(c)
+        _ofrecer(c, ficha)
         return c
     if c.paso == "habilidad":
         if "todas" in _llano(texto):
@@ -182,28 +230,39 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             r = si_o_no(texto)
             if r is None:
                 h = configuracion.HABILIDADES[c.i]
-                c.dice("secretaria", f"Le explico: sirve para «{h.corto.lower()}». ¿La activo, sí o no?")
+                c.dice("secretaria", f"Le explico: sirve para «{configuracion.corto(h, ficha).lower()}». "
+                                     "¿La activo, sí o no?")
                 return c
             configuracion.activar(ficha, configuracion.HABILIDADES[c.i].clave, r)
             c.dice("secretaria", "Activada." if r else "Entendido, no la activo.")
             c.i += 1
         if c.i < len(configuracion.HABILIDADES):
-            _ofrecer(c)
+            _ofrecer(c, ficha)
             return c
-        c.dice("secretaria", "Algo importante: si alguien dice «emergencia», le paso la llamada al instante. "
-                             "Eso no se puede apagar.")
+        c.dice("secretaria", configuracion.EMERGENCIAS)
         ficha.configurada = True
-        c.dice("secretaria", configuracion.resumen(ficha).replace("🎙️ ", ""))
-        c.dice("secretaria", "También se lo mando por WhatsApp. ¡Gracias, que tenga buen día!")
-        c.paso, c.terminada = "fin", True
+        c.dice("secretaria", "Por último, ¿quiere dejarme alguna indicación? Por ejemplo: «María del Carmen tiene "
+                             "cita médica el jueves a las 10», un recado o un pendiente. Si no, diga «no».")
+        c.paso = "ordenes"
+        return c
+    if c.paso == "ordenes":
+        if _es_no_mas(texto):
+            _terminar(c, ficha)
+        else:
+            c.orden = texto          # el simulador la ejecuta y contesta con lo que anotó
         return c
     c.dice("secretaria", "La configuración ya terminó. Para cambiar algo, vuelva a escribir «configurar».")
     return c
 
 
+def _confirmar_nombre(c: Conversacion, ficha: Ficha) -> Conversacion:
+    c.dice("secretaria", f"Anotado: {ficha.nombre}. ¿Es correcto?")
+    c.paso = "confirmar_nombre"
+    return c
+
+
 def _preguntar_trato(c: Conversacion, ficha: Ficha) -> Conversacion:
-    lo = "la" if ficha.genero == "f" else "lo"
-    c.dice("secretaria", f"Gracias, {ficha.nombre}. ¿Cómo quiere que {lo} nombre cuando conteste? Puede ser: "
-           + ", ".join(tratamiento.opciones(ficha)) + ".")
+    c.dice("secretaria", "¿Cómo quiere que se le denomine? Por ejemplo: doctor, ingeniero, licenciada, señor, "
+                         "señora, o solo su nombre.")
     c.paso = "trato"
     return c

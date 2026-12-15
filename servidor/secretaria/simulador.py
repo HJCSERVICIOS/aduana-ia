@@ -18,6 +18,7 @@ Todo vive en memoria: al reiniciar se borra. No toca Supabase, n8n, Asterisk ni 
 from __future__ import annotations
 
 import base64
+import re
 import sys
 import uuid
 from collections import defaultdict
@@ -100,9 +101,10 @@ class Buzon:
         self.http: httpx.AsyncClient | None = None
         self.imagenes: dict[str, bytes] = {}
 
-    def poner(self, celular: str, de: str, texto: str = "", imagen: str = "", evento: str = ""):
+    def poner(self, celular: str, de: str, texto: str = "", imagen: str = "", evento: str = "",
+              botones: list | None = None):
         self.chats[celular or EMPRESA].append({"de": de, "texto": texto, "imagen": imagen, "evento": evento,
-                                               "hora": ahora().strftime("%d/%m %H:%M")})
+                                               "botones": botones or [], "hora": ahora().strftime("%d/%m %H:%M")})
 
     async def foto(self, ruta: str) -> str:
         """Saca la imagen en el momento (como la bajaría n8n) para que el chat guarde la de ese día."""
@@ -135,8 +137,23 @@ class Buzon:
             texto = texto or f"{'🚨 URGENTE ' if evento.endswith('urgente') else ''}📩 {datos.get('nombre')}: " \
                              f"{datos.get('mensaje')}"
         elif evento == "secretaria_emergencia":
-            texto = texto or (f"🚨 EMERGENCIA: {datos.get('nombre') or datos.get('numero') or 'alguien'} dijo "
-                              f"«{datos.get('motivo', '')}». Le estoy pasando la llamada a su celular.")
+            texto = texto or (f"🚨 POSIBLE EMERGENCIA: {datos.get('nombre') or 'alguien'}"
+                              + (f" ({datos.get('numero')})" if datos.get('numero') else "")
+                              + f" dice: «{datos.get('motivo', '')}». No le pasé la llamada; usted decide si la devuelve.")
+        elif evento == "secretaria_timbrazo":
+            texto = ("📞 Llamada perdida de «Mi Secretaria» (" + ("segundo timbrazo" if datos.get("segundo") else
+                     "timbrazo de la mañana") + f"). Si contesta, escucha: «{datos.get('si_contesta', '')}»")
+        elif evento == "secretaria_aviso_whatsapp":   # sale del WhatsApp de la empresa hacia quien llamó
+            cel = EMPRESA
+            texto = (f"📤 Enviado desde el WhatsApp de la empresa a {datos.get('nombre')} ({datos.get('numero')}): "
+                     f"«{datos.get('texto')}» (plantilla de servicio; si responde, no se le contesta por aquí)")
+            datos = {**datos, "plantilla": False}
+        elif evento == "secretaria_devolver_llamada":  # la central la llama de parte del profesional
+            cel = EMPRESA
+            texto = (f"📞 La central llamó a {datos.get('nombre')} ({datos.get('numero')}) y le dijo: "
+                     f"«{datos.get('dice')}» (simulado: contestó)")
+            if datos.get("recado_id"):
+                await self.lib.marcar_entregado(datos["recado_id"])
         elif evento == "secretaria_directo":
             texto = texto or f"📲 Pase directo: {datos.get('nombre') or datos.get('numero')} te está llamando."
         elif evento == "secretaria_yape_por_revisar":
@@ -148,7 +165,9 @@ class Buzon:
             texto = "El cliente pidió configurar su secretaria por voz (su próxima llamada entra en ese modo)."
         if not texto:
             texto = f"[{evento}] " + ", ".join(f"{k}={v}" for k, v in datos.items() if k != "cliente_id")
-        self.poner(cel, "secretaria", texto, await self.foto(datos.get("imagen", "")), evento)
+        if datos.get("plantilla"):
+            texto += "\n(plantilla pagada: WhatsApp la cobra, se descontó de sus minutos)"
+        self.poner(cel, "secretaria", texto, await self.foto(datos.get("imagen", "")), evento, datos.get("botones"))
         if evento == "secretaria_comision":   # copia para la empresa: sabe qué le debe a quién
             self.poner(EMPRESA, "secretaria", "(copia) " + texto, "", evento)
 
@@ -258,9 +277,22 @@ def crear_app() -> FastAPI:
             return {"ok": False}
         d = res.json()
         ya = any(m["texto"] == d.get("respuesta") for m in buzon.chats[f.movil][antes:])
-        if not ya:
-            buzon.poner(f.movil, "secretaria", d.get("respuesta", ""), await buzon.foto(d.get("imagen", "")))
-        return {"ok": True}
+        if not ya and d.get("respuesta"):
+            buzon.poner(f.movil, "secretaria", d.get("respuesta", ""), await buzon.foto(d.get("imagen", "")),
+                        botones=d.get("botones"))
+        return {"ok": True, "voz": d.get("voz", "")}
+
+    @r.post("/ordenes-voz")
+    async def ordenes_voz(p: dict):
+        """El botón flotante 🎙️ «Darle órdenes a mi secretaria»: nota de voz → ella le lee lo que entendió."""
+        f = await lib.ficha(p["cliente_id"])
+        if not f:
+            raise HTTPException(404, "Cliente no registrado")
+        buzon.poner(f.movil, "cliente", f"🎙️ (nota de voz) {p['texto']}")
+        res = await buzon.http.post("/secretaria/ordenes-voz", json={"cliente_id": f.cliente_id, "texto": p["texto"]})
+        d = res.json() if res.status_code == 200 else {"respuesta": f"(error: {res.text[:200]})"}
+        buzon.poner(f.movil, "secretaria", f"🔊 (nota de voz) {d.get('respuesta', '')}", botones=d.get("botones"))
+        return d
 
     @r.post("/vendedor/whatsapp")
     async def whatsapp_vendedor(p: dict):
@@ -358,12 +390,14 @@ def crear_app() -> FastAPI:
         mensajes, urgente, detalle_extra = [], False, []
         if dice:
             guion.append(f"👤 «{dice}»")
-            if es_emergencia(dice):
+            if es_emergencia(dice, f.rubro):
                 urgente = True
-                guion.append("🚨 Dijo EMERGENCIA: desvío inmediato al celular del cliente.")
-                detalle_extra.append(f"EMERGENCIA: «{dice}» (le pasé la llamada)")
-                await buzon.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "nombre": nombre,
-                                                             "motivo": dice, "celular": f.movil})
+                guion.append("🚨 Posible EMERGENCIA: se le AVISA al instante por WhatsApp con quién llama y qué dijo. "
+                             "No se le pasa la llamada (el cliente decide si devuelve).")
+                detalle_extra.append(f"POSIBLE EMERGENCIA: «{dice}» (le avisé al instante)")
+                if not p.get("_ya_avisado"):
+                    await buzon.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "nombre": nombre,
+                                                                 "numero": numero, "motivo": dice, "celular": f.movil})
             else:
                 urgente = bool(p.get("urgente"))
                 quien = f.profesional or f.nombre
@@ -386,6 +420,11 @@ def crear_app() -> FastAPI:
         await buzon.enviar("secretaria_resumen", {"cliente_id": f.cliente_id, "nombre": nombre, "numero": numero,
                                                   "duracion_s": segundos, "recados_entregados": entregados,
                                                   "mensajes": mensajes, "minutos_quedan": saldo.queda_s // 60})
+        from . import respuestas
+        for m in mensajes:   # ¿dejó preguntas? → «Doctor, ¿qué le respondo a la señora X cuando llame?»
+            if await respuestas.anotar(lib, buzon, f, nombre, numero, m["mensaje"], ahora()):
+                guion.append("🤖 Su mensaje trae preguntas: le escribo al cliente «¿Qué le respondo cuando "
+                             "vuelva a llamar?»")
         guion.append(f"Duró {_dur(segundos)}; se descontaron {_dur(minutos.a_cobrar(segundos))}. "
                      f"Le quedan {minutos.decir_tiempo(saldo.queda_s)}.")
         if cruzo:
@@ -420,7 +459,7 @@ def crear_app() -> FastAPI:
             llamadas_voz.pop(L.id, None)
             res = await llamada({"cliente_id": f.cliente_id, "numero": L.numero, "nombre": L.nombre,
                                  "mensaje": " ".join(L.mensajes), "clave": L.clave, "urgente": L.urgente,
-                                 "segundos": max(1, int(time.monotonic() - L.inicio))})
+                                 "_ya_avisado": L.urgente, "segundos": max(1, int(time.monotonic() - L.inicio))})
             L.dialogo.append({"de": "sistema", "texto": res["guion"][-1]})
 
         if L is None:                                    # suena el teléfono: contesta
@@ -489,10 +528,20 @@ def crear_app() -> FastAPI:
                 res = await buzon.http.post("/secretaria/whatsapp", json={"cliente_id": f.cliente_id, "texto": texto})
                 resp = res.json().get("respuesta") if res.status_code == 200 else "No le entendí bien, ¿me lo repite?"
                 L.dice_ella(f"{resp} ¿Algo más?")
-        elif es_emergencia(texto):
+        elif es_emergencia(texto, f.rubro) and not L.urgente:
+            # Héctor 15-dic: no se pasa la llamada; se avisa al instante y el cliente decide.
             L.mensajes.append(texto)
             L.urgente = True
-            await colgar(L, f"Entiendo, es una emergencia. Le paso de inmediato {con_quien}. No cuelgue, por favor.")
+            await buzon.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "nombre": L.nombre,
+                                                         "numero": L.numero, "motivo": texto, "celular": f.movil})
+            if L.nombre:
+                L.paso = "mas"
+                L.dice_ella(f"Entiendo. Le aviso ahora mismo {a_quien} con su mensaje; si puede, le devuelve la "
+                            "llamada. ¿Algo más?")
+            else:
+                L.paso = "nombre"
+                L.dice_ella(f"Entiendo. Le aviso ahora mismo {a_quien} con su mensaje. ¿Me dice su nombre y "
+                            "apellido, para que le devuelva la llamada?")
         elif L.paso == "nombre":
             n = ls.leer_nombre(texto)
             if not n:
@@ -501,12 +550,25 @@ def crear_app() -> FastAPI:
                 L.nombre, L.paso = n, "apellido"
                 L.dice_ella(f"Gracias, {n}. ¿Y su apellido, por favor?")
             else:
-                L.nombre = n
-                await tras_el_nombre(L)
+                L.nombre, L.paso = n, "confirmar"
+                L.dice_ella(ls.confirmar(n))
         elif L.paso == "apellido":
             ap = ls.leer_nombre(texto)
-            L.nombre = f"{L.nombre} {ap}".strip()
-            await tras_el_nombre(L)
+            L.nombre, L.paso = f"{L.nombre} {ap}".strip(), "confirmar"
+            L.dice_ella(ls.confirmar(L.nombre))
+        elif L.paso == "confirmar":
+            # Héctor 15-dic 17:08: siempre se confirma el nombre; si corrige, se repite hasta que diga sí.
+            r = ls.si_o_no(texto)
+            otro = ls.leer_nombre(re.sub(r"(?i)^\s*no[,.]?\s*(es\s+|soy\s+|me llamo\s+)?", "", texto))
+            if r is True:
+                L.dice_ella("Excelente.")
+                await tras_el_nombre(L)
+            elif len(otro.split()) >= 2 and ls._llano(otro) not in ("es correcto", "esta mal"):
+                L.nombre = otro
+                L.dice_ella(f"Lo corrijo: su nombre completo es {otro}. ¿Me lo confirma, por favor?")
+            else:
+                L.paso = "nombre"
+                L.dice_ella("Disculpe. ¿Me dice su nombre y apellido otra vez, por favor?")
         elif L.paso == "clave":
             L.clave = texto.strip(" .")
             await tras_el_nombre(L)
@@ -539,7 +601,7 @@ def crear_app() -> FastAPI:
             L.nombre = ""
         res = await llamada({"cliente_id": f.cliente_id, "numero": L.numero, "nombre": L.nombre,
                              "mensaje": " ".join(L.mensajes), "clave": L.clave, "urgente": L.urgente,
-                             "segundos": max(1, int(time.monotonic() - L.inicio))})
+                             "_ya_avisado": L.urgente, "segundos": max(1, int(time.monotonic() - L.inicio))})
         L.dialogo.append({"de": "sistema", "texto": "Colgó. " + res["guion"][-1]})
         return {"nuevo": L.dialogo[desde:], "terminada": True}
 
@@ -560,6 +622,12 @@ def crear_app() -> FastAPI:
             c = conversaciones[f.cliente_id]
             desde = len(c.dialogo)
             cs.responder(c, f, texto)
+            if c.orden:   # indicación del jefe al final de la configuración: la misma lógica que por WhatsApp
+                await lib.guardar_ficha(f)
+                res = await buzon.http.post("/secretaria/whatsapp", json={"cliente_id": f.cliente_id, "texto": c.orden})
+                resp = (res.json().get("respuesta") if res.status_code == 200 else "") or "No le entendí bien, ¿me lo repite?"
+                c.dice("secretaria", f"{resp} ¿Alguna otra indicación?")
+                f = await lib.ficha(f.cliente_id)
         await lib.guardar_ficha(f)
         if c.terminada and not p.get("_avisado"):
             from .configuracion import resumen as resumen_config

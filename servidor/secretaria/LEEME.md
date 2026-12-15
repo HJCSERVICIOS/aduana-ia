@@ -14,7 +14,7 @@ usa la misma central (Asterisk), el mismo portero de 0–6 s, el mismo motor de 
 Llaman al profesional → no contesta / ocupado → desvío al número de la central
  └─ Asterisk: "¿aló?" grabado + portero 0-6 s (sin IA, costo 0)
      ├─ robot / marcador → se cuelga (NO gasta minutos del plan)
-     ├─ emergencia / lista blanca → pasa al celular
+     ├─ lista blanca (pase directo) → pasa al celular
      ├─ spam conocido → troleo si también tiene Aduana; si no, se cuelga
      └─ persona real → servidor: ¿este número es de un cliente con Secretaria?
           ├─ sí y le quedan minutos → extensión "secretaria" (IA)
@@ -158,7 +158,7 @@ días. Todo en memoria; usa un QR que dice «SIMULADOR - NO PAGAR». Si se publi
 .env pide clave.
 
 **Llamada con voz** (panel 4): la secretaria contesta en voz alta y quien llama responde hablando,
-turno por turno (nombre → apellido → recados → motivo → "¿algo más?"; "emergencia" desvía; desde el
+turno por turno (nombre → apellido → recados → motivo → "¿algo más?"; "emergencia" avisa al instante sin pasar la llamada; desde el
 celular del cliente es el jefe y da órdenes). El 🎙️ graba en el navegador y el servidor lo transcribe
 con faster-whisper (`Dockerfile.simulador`, modelo `WHISPER_MODELO_SIMULADOR`, por defecto `small`, se
 descarga la primera vez). Si el servidor no tiene oído, usa el dictado del navegador. Si algo falla, el
@@ -221,11 +221,33 @@ La secretaria se lo dice a cada persona y toma su recado. A las 9 el aviso se ap
 
 ## Emergencias
 
-Si quien llama dice "emergencia" (o "urgencia", "no respira", "se desmayó", "accidente"...), la
-llamada pasa al celular del profesional en ese instante, sin pedir nombre, aunque el profesional
-haya elegido "no pasar llamadas". Dos seguros: el servidor busca las palabras en la transcripción
-(sin esperar a la IA) y la IA tiene orden de llamar a `emergencia` si entiende que lo es. "No es una
-emergencia" no cuenta. Se avisa además por WhatsApp (`secretaria_emergencia`).
+Siempre activas (no se apagan), con palabras generales ("emergencia", "accidente", "no respira") y un
+paquete por rubro en `emergencia.py` (abogado: "detención", "comisaría", "embargo"; ingeniero o
+arquitecto: "se cae el edificio", "derrumbe"; médico, psicólogo, contador, empresario...). Héctor
+15-dic: la llamada **NUNCA se pasa** (los cobradores lo explotarían). Se avisa al instante por WhatsApp
+(`secretaria_emergencia`) con quién llama, su número y qué dijo; el profesional decide si devuelve.
+A quien llama se le recuerda 106 / 116 / 105 si es una emergencia real.
+
+## «¿Qué le respondo?» y avisar de su parte
+
+Si quien llamó dejó un mensaje con preguntas, la secretaria le escribe al jefe: "Doctor, lo llamó la
+señora María del Carmen García a las 16:47: «…». ¿Qué le respondo cuando vuelva a llamar?"
+(`secretaria_que_respondo`, 10 s; +40 s si va como plantilla). Lo que conteste (texto o voz) queda como
+recado para esa persona. Luego: «llámala» → `secretaria_devolver_llamada` (la central la llama de su
+parte; mostrar el número del doctor sería suplantarlo; ~60 s estimados) o «por WhatsApp» →
+`secretaria_aviso_whatsapp`: UN texto corto desde el WhatsApp de la empresa (plantilla de servicio,
+40 s), sin audio, que termina con "comuníquese al teléfono o WhatsApp del doctor"; si responde, no se
+le contesta por ahí (`no_responder`). Código: `respuestas.py`.
+
+## Timbrazo y tarjeta de órdenes
+
+WhatsApp cobra lo que mandamos fuera de las 24 h desde el último mensaje del cliente (plantilla ≈
+S/0,10 = 40 s de sus minutos). Por eso a las 9 le damos un timbrazo (`secretaria_timbrazo`, la central
+llama y cuelga; segundo a los 60 min si no escribe) y, cuando escribe, va gratis su agenda y el pedido
+"dígame su agenda de hoy". Tarjeta "Darle órdenes a su secretaria" a las 9, 12, 3 y 6
+(`SECRETARIA_HORAS_TARJETA`), salvo que haya dado órdenes en las últimas 3 h o dijo «no» ese día.
+`POST /secretaria/ordenes-voz`: ella le lee lo que entendió (se cobra) y pregunta el apellido si falta
+o si tiene varios contactos con ese nombre.
 
 ## Recados por nombre y apellido
 
@@ -243,7 +265,9 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a
    `POST /secretaria/nota-voz?cliente_id=...` (cuerpo = audio), y los eventos `secretaria_*`
    (resumen, resumen_diario, agenda, recordatorio, cita, urgente, directo, minutos, configurada,
-   recarga_hecha) a su WhatsApp. `secretaria_recarga_pedida` y `secretaria_cambio_plan_pedido` → enlace de pago.
+   recarga_hecha, timbrazo, que_respondo, emergencia) a su WhatsApp; `secretaria_aviso_whatsapp` al
+   número de quien llamó (plantilla de servicio) y `secretaria_devolver_llamada` / `secretaria_timbrazo` a
+   la central (Asterisk originate, aún por programar). `secretaria_recarga_pedida` y `secretaria_cambio_plan_pedido` → enlace de pago.
 6. `SECRETARIA_NUMERO` (al que llama para configurarla) y `SECRETARIA_APP_URL` (descarga de la app).
 
 ## Falta (siguientes PRs)

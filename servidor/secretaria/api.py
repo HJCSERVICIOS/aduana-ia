@@ -58,6 +58,11 @@ class NuevoVendedor(BaseModel):
     trato: str = ""
 
 
+class OrdenVoz(BaseModel):
+    cliente_id: str
+    texto: str   # la nota de voz del jefe ya pasada a texto
+
+
 class MensajeVendedor(BaseModel):
     celular: str
     texto: str
@@ -217,6 +222,14 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         autorizar(x_token)
         ficha = await ficha_o_404(cliente_id)
         return Response(bienvenida.tarjeta_png(ficha, config.secretaria_numero or ""), media_type="image/png")
+
+    @r.get("/ordenes/{cliente_id}/tarjeta.png")
+    async def tarjeta_ordenes(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La tarjetita «Darle órdenes a su secretaria» con el trato del cliente."""
+        from .tarjeta_yape import tarjeta_ordenes as armar
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        return Response(armar(cobro.trato_tarjeta(ficha)), media_type="image/png")
 
     @r.get("/minutos")
     async def ver_minutos(cliente_id: str, x_token: str | None = Header(default=None)):
@@ -434,6 +447,37 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         autorizar(x_token)
         lib = libreta()
         ficha = await ficha_o_404(m.cliente_id)
+        ahora = datetime.now(LIMA)
+        ficha.ultimo_mensaje = ahora.isoformat()     # nos escribió: 24 h en las que WhatsApp no cobra
+        # Respondió al timbrazo: cualquier saludo ("hola", "buenos días") abre la conversación.
+        hoy_timbre = ficha.timbrazo[:10] == ahora.date().isoformat()
+        respondio_timbrazo = hoy_timbre and bool(re.match(
+            r"(hola|al[oó]|buen[oa]s?|buen d[ií]a|s[ií]|ok|aqu[ií]|dime|d[ií]game|qu[eé] pas)", m.texto.strip().lower()))
+        ficha.timbrazo = ""      # ya escribió: no hace falta el segundo timbrazo
+        await lib.guardar_ficha(ficha)
+        if respondio_timbrazo:   # le dimos el timbrazo y escribió: ahora le pedimos su agenda, ya gratis
+            from .resumen import agenda_de_hoy, enviar_tarjeta_ordenes
+            await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
+            pedido = (f"{aviso_voz.vocativo(ficha)}, buenos días. Por favor, dígame su agenda de hoy: sus "
+                      "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
+            agenda_txt = await agenda_de_hoy(lib, ficha, ahora.date()) if ficha.activa("agenda_manana") else ""
+            return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
+        from . import respuestas
+        r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
+        if r_:   # «llámala / por WhatsApp / no»: cómo avisarle a quien llamó lo que el jefe respondió
+            return r_
+        if m.texto.strip() == "👍 Todo bien":
+            return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}
+        if m.texto.strip() == "⏱️ Mis minutos":
+            m.texto = "minutos"
+        if re.fullmatch(r"(s[ií]|si+|sí por favor|si por favor|ok|claro|dale|🎙️ dar órdenes)[.!]*", m.texto.strip().lower()):
+            from .resumen import enviar_tarjeta_ordenes
+            await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
+            return {"respuesta": "", "ya_enviado": True}
+        if re.fullmatch(r"(no+|no gracias|ahora no|nada)[.!]*", m.texto.strip().lower()):
+            ficha.ordenes_no = ahora.date().isoformat()
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": "Entendido. Si me necesita, aquí estoy."}
         o = interpretar(m.texto[:MAX_TEXTO + 100])
         if o.tipo == "recado":
             rec = await lib.crear_recado(Recado(id="", cliente_id=ficha.cliente_id, **o.datos))
@@ -505,6 +549,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if o.tipo in ("resumen", "agenda"):
             armar = resumen_del_dia if o.tipo == "resumen" else agenda_de_hoy
             return {"respuesta": await armar(lib, ficha, datetime.now(LIMA).date())}
+        # ¿Es la respuesta a «¿qué le respondo a la señora X?»? (solo si no es otra orden conocida)
+        from .ordenes_simples import interpretar as sin_ia
+        if not sin_ia(m.texto, ahora):
+            r_ = await respuestas.responder(lib, avisos(), ficha, m.texto[:MAX_TEXTO], ahora)
+            if r_:
+                return r_
         # Texto libre: lo entiende Gemini, igual que una nota de voz.
         return await _ordenes_con_ia(ficha, texto=m.texto[:2000])
 
@@ -540,6 +590,83 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                  "sentencia está para el jueves; yo la llamo el viernes»."}
         hechas = await aplicar(libreta(), ficha, ordenes)
         return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
+
+    async def _nombres_conocidos(lib, ficha: Ficha) -> list[str]:
+        """Sus contactos: agenda de contactos, pases directos, recados y quienes llamaron en 90 días."""
+        from datetime import timedelta
+        nombres = list(ficha.contactos) + [p.get("nombre", "") for p in ficha.pase_directo]
+        nombres += [x.para_nombre for x in await lib.recados(ficha.cliente_id)]
+        nombres += [x.nombre for x in await lib.llamadas_desde(ficha.cliente_id, datetime.now(LIMA) - timedelta(days=90))
+                    if x.nombre and x.nombre != "usted"]
+        vistos, salida = set(), []
+        for n in nombres:
+            clave = " ".join(n.lower().split())
+            if n and nombre_completo(n) and clave not in vistos:
+                vistos.add(clave)
+                salida.append(" ".join(n.split()))
+        return salida
+
+    @r.post("/ordenes-voz")
+    async def ordenes_voz(o: OrdenVoz, x_token: str | None = Header(default=None)):
+        """El jefe le habla a su secretaria (botón o tarjeta «Darle órdenes»). Ella entiende, pregunta el
+        apellido si falta o si hay varios con ese nombre, y le LEE todo lo que anotó (Héctor 15-dic: para
+        que no diga después que no funciona). Esa lectura descuenta minutos."""
+        from .ordenes import Orden
+        from .ordenes_simples import interpretar as sin_ia
+        autorizar(x_token)
+        lib = libreta()
+        ficha = await ficha_o_404(o.cliente_id)
+        ahora = datetime.now(LIMA)
+        trato = aviso_voz.vocativo(ficha)
+        texto = " ".join((o.texto or "").split())[:MAX_TEXTO]
+        esperando = estado.setdefault("_falta_apellido", {})
+        pend = esperando.pop(ficha.cliente_id, None)
+        if pend:
+            ordenes, corto = pend
+            dicho = re.sub(r"(?i)^(es|se llama|su apellido es|el apellido es|apellido)\s+", "", texto).strip(" .")
+            completo = dicho if mismo_nombre(dicho, corto) and nombre_completo(dicho) else f"{corto} {dicho}".strip()
+            completo = " ".join(w[:1].upper() + w[1:] for w in completo.split())
+            for x in ordenes:
+                if x.nombre == corto:
+                    x.nombre = completo
+        else:
+            from . import respuestas
+            ordenes = sin_ia(texto, ahora)
+            r_ = await respuestas.responder(lib, avisos(), ficha, texto, ahora, libre=not ordenes)
+            if r_:   # respondió a «¿qué le respondo a la señora X?» o eligió cómo avisarle
+                return r_
+            if not ordenes and config.google_api_key:
+                ordenes = await voz.interpretar(config.google_api_key, ficha, ahora, texto=texto)
+            if not ordenes:
+                pregunta = (f"{trato}, no le entendí bien. Por ejemplo: «dile a la señora Juana Pérez que venga mañana "
+                            "a las 4», «me va a llamar mi hermana Pepita García» o «recuérdame llamar a Pedro Ruiz a las 3».")
+                return {"respuesta": pregunta, "voz": pregunta}
+        conocidos = await _nombres_conocidos(lib, ficha)
+        for x in ordenes:
+            if not isinstance(x, Orden) or not x.nombre or nombre_completo(x.nombre):
+                continue
+            iguales = [n for n in conocidos if mismo_nombre(n, x.nombre)]
+            if len(iguales) == 1:
+                x.nombre = iguales[0]
+                continue
+            esperando[ficha.cliente_id] = (ordenes, x.nombre)
+            pregunta = f"{trato}, ¿cuál es el apellido de {x.nombre}?"
+            if len(iguales) > 1:
+                pregunta += (f" En sus contactos tiene {len(iguales)} personas llamadas {x.nombre}: "
+                             + ", ".join(iguales[:5]) + ".")
+            await minutos.cobrar_lectura(lib, ficha, pregunta, ahora, "pregunta de su secretaria")
+            return {"respuesta": pregunta, "voz": pregunta}
+        hechas = await aplicar(lib, ficha, ordenes, ahora)
+        lectura = (f"{trato}, esto es lo que entendí y dejé anotado:\n" + "\n".join(f"• {h}" for h in hechas)
+                   + "\nSi algo está mal, dígamelo y lo corrijo.")
+        _, avisar, seg = await minutos.cobrar_lectura(lib, ficha, lectura, ahora)
+        estado.setdefault("_ultima_orden", {})[ficha.cliente_id] = ahora
+        if avisar:
+            s = await minutos.saldo(lib, ficha)
+            await avisos().enviar("secretaria_minutos", {
+                "cliente_id": ficha.cliente_id, "minutos_quedan": s.queda_s // 60,
+                "texto": await minutos.mensaje_minutos_bajos(lib, ficha, s, aviso_voz.vocativo(ficha))})
+        return {"respuesta": lectura, "voz": lectura, "segundos": seg}
 
     @r.post("/nota-voz")
     async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):

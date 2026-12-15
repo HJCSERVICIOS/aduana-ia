@@ -49,6 +49,10 @@ class Ficha:
     # Saludo exacto. Vacío = "Buenos días, soy la secretaria del doctor Pedro Pérez." (con la profesión)
     saludo: str = ""
     rubro: str = "otro"         # profesión: ver profesiones.py (medico, psicologo, abogado, ingeniero...); "otro" = ninguna
+    ultimo_mensaje: str = ""    # ISO: la última vez que el cliente nos escribió (ventana de 24 h de WhatsApp = gratis)
+    timbrazo: str = ""          # AAAA-MM-DD: ese día le dimos el timbrazo y esperamos que escriba
+    ordenes_no: str = ""        # AAAA-MM-DD: ese día dijo «no» a «¿necesita dar órdenes?» → no se le insiste
+    profesion: str = ""         # como la dijo el cliente, cualquiera ("enfermera", "nutricionista"); "" = no tiene
     nombre: str = ""            # "María Suárez"
     tratamiento: str = ""       # señor | señora | señorita | doctora | ingeniero... | "nombre" (solo el nombre)
     genero: str = "m"           # "m" | "f": doctor/doctora, ingeniero/ingeniera
@@ -72,6 +76,10 @@ class Ficha:
     # Pase directo: estas personas van al celular sin pasar por la secretaria ni gastar IA.
     # [{"nombre": "Luisa (esposa)", "numero": "987654321"}]. Sin número: se reconoce por nombre.
     pase_directo: list[dict] = field(default_factory=list)
+    # Mensajes con preguntas que esperan la respuesta del jefe (respuestas.py):
+    # [{"nombre": "María del Carmen García", "numero": "9...", "mensaje": "...", "fecha": ISO,
+    #   "respuesta": "" | lo que dijo el jefe (ya es recado; falta decidir si se le avisa ya)}]
+    por_responder: list[dict] = field(default_factory=list)
     # Agenda de contactos del profesional (de la app o de vCards por WhatsApp): {"Carmen Suárez": "987..."}
     contactos: dict[str, str] = field(default_factory=dict)
     # Clave del jefe: el profesional la dice al llamar para dar órdenes (el número se puede falsificar)
@@ -143,7 +151,7 @@ class Cita:
 
 # Cuánto antes se avisa cada tipo de pendiente (Héctor 15-dic): una llamada se hace en 10 minutos;
 # ir a un lugar necesita una hora por el tráfico.
-AVISO_ANTES_MIN = {"llamar": 10, "ir": 60, "hacer": 30}
+AVISO_ANTES_MIN = {"llamar": 10, "ir": 60, "hacer": 60}   # Héctor: llamadas 10 min, compromisos 1 hora
 
 
 @dataclass

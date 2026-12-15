@@ -314,7 +314,7 @@ def test_ruteo_jefe_y_pase_directo():
 
 def test_resumen_diario_y_agenda():
     from secretaria.modelos import LlamadaDia, Tarea
-    from secretaria.resumen import agenda_de_hoy, resumen_del_dia
+    from secretaria.resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
 
     f, lib = ficha(), LibretaMemoria([ficha()])
     hoy = MARTES.date()
@@ -332,17 +332,18 @@ def test_resumen_diario_y_agenda():
         texto = await resumen_del_dia(lib, f, hoy)
         assert "3 llamada(s) y 1 robot(s)" in texto and "09:12 Carmen Suárez — recado" in texto
         assert "987654321" not in texto                        # a nombre propio, no por número
-        assert "10:00 999888777 (no dijo su nombre) — pasó directo a tu celular [sin costo]" in texto
-        assert "Carmen Suárez — recado entregado [1 min 35 s]" in texto
-        assert "hoy usó 2 min 15 s en 2 llamada(s)" in texto
-        assert "2 min 15 s de 45 min. Le quedan 42 min 45 s" in texto
-        assert "Sin costo para usted:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
+        assert "10:00 999888777 (no dijo su nombre) — pasó directo a tu celular" in texto
+        assert "min" not in texto                      # Héctor 15-dic: el resumen es solo llamadas y mensajes
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
-        assert "Buenos días, señor. Hoy martes 15 de diciembre no tiene citas" in await agenda_de_hoy(lib, f, hoy)
+        cuenta = await cuenta_de_minutos(lib, f, await lib.llamadas_del_dia("abogado-1", hoy))   # va aparte
+        assert "09:12 Carmen Suárez: 1 min 35 s" in cuenta and "hoy usó 2 min 15 s en 2 llamada(s)" in cuenta
+        assert "2 min 15 s de 45 min. Le quedan 42 min 45 s" in cuenta
+        assert "Sin costo para usted:" in cuenta and "1 robot(s)/spam colgados" in cuenta and "1 pase(s) directo(s)" in cuenta
+        assert "Buenos días, señor. Hoy martes 15 de diciembre no tiene compromisos" in await agenda_de_hoy(lib, f, hoy)
         manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
         assert "📞 llamar a Carmen" in manana
         assert await lib.marcar_tareas_hechas("abogado-1", "Carmen") == 1
-        assert "no tiene citas" in await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
+        assert "no tiene compromisos" in await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
     correr(flujo())
 
 
@@ -367,6 +368,7 @@ def test_programador_manda_una_sola_vez():
     for minuto in (miercoles.replace(hour=7, minute=29), miercoles.replace(hour=7, minute=30),
                    miercoles.replace(hour=7, minute=30, second=40), miercoles.replace(hour=20)):
         correr(revisar(lib, Avisos(), minuto, ya))
+    # sin ventana abierta, los minutos no van en un mensaje aparte (costaría otra plantilla): botón «Mis minutos»
     assert enviados == ["secretaria_agenda", "secretaria_resumen_diario"]
 
 
@@ -382,7 +384,9 @@ def test_palabra_emergencia():
     assert not es_emergencia("quiero agendar una cita") and not es_emergencia("")
 
 
-def test_emergencia_pasa_la_llamada_aunque_no_haya_dado_su_nombre():
+def test_emergencia_avisa_pero_no_pasa_la_llamada():
+    """Héctor 15-dic 16:56: los cobradores dirían "emergencia" para que les contesten. Solo se avisa."""
+    from secretaria.emergencia import es_emergencia
     from secretaria.llamada import SesionSecretaria
 
     class Avisos:
@@ -393,30 +397,21 @@ def test_emergencia_pasa_la_llamada_aunque_no_haya_dado_su_nombre():
             self.eventos.append(evento)
 
     class Transporte:
-        def __init__(self):
-            self.refer = None
+        refer = None
 
         async def sip_refer(self, datos):
             self.refer = datos
-            return None
-
-    import secretaria.llamada as ll
-    original = ll.asyncio.sleep
-
-    async def sin_espera(_s):
-        return None
 
     s = SesionSecretaria(cfg=None, libreta=LibretaMemoria([ficha()]), avisos=Avisos())
-    s.ficha, s.numero, s.transport = ficha(movil="977725034", transferir="nadie"), "955000111", Transporte()
-    ll.asyncio.sleep = sin_espera
-    try:
-        correr(s.emergencia("es una emergencia, mi esposo"))
-        correr(s.emergencia("otra vez"))                      # no se transfiere dos veces
-    finally:
-        ll.asyncio.sleep = original
-    assert s.transport.refer["toEndPoint"] == "sip:profesional-abogado-1@127.0.0.1"
-    assert s.transferida and s.urgente and s.avisos.eventos == ["secretaria_emergencia"]
-
+    s.ficha, s.numero, s.transport = ficha(movil="977725034"), "955000111", Transporte()
+    correr(s.emergencia("es una emergencia, mi esposo"))
+    correr(s.emergencia("otra vez"))                      # una sola alerta
+    assert s.transport.refer is None and not getattr(s, "transferida", False)
+    assert s.urgente and s.avisos.eventos == ["secretaria_emergencia"]
+    # paquete de palabras según la profesión, sin decir "emergencia"
+    assert es_emergencia("oiga, se está cayendo el edificio", "ingeniero")
+    assert es_emergencia("a mi hijo lo detuvieron anoche", "abogado") and es_emergencia("mi perro se cayó")
+    assert es_emergencia("hay una orden de captura", "abogado") and not es_emergencia("hay una orden de captura", "medico")
 
 
 # ---------- perfiles por profesión y aviso de voz ----------
@@ -528,7 +523,7 @@ def test_trato_elegido_por_el_cliente():
     assert tr.aplicar(f, profesion="psicóloga", tratamiento="doctora").endswith("de la doctora María Suárez.")
     assert "doctora" in tr.opciones(f) and "solo mi nombre" in tr.opciones(f)
     try:
-        tr.aplicar(f, tratamiento="capitán")
+        tr.aplicar(f, tratamiento="el gran jefe de todos")
         assert False
     except ValueError as e:
         assert "señorita" in str(e)
@@ -584,7 +579,7 @@ def test_ordenes_con_hora_y_lugar():
             Orden("llamar", texto="llamar al banco", hora="07:00"),
         ], ahora)
         assert "hoy a las 3 de la tarde" in r[0] and "a las 2:50 de la tarde" in r[0]
-        assert "Vivaldi de Miraflores" in r[1] and "a las 12 del mediodía" in r[1] and "tráfico" in r[1]
+        assert "Vivaldi de Miraflores" in r[1] and "a las 12 del mediodía" in r[1] and "una hora antes" in r[1]
         assert "ya pasó" in r[2]
         tareas = await lib.tareas_entre("abogado-1", ahora.date(), ahora.date())
         assert [(t.tipo, t.hora) for t in tareas] == [("llamar", "15:00"), ("ir", "13:00")]
@@ -593,9 +588,10 @@ def test_ordenes_con_hora_y_lugar():
 
 def test_recordatorios_descuentan_y_se_borran_al_pasar_la_hora():
     from secretaria.modelos import Tarea
-    from secretaria.resumen import resumen_del_dia, revisar
+    from secretaria.resumen import cuenta_de_minutos, revisar
 
-    f = ficha(hora_agenda="09:00", tratamiento="doctor")
+    # nos escribió hace un rato: ventana de 24 h abierta, WhatsApp no cobra (fuera de ella serían +40 s c/u)
+    f = ficha(hora_agenda="09:00", tratamiento="doctor", ultimo_mensaje=(LUNES_8AM - timedelta(hours=1)).isoformat())
     lib = LibretaMemoria([f])
     hoy = LUNES_8AM.date()
     enviados = []
@@ -615,14 +611,14 @@ def test_recordatorios_descuentan_y_se_borran_al_pasar_la_hora():
         assert eventos == ["secretaria_agenda", "secretaria_recordatorio", "secretaria_recordatorio"]
         agenda_txt, ir, llamar = (t for _, t in enviados)
         assert agenda_txt.index("13:00") < agenda_txt.index("15:00")            # en orden de hora
-        assert ir.startswith("🚗 Doctor, tiene almuerzo con Ernesto García en Vivaldi de Miraflores a la 1 de la tarde")
+        assert ir.startswith("🗓️ Doctor, tiene almuerzo con Ernesto García en Vivaldi de Miraflores a la 1 de la tarde")
         assert llamar == "📞 Doctor, recuerde llamar a la señora Carmen Suárez a las 3 de la tarde."
         # Pasada la hora, salen de la cola solos.
         assert await lib.tareas_entre("abogado-1", hoy, hoy) == []
         # Los 3 avisos descontaron 10 s cada uno y salen en el resumen.
         assert await lib.segundos_usados("abogado-1") == 30
-        texto = await resumen_del_dia(lib, f, hoy)
-        assert "3 recordatorio(s) por WhatsApp (30 s)" in texto and "0 llamada(s)" in texto
+        texto = await cuenta_de_minutos(lib, f, await lib.llamadas_del_dia("abogado-1", hoy))
+        assert "3 recordatorio(s) por WhatsApp (30 s)" in texto
     correr(flujo())
 
 
@@ -662,10 +658,12 @@ def test_configurar_por_voz():
     saludo = configuracion.elegir_trato(f, profesion="médica", genero="f", tratamiento_elegido="título",
                                         nombre="María Suárez")
     assert saludo == "Buenos días, soy la asistente virtual de la doctora María Suárez."
-    assert configuracion.activar(f, "citas", False) == "❌ Agendar citas en su horario"
-    configuracion.activar(f, "pasar_llamadas", False)
+    assert configuracion.activar(f, "citas", False) == "❌ Agendar citas"
     configuracion.activar(f, "aviso_inmediato", True)
-    assert f.transferir == "nadie" and f.modo_aviso == "inmediato" and f.aviso_voz
+    assert f.modo_aviso == "inmediato" and f.aviso_voz
+    g = ficha(rubro="ingeniero")                          # Héctor: el ingeniero agenda reuniones, no citas
+    assert "reuniones" in configuracion.oferta(configuracion.POR_CLAVE["citas"], g)
+    assert "de su plan" not in " ".join(configuracion.oferta(h, g) for h in configuracion.HABILIDADES)
     assert not f.activa("citas") and f.activa("recordatorios")      # lo no preguntado queda activo
     assert "NO agendas citas" in instrucciones(f)
     texto = configuracion.resumen(f)
@@ -1008,9 +1006,14 @@ def test_simulador_recorrido_completo():
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
-        for t in ("soy ingeniera", "Ana", "Ríos", "ingeniera", "sí", "todas"):
+        for t in ("soy ingeniera", "Ana", "Ríos", "sí", "ingeniera", "sí", "todas",
+                  "María del Carmen tiene cita médica el jueves a las 10", "no, nada más"):
             r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
         assert r["terminada"]
+        textos = " ".join(x["texto"] for x in r["dialogo"])
+        assert "Indique su profesión" in textos and "Anotado: Ana Ríos. ¿Es correcto?" in textos
+        assert "¿Me dice su nombre" not in textos and "reuniones" in textos and "No le paso la llamada" in textos
+        assert "María del Carmen tiene cita" in textos
         c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
         g = c.post("/simulador/llamada", json={"cliente_id": "cli-1", "numero": "944333222", "nombre": "Carmen Suárez",
                                                 "segundos": 75, "mensaje": "que me llame"}).json()["guion"]
@@ -1148,8 +1151,11 @@ def test_simulador_llamada_con_voz_turno_a_turno():
     assert "¿Me dice su nombre" in r["nuevo"][-1]["texto"]
     hablar = lambda t: c.post("/simulador/conversa", json={"cliente_id": "cli-1", "id": r["id"], "texto": t}).json()  # noqa: E731
     assert "apellido" in hablar("Soy Carmen")["nuevo"][-1]["texto"]
-    dichos = [x["texto"] for x in hablar("Suárez")["nuevo"]]
-    assert any("sale el martes" in x for x in dichos) and "motivo" in dichos[-1]
+    assert hablar("Suárez")["nuevo"][-1]["texto"] == "Señora Carmen Suárez, ¿es correcto su nombre?"
+    assert "Lo corrijo: su nombre completo es Clara Suárez" in hablar("No, es Clara Suárez")["nuevo"][-1]["texto"]
+    assert "Carmen Suárez" in hablar("no, Carmen Suárez")["nuevo"][-1]["texto"]
+    dichos = [x["texto"] for x in hablar("sí, correcto")["nuevo"] if x["de"] == "secretaria"]
+    assert dichos[0] == "Excelente." and any("sale el martes" in x for x in dichos) and "motivo" in dichos[-1]
     assert "le paso su mensaje" in hablar("Que el doctor me llame por favor")["nuevo"][-1]["texto"]
     fin = hablar("no, nada más, gracias")
     assert fin["terminada"] and fin["nuevo"][-1]["de"] == "sistema"
@@ -1159,7 +1165,9 @@ def test_simulador_llamada_con_voz_turno_a_turno():
     r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "955000111"}).json()
     hablar("Rosa Díaz")
     em = hablar("es una emergencia, mi esposo está mal")
-    assert em["terminada"] and any("de inmediato" in x["texto"] for x in em["nuevo"])
+    assert not em["terminada"] and any("Le aviso ahora mismo" in x["texto"] for x in em["nuevo"])   # no se pasa
+    assert any("POSIBLE EMERGENCIA" in m["texto"] for m in c.get("/simulador/estado").json()["chats"]["987654321"])
+    hablar("no, gracias")
     # el jefe da órdenes por voz
     r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "987654321"}).json()
     assert "órdenes" in r["nuevo"][-1]["texto"]
@@ -1179,3 +1187,110 @@ def test_simulador_oye_el_audio_del_celular(monkeypatch):
     assert c.post("/simulador/oir", content=b"").status_code == 413
     pagina = c.get("/simulador")
     assert pagina.headers["permissions-policy"] == "microphone=(self)"
+
+
+def test_ordenes_por_voz_lee_lo_que_entendio_y_pide_apellido():
+    """Héctor 15-dic 17:00: «dile a la señora Juana que venga mañana a las 4» y tiene 2 Juanas → ¿apellido?"""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria.api import crear_router
+
+    f = ficha(tratamiento="doctor", contactos={"Juana Pérez": "911111111", "Juana Ríos": "922222222",
+                                               "María Gómez": "933333333"})
+    lib = LibretaMemoria([f])
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib}, lambda t: None, lambda: None))
+    c = TestClient(app)
+    hablar = lambda t: c.post("/secretaria/ordenes-voz", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    r = hablar("Dile a la señora Juana que venga mañana a las 4 de la tarde")
+    assert "¿cuál es el apellido de Juana?" in r["respuesta"] and "Juana Pérez, Juana Ríos" in r["respuesta"]
+    r = hablar("Pérez")
+    assert "esto es lo que entendí" in r["respuesta"] and "Juana Pérez" in r["respuesta"] and r["segundos"] >= 5
+    # una sola María en contactos: se completa sola; "que me llame" = cuando llame, se la paso
+    r = hablar("Dile a la señora María que recoja sus pruebas de laboratorio el jueves y que me llame mañana a las 3 de la tarde")
+    assert "María Gómez" in r["respuesta"] and "le paso la llamada" in r["respuesta"]
+    assert any(p["nombre"] == "María Gómez" and p.get("hasta") for p in lib.fichas["abogado-1"].pase_directo)
+    r = hablar("Me va a llamar mi hermana Pepita García")
+    assert "Cuando llame Pepita García hoy, le paso la llamada" in r["respuesta"]
+    usados = correr(lib.segundos_usados("abogado-1"))
+    assert usados > 0                                   # la lectura y la pregunta se descuentan
+
+
+def test_timbrazo_y_tarjeta_de_ordenes():
+    """9 am fuera de la ventana: timbrazo; 60 min sin escribir: segundo; escribe «hola»: le pido su agenda."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria.api import crear_router
+    from secretaria.resumen import revisar
+
+    f = ficha(tratamiento="doctor", configurada=True, movil="977725034")
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    ya = set()
+    nueve = LUNES_8AM.replace(hour=9)
+    for minuto in (nueve, nueve.replace(minute=30), nueve.replace(hour=10), nueve.replace(hour=10, minute=1)):
+        correr(revisar(lib, Avisos(), minuto, ya))
+    timbres = [d for e, d in eventos if e == "secretaria_timbrazo"]
+    assert len(timbres) == 2 and "información importante" in timbres[1]["si_contesta"]
+    assert not [e for e, _ in eventos if e.startswith("secretaria_pregunta")]   # el timbrazo no paga WhatsApp
+    # hoy ya timbró dos veces: escribe «hola» → tarjeta + pedido de agenda (gratis: ventana abierta)
+    lib.fichas["abogado-1"].timbrazo = datetime.now(LIMA).isoformat()
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    r = TestClient(app).post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": "Hola"}).json()
+    assert "dígame su agenda de hoy" in r["respuesta"] and eventos[-1][0] == "secretaria_tarjeta_ordenes"
+    assert lib.fichas["abogado-1"].ultimo_mensaje
+
+
+def test_que_le_respondo_y_aviso_por_whatsapp_o_llamada():
+    """Héctor 15-dic 22:11–22:15: mensaje con preguntas → «¿qué le respondo?»; su respuesta = recado;
+    «por WhatsApp» = UN texto corto desde la empresa (sin audio); «llámala» = la central la llama."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import respuestas
+    from secretaria.api import crear_router
+
+    f = ficha(tratamiento="doctor", configurada=True, movil="977725034", ultimo_mensaje=datetime.now(LIMA).isoformat())
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    ahora = datetime.now(LIMA)
+    assert not correr(respuestas.anotar(lib, Avisos(), f, "María del Carmen García", "955555555",
+                                        "Gracias por todo", ahora))           # sin preguntas: no molesta
+    assert correr(respuestas.anotar(lib, Avisos(), f, "María del Carmen García", "955555555",
+                                    "¿Ya está lista mi receta? ¿A qué hora puedo pasar?", ahora))
+    e, d = eventos[-1]
+    assert e == "secretaria_que_respondo" and "la señora María del Carmen García" in d["texto"]
+    assert "¿Qué le respondo cuando vuelva a llamar?" in d["texto"]
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    c = TestClient(app)
+    wa = lambda t: c.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    r = wa("Dígale que su cita de mañana a las 4 está confirmada, que venga 20 minutos antes")
+    assert "le diré: «Su cita de mañana a las 4 está confirmada" in r["respuesta"] and "📞 Llámala" in r["botones"]
+    assert [x.texto for x in correr(lib.recados("abogado-1")) if x.para_nombre == "María del Carmen García"]
+    r = wa("💬 Por WhatsApp")
+    e, d = eventos[-1]
+    assert e == "secretaria_aviso_whatsapp" and d["numero"] == "955555555" and "voz" not in d
+    assert "secretaria virtual del doctor" in d["texto"] and "977 725 034" in d["texto"]
+    assert "responda" not in d["texto"].lower()
+    assert not lib.fichas["abogado-1"].por_responder
+    # otra pregunta, ahora por voz, y «llámala»
+    correr(respuestas.anotar(lib, Avisos(), f, "Juan Ríos", "966666666", "¿Cuándo sale mi sentencia?", ahora))
+    hablar = lambda t: c.post("/secretaria/ordenes-voz", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    r = hablar("Que sale el martes")
+    assert "Cuando llame el señor Juan Ríos le diré: «Sale el martes»" in r["respuesta"]
+    r = hablar("Llámalo")
+    e, d = eventos[-1]
+    assert e == "secretaria_devolver_llamada" and "Le llamo de parte del doctor" in d["dice"]
+    usados = correr(lib.segundos_usados("abogado-1"))
+    assert usados >= respuestas.SEGUNDOS_DEVOLVER + 40              # todo se cobra

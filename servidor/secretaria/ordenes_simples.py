@@ -6,6 +6,9 @@ Sirve para lo que más se dice:
   "tengo que ir a la clínica San Pablo el lunes a las 8"
   "pase directo a mi esposa Luisa Pérez 987654321"   /   "quita el pase directo de Luisa Pérez"
   "hoy no atiendo, estoy en Chiclayo hasta las 6 pm"  (aviso para todos, con hora de fin)
+  "dile a la señora María que recoja sus pruebas y que me llame mañana a las 3"  (recado + se la paso)
+  "me va a llamar mi hermana Pepita García"  (cuando llame, se la paso)
+  "María del Carmen tiene cita médica el jueves a las 10"  (compromiso en su agenda)
 En el simulador reemplaza a Gemini; en la VPS ahorra llamadas a Gemini en las órdenes de siempre.
 """
 
@@ -93,6 +96,29 @@ def interpretar(texto: str, ahora: datetime) -> list[Orden]:
             or re.search(r"si\s+(?:me\s+)?llama(?:\s+(?:el|la))?\s+(.+?)[, ]+\s*(?:dile|dígale|dele|avísale|avísele|comunícale)\s+que\s+(.+)", f, re.I)
         if m:
             ordenes.append(Orden("recado", nombre=_nombre(m.group(1)), texto=m.group(2).strip(" .")))
+            continue
+        # "dile a la señora María que recoja sus pruebas el jueves y que me llame mañana a las 3 de la tarde"
+        m = re.search(r"\b(?:dile|d[ií]gale|av[ií]sale|av[ií]sele|com[uú]nicale|com[uú]n[ií]quele)\s+(?:a\s+)?"
+                      r"(?:(?:la|el)\s+)?(?:(?:se[nñ]ora|se[nñ]or|se[nñ]orita|doctora?|ingenier[oa]|mi\s+\w+)\s+)?"
+                      r"(.+?)\s+que\s+(.+)", f, re.I)
+        if m and _nombre(m.group(1)):
+            quien = _nombre(m.group(1))
+            texto = m.group(2).strip(" .")
+            ordenes.append(Orden("recado", nombre=quien, texto=texto))
+            ml = re.search(r"\bque\s+me\s+(?:llame|devuelva la llamada|timbre)\b(.*)", "que " + texto, re.I)
+            if ml:
+                ordenes.append(Orden("esperar", nombre=quien, fecha=_fecha(ml.group(1), hoy), hora=_hora(ml.group(1))))
+            continue
+        # "me va a llamar mi hermana Pepita García (mañana)" → cuando llame, se la paso
+        m = re.search(r"\bme\s+va\s+a\s+llamar\s+(?:(?:mi|el|la)\s+(?:\w+\s+)?)?(.+)", f, re.I)
+        if m and _nombre(m.group(1)):
+            ordenes.append(Orden("esperar", nombre=_nombre(m.group(1)), fecha=_fecha(f, hoy), hora=_hora(f)))
+            continue
+        # "María del Carmen tiene cita médica el jueves a las 10" → compromiso en su agenda
+        m = re.search(r"^(.+?)\s+tiene\s+(?:una\s+)?(cita|reuni[oó]n|consulta|audiencia|control|examen|operaci[oó]n)\b(.*)", f, re.I)
+        if m and _nombre(m.group(1)):
+            ordenes.append(Orden("hacer", texto=f"{_nombre(m.group(1))} tiene {m.group(2).lower()} {_sin_tiempo(m.group(3))}".strip(),
+                                 fecha=_fecha(f, hoy), hora=_hora(f)))
             continue
         m = re.search(r"(?:yo\s+)?(?:la|lo)\s+llamo\s+(.+)", f, re.I)
         if m and ordenes and ordenes[-1].tipo == "recado":

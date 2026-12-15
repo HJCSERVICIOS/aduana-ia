@@ -39,6 +39,36 @@ def es_despedida(texto: str) -> bool:
     return bool(t) and len(t.split()) <= 5 and bool(_DESPEDIDA.search(t))
 
 
+def si_o_no(texto: str) -> bool | None:
+    t = _llano(texto)
+    if re.match(r"^(no|negativo|esta mal|incorrecto)\b", t):
+        return False
+    if re.match(r"^(si|correcto|exacto|asi es|eso es|afirmativo|claro|ok|ya|perfecto|esta bien)\b", t):
+        return True
+    return None
+
+
+_ELLAS = {"carmen", "raquel", "isabel", "maribel", "ruth", "beatriz", "luz", "pilar", "rocio", "soledad",
+          "mercedes", "dolores", "ines", "consuelo", "marisol", "flor", "nieves", "yasmin", "jazmin", "belen",
+          "milagros", "lourdes", "esther", "edith", "judith", "miriam", "noemi", "rosario", "maria"}
+
+
+def senor_o_senora(nombre: str) -> str:
+    """'señora' / 'señor' solo si el nombre lo deja claro; si no, ''."""
+    primero = _llano(nombre.split()[0]) if nombre else ""
+    if primero in _ELLAS or (primero.endswith("a") and primero not in ("joshua", "luca", "nicola")):
+        return "señora"
+    if primero.endswith(("o", "os", "el", "or", "an", "on", "ul", "ar", "er", "ge", "be", "us", "go")):
+        return "señor"
+    return ""
+
+
+def confirmar(nombre: str) -> str:
+    """'Señora Carmen García, ¿es correcto su nombre?' (señora/señor solo si el nombre lo deja claro)."""
+    trato = senor_o_senora(nombre)
+    return f"{trato.capitalize() + ' ' if trato else ''}{nombre}, ¿es correcto su nombre?"
+
+
 @dataclass
 class Llamada:
     cliente_id: str
