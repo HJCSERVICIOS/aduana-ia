@@ -194,6 +194,11 @@ class LibretaMemoria:
         self.citas.append(c)
         return c
 
+    async def borrar_cita(self, cliente_id: str, cita_id: str) -> bool:
+        antes = len(self.citas)
+        self.citas = [c for c in self.citas if not (c.cliente_id == cliente_id and c.id == cita_id)]
+        return len(self.citas) < antes
+
     # ---------- minutos ----------
     async def segundos_usados(self, cliente_id: str, en_mes: str | None = None) -> int:
         return self.segundos.get((cliente_id, en_mes or mes()), 0)
@@ -466,6 +471,14 @@ class LibretaSupabase:
         if fila:
             c.id = str(fila.get("id", ""))
         return c
+
+    async def borrar_cita(self, cliente_id, cita_id):
+        try:
+            r = await self.c.delete(f"{self.base}/secretaria_citas",
+                                    params={"id": f"eq.{cita_id}", "cliente_id": f"eq.{cliente_id}"})
+            return r.is_success
+        except Exception:
+            return False
 
     async def segundos_usados(self, cliente_id, en_mes=None):
         filas = await self._get("secretaria_uso", cliente_id=f"eq.{cliente_id}", mes=f"eq.{en_mes or mes()}")

@@ -32,6 +32,12 @@ def _marcar(clave: str):
     return f
 
 
+def _agendar(ficha: Ficha, si: bool):
+    """Sí = agenda ella sola; no = cada cita o reunión se la consulta (hora, lugar y motivo). Siempre las toma."""
+    ficha.agendar = "sola" if si else "consultar"
+    ficha.habilidades["citas"] = True
+
+
 def _al_instante(ficha: Ficha, si: bool):
     ficha.modo_aviso, ficha.aviso_voz = ("inmediato", True) if si else ("resumen", False)
     ficha.habilidades["aviso_inmediato"] = si
@@ -41,8 +47,10 @@ HABILIDADES: tuple[Habilidad, ...] = (
     Habilidad("recados", "Cuando alguien llame, puedo entregarle los recados que usted me deje para esa "
               "persona; la reconozco por su nombre y apellido, llame del número que llame.",
               "Entregar sus recados por nombre y apellido", _marcar("recados")),
-    Habilidad("citas", "Puedo agendar {citas} a quienes llamen, a cualquier hora; usted decide después.",
-              "Agendar {citas}", _marcar("citas")),
+    Habilidad("citas", "Yo voy a manejar su agenda: sus {citas}, sus compromisos y sus llamadas. Para eso "
+              "necesito que usted me dé órdenes constantemente. Cuando alguien me pida {una_cita}, ¿me permite "
+              "agendarla yo sola? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
+              "y el motivo.", "Agendar {citas}", _agendar),
     Habilidad("aviso_inmediato", "Apenas alguien deja un mensaje, puedo mandárselo al instante por WhatsApp, "
               "con una nota de voz mía. Si no, se lo doy en el resumen de la noche.",
               "Avisarle al instante, con nota de voz", _al_instante),
@@ -65,11 +73,26 @@ def citas_o_reuniones(ficha: Ficha) -> str:
 
 
 def oferta(h: Habilidad, ficha: Ficha) -> str:
-    return h.oferta.replace("{citas}", citas_o_reuniones(ficha))
+    from .modelos import una_cita
+    return h.oferta.replace("{citas}", citas_o_reuniones(ficha)).replace("{una_cita}", una_cita(ficha))
 
 
 def corto(h: Habilidad, ficha: Ficha) -> str:
+    if h.clave == "citas":
+        c = citas_o_reuniones(ficha)
+        return (f"Manejo su agenda: agendo sus {c} yo sola" if ficha.agendar == "sola"
+                else f"Manejo su agenda: cada una de sus {c} se la consulto antes de confirmarla")
     return h.corto.replace("{citas}", citas_o_reuniones(ficha))
+
+
+def recordatorio_agenda(ficha: Ficha) -> str:
+    """Héctor 22:20: ser REDUNDANTE. Se dice al final de la configuración y se repite en la bienvenida."""
+    c = citas_o_reuniones(ficha)
+    como = ("Las agendo yo sola y le aviso." if ficha.agendar == "sola" else
+            f"Cada vez que alguien me pida {c[:-1] if c.endswith('s') else c}, se la consulto para que me confirme "
+            "la hora, el lugar y el motivo.")
+    return (f"Recuerde: yo manejo su agenda, sus {c}, compromisos y llamadas. {como} Para hacerlo bien necesito que "
+            "me dé órdenes constantemente; durante el día le voy a preguntar por lo que esté pendiente, por nota de voz.")
 
 
 EMERGENCIAS = ("Las emergencias siempre están activas: si alguien llama por algo grave, le aviso al instante "
@@ -83,7 +106,7 @@ def activar(ficha: Ficha, clave: str, si: bool) -> str:
     if not h:
         raise ValueError(f"No conozco esa habilidad. Hay: {', '.join(POR_CLAVE)}")
     h.aplicar(ficha, si)
-    return f"{'✅' if si else '❌'} {corto(h, ficha)}"
+    return f"{'✅' if ficha.activa(clave) else '❌'} {corto(h, ficha)}"
 
 
 def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | None = None,
@@ -103,6 +126,7 @@ def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | No
 def resumen(ficha: Ficha) -> str:
     lineas = ["🎙️ Su secretaria quedó así:", f"«{tratamiento.saludo(ficha)}»"]
     lineas += [f"{'✅' if ficha.activa(h.clave) else '❌'} {corto(h, ficha)}" for h in HABILIDADES]
+    lineas.append("📅 " + recordatorio_agenda(ficha))
     lineas.append("🚨 Emergencias: siempre activas; le aviso al instante quién llama y por qué (no le paso la llamada).")
     lineas.append("Para cambiar algo, escriba «configurar» o llámeme y dígamelo.")
     return "\n".join(lineas)
@@ -125,7 +149,9 @@ y espera su respuesta antes de seguir. Frases cortas.
 {ofertas}
    Con su respuesta llama a activar_habilidad (clave, activar = sí o no) y sigue con la siguiente.
    Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
-4. Cuéntale: "{EMERGENCIAS}"
+   La de agenda es la MÁS importante: sé redundante. Si duda, explícale otra vez que tú manejas su agenda y
+   que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo sola o se las consulto a usted?".
+4. Cuéntale: "{EMERGENCIAS}" y repítele: "{recordatorio_agenda(ficha)}"
 5. Pregúntale si quiere dejarte alguna indicación (una cita de alguien, un recado, un pendiente) y tómala
    con dar_ordenes. Repite hasta que diga que no.
 6. Llama a terminar_configuracion, lee en voz alta lo que quedó activado y dile que también se lo mando

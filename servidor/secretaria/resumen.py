@@ -225,29 +225,50 @@ async def enviar_tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime) -> 
     await minutos.cobrar_lectura(libreta, f, TEXTO_TARJETA, ahora, "tarjeta «darle órdenes»", segundos=10)
 
 
-async def timbrar(libreta, avisos, f: Ficha, ahora: datetime, segundo: bool) -> None:
-    """Llamada perdida desde la central. Si contesta, una frase grabada y se cuelga (Héctor 17:06)."""
-    frase = f"{vocativo(f)}, escriba «buenos días» a su secretaria por WhatsApp" + (
-        ", porque tenemos información importante para usted." if segundo else ".")
-    await avisos.enviar("secretaria_timbrazo", {"cliente_id": f.cliente_id, "celular": f.movil,
-                                                "segundos": SEGUNDOS_TIMBRAZO, "si_contesta": frase, "segundo": segundo})
-    await minutos.cobrar_lectura(libreta, f, frase, ahora, "segundo timbrazo" if segundo else "timbrazo de la mañana",
-                                 segundos=10)
+# Héctor 15-dic 22:23: llamadas de coordinación a las 8, 9 y 10 si no nos escribe. Se detienen apenas escribe.
+HORAS_LLAMADA = tuple(h.strip() for h in
+                      os.getenv("SECRETARIA_HORAS_LLAMADA", "08:00,09:00,10:00").split(",") if h.strip())
 
 
-async def segundo_timbrazo(libreta, avisos, f: Ficha, ahora: datetime, enviados: set) -> None:
-    """Si a los 60 min del timbrazo no escribió nada, se le timbra otra vez (una sola vez)."""
-    if not f.timbrazo or f.timbrazo[:10] != ahora.date().isoformat():
+def frase_llamada(f: Ficha, n: int) -> str:
+    """Lo que dice la secretaria si contesta la llamada n (1, 2, 3)."""
+    from .cobro import trato_tarjeta
+    from .tarjeta_yape import mayuscula
+    trato = vocativo(f)
+    if n == 1:
+        return (f"{mayuscula(trato_tarjeta(f))}, comuníquese conmigo por WhatsApp diciéndome «hola». "
+                "Tengo información y coordinaciones que hacer con usted.")
+    if n == 2:
+        return (f"{trato}, necesito coordinar con usted sus actividades del día. "
+                "Por favor, escríbame «hola» al WhatsApp.")
+    return f"{trato}, disculpe que lo moleste, pero escríbame «hola» al WhatsApp. Tengo que coordinar el día con usted."
+
+
+async def timbrar(libreta, avisos, f: Ficha, ahora: datetime, n: int = 1) -> None:
+    """Llamada desde la central. Si contesta, la secretaria dice su frase y cuelga."""
+    frase = frase_llamada(f, n)
+    await avisos.enviar("secretaria_timbrazo", {"cliente_id": f.cliente_id, "celular": f.movil, "n": n,
+                                                "segundos": SEGUNDOS_TIMBRAZO, "si_contesta": frase, "segundo": n > 1})
+    await minutos.cobrar_lectura(libreta, f, frase, ahora, f"llamada de coordinación ({n})", segundos=10)
+
+
+async def llamadas_de_coordinacion(libreta, avisos, f: Ficha, ahora: datetime, enviados: set) -> None:
+    """8:00, 9:00 y 10:00: si todavía no nos escribió hoy (ventana cerrada), lo llamamos. Al escribir, para."""
+    hhmm = ahora.strftime("%H:%M")
+    if not TIMBRAZO or not f.movil or not f.configurada or hhmm not in HORAS_LLAMADA:
         return
-    clave = (f.cliente_id, "timbrazo2", ahora.date())
-    try:
-        primero = datetime.fromisoformat(f.timbrazo)
-    except ValueError:
-        return
-    if clave in enviados or ahora - primero < timedelta(minutes=60) or ventana_abierta(f, ahora):
+    clave = (f.cliente_id, "llamada", ahora.date(), hhmm)
+    if clave in enviados:
         return
     enviados.add(clave)
-    await timbrar(libreta, avisos, f, ahora, segundo=True)
+    n = HORAS_LLAMADA.index(hhmm) + 1
+    if ventana_abierta(f, ahora) or (await minutos.saldo(libreta, f, ahora)).agotado:
+        return
+    if n > 1 and f.timbrazo[:10] != ahora.date().isoformat():
+        return                     # hoy no hubo la primera (p. ej. ya había escrito): no se insiste
+    f.timbrazo = ahora.isoformat()
+    await libreta.guardar_ficha(f)
+    await timbrar(libreta, avisos, f, ahora, n)
 
 
 async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: set) -> None:
@@ -262,15 +283,9 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
         return                                   # ya le dio órdenes hace poco: no hace falta recordarle
     if ventana_abierta(f, ahora):
         await enviar_tarjeta_ordenes(libreta, avisos, f, ahora)
-    elif hhmm == HORAS_TARJETA_ORDENES[0] and (TIMBRAZO or not (f.activa("agenda_manana") and f.hora_agenda == hhmm
-                                                   and await hay_algo(libreta, f, "agenda", ahora.date()))):
-        # fuera de la ventana: el TIMBRAZO (Héctor 15-dic 17:05): una llamada perdida desde la central. No se
-        # contesta, así que no se paga; él ve "Mi Secretaria" y nos escribe → ventana abierta, todo gratis.
-        if TIMBRAZO and f.movil:
-            f.timbrazo = ahora.isoformat()
-            await libreta.guardar_ficha(f)
-            await timbrar(libreta, avisos, f, ahora, segundo=False)
-            return
+    elif hhmm == HORAS_TARJETA_ORDENES[0] and not TIMBRAZO and not (
+            f.activa("agenda_manana") and f.hora_agenda == hhmm and await hay_algo(libreta, f, "agenda", ahora.date())):
+        # sin llamadas de coordinación: se pregunta con una plantilla pagada
         from .cobro import trato_tarjeta
         from .tarjeta_yape import mayuscula
         texto = f"{mayuscula(trato_tarjeta(f))}, ¿necesita dar órdenes a su secretaria? Responda «sí» o «no»."
@@ -327,7 +342,9 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
     for f in await libreta.todas_las_fichas():
         await recordatorios(libreta, avisos, f, ahora)
         await tarjeta_ordenes(libreta, avisos, f, ahora, enviados)
-        await segundo_timbrazo(libreta, avisos, f, ahora, enviados)
+        await llamadas_de_coordinacion(libreta, avisos, f, ahora, enviados)
+        from .respuestas import insistir
+        await insistir(libreta, avisos, f, ahora)   # pendientes por nota de voz, cada 2 h con la ventana abierta
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
             f.ultimo_cobro = ahora.date().isoformat()
             await libreta.guardar_ficha(f)

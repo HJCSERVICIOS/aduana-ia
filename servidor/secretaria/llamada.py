@@ -146,16 +146,17 @@ class SesionSecretaria:
         if not self.ficha.activa("citas"):
             await p.result_callback({"error": "el cliente no agenda citas por teléfono; toma mensaje"})
             return
-        cita = await agenda.reservar(self.libreta, self.ficha, inicio, self.nombre or a.get("nombre", ""),
-                                     normalizar(a.get("celular", "") or self.numero), a.get("motivo", ""))
+        from . import respuestas
+        cita, decir = await respuestas.pedir_cita(
+            self.libreta, self.avisos, self.ficha, self.nombre or a.get("nombre", ""),
+            normalizar(a.get("celular", "") or self.numero), inicio, a.get("motivo", ""), datetime.now(LIMA))
         if not cita:
             await p.result_callback({"error": "esa hora ya no está libre; ofrece otra"})
             return
-        self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.motivo}")
-        await self.avisos.enviar("secretaria_cita", {"cliente_id": self.ficha.cliente_id, "llamada_id": self.id,
-                                 "inicio": cita.inicio.isoformat(), "nombre": cita.nombre,
-                                 "celular": cita.telefono, "motivo": cita.motivo})
-        await p.result_callback({"ok": True, "confirmar": agenda.decir_hora(cita.inicio)})
+        self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.motivo}"
+                          + ("" if self.ficha.agendar == "sola" else " (por confirmar)"))
+        # Si el jefe pidió que se las consulte, queda separada y se le pregunta (respuestas.pedir_cita)
+        await p.result_callback({"ok": True, "confirmar": agenda.decir_hora(cita.inicio), "dile": decir})
 
     async def h_mensaje(self, p: FunctionCallParams):
         a = p.arguments

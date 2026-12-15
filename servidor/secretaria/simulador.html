@@ -110,6 +110,7 @@
       <div class="fila"><div><label>Número que llama</label><input id="l_numero2" disabled placeholder="(el de arriba)"></div>
         <div><label>Dura (segundos)</label><input id="l_seg" type="number" value="75"></div></div>
       <label>Nombre que dice</label><input id="l_nombre" value="Carmen Suárez">
+      <label>Pide cita o reunión para (opcional)</label><input id="l_cita" type="datetime-local">
       <label>Lo que dice</label><textarea id="l_msg" rows="2">Quería saber si ya salió mi sentencia, por favor que me llame.</textarea>
       <div class="fila"><div><label>Clave (si hay recado con clave)</label><input id="l_clave"></div>
         <div><label>¿Urgente?</label><select id="l_urg"><option value="">no</option><option value="1">sí</option></select></div></div>
@@ -212,7 +213,7 @@ async function wv(){ const cel = $('sel_vend').value; if (!cel) return alert('Re
   const ult = E.clientes[E.clientes.length-1]; if (ult && /^alta/i.test(t)) { $('sel_cliente').value = ult.id; pintar(); } }
 async function llamar(){ const c = cliente(); if (!c) return alert('Registre un cliente');
   const r = await api('/simulador/llamada', {cliente_id:c.id, numero:$('l_numero').value, nombre:$('l_nombre').value, segundos:$('l_seg').value,
-    mensaje:$('l_msg').value, clave:$('l_clave').value, urgente:!!$('l_urg').value});
+    mensaje:$('l_msg').value, clave:$('l_clave').value, urgente:!!$('l_urg').value, cita:$('l_cita').value});
   $('guion').textContent = r.guion.join('\n'); await cargar(); }
 async function avisoYape(){ const c = cliente(); await api('/simulador/yape/aviso', {monto:$('y_monto').value, nombre:$('y_nombre').value || (c && c.nombre)}); await cargar(); }
 async function captura(){ const c = cliente(); if (!c) return; await api('/simulador/yape/captura', {cliente_id:c.id, monto:$('y_monto').value, nombre:$('y_nombre').value}); await cargar(); }

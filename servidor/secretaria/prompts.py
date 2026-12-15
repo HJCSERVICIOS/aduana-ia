@@ -43,7 +43,8 @@ def instrucciones(f: Ficha) -> str:
     pase = ("   PASE DIRECTO: si identificar_persona dice pase_directo, di 'Un momento, le comunico' y llama a "
             "transferir_al_profesional (aunque no sea urgente).") if nombres else ""
     citas = ("Agendar citas o reuniones: usa ver_horarios_libres, ofrece 2 o 3 opciones, confirma celular y llama a\n"
-             "   agendar_cita. Repite lo confirmado. Si piden un día u hora fuera del horario, o llaman fuera de\n"
+             "   agendar_cita. Dile a quien llama EXACTAMENTE lo que devuelve en «dile» (si el profesional pidió que\n"
+             "   se las consulte, queda separada y se le avisa por WhatsApp cuando la confirme). Si piden un día u hora fuera del horario, o llaman fuera de\n"
              "   horario, ANÓTALO igual como mensaje con día y hora: el profesional decide.") if f.activa("citas") else (
              "NO agendas citas (el cliente lo apagó): toma el mensaje y di que le confirmarán la cita.")
     return f"""\

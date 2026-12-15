@@ -241,15 +241,28 @@ dirección donde será la reunión" (en su consultorio u oficina usa la direcci�
 «llámala y dile que…» → `secretaria_devolver_llamada` (la central la llama de su parte; mostrar el
 número del doctor sería suplantarlo; ~60 s estimados). Código: `respuestas.py`.
 
-## Timbrazo y tarjeta de órdenes
+## Llamadas de coordinación y tarjeta de órdenes
 
 WhatsApp cobra lo que mandamos fuera de las 24 h desde el último mensaje del cliente (plantilla ≈
-S/0,10 = 40 s de sus minutos). Por eso a las 9 le damos un timbrazo (`secretaria_timbrazo`, la central
-llama y cuelga; segundo a los 60 min si no escribe) y, cuando escribe, va gratis su agenda y el pedido
-"dígame su agenda de hoy". Tarjeta "Darle órdenes a su secretaria" a las 9, 12, 3 y 6
+S/0,10 = 40 s de sus minutos). Por eso, si no nos escribió, la central lo LLAMA a las 8, 9 y 10
+(`SECRETARIA_HORAS_LLAMADA`, evento `secretaria_timbrazo` con `n` y `si_contesta`): 8 "comuníquese conmigo
+por WhatsApp diciéndome «hola»…", 9 "necesito coordinar con usted sus actividades del día…", 10 "disculpe
+que lo moleste…". Se detiene apenas escribe. Nunca notas de voz ni WhatsApp para pedir el «hola» (Héctor
+22:24: sería iniciar nosotros la conversación). Ya con la ventana abierta va gratis su agenda, el pedido
+"dígame su agenda de hoy" y la tarjeta "Darle órdenes a su secretaria" a las 9, 12, 3 y 6
 (`SECRETARIA_HORAS_TARJETA`), salvo que haya dado órdenes en las últimas 3 h o dijo «no» ese día.
 `POST /secretaria/ordenes-voz`: ella le lee lo que entendió (se cobra) y pregunta el apellido si falta
 o si tiene varios contactos con ese nombre.
+
+## Agenda: sola o consultando (Héctor 22:20)
+
+En la configuración la secretaria explica, y repite (redundante a propósito), que ella maneja su agenda
+y necesita órdenes constantes, y pregunta si agenda sola o consulta (`Ficha.agendar`, por defecto
+"consultar"). Consultando: separa la hora, le dice a quien llama "se la consulto y le aviso por
+WhatsApp" y al jefe "llamó Greco Contratistas y pidió una reunión para el viernes 10… ¿Se la confirmo?"
+(`secretaria_confirmar_cita`, botones ✅/❌). ✅ → pide la dirección si falta → WhatsApp a quien llamó.
+❌ → se borra y pregunta "¿qué le digo?". Con la ventana abierta, cada 2 h (8 am–8 pm) le vuelve a
+preguntar por lo pendiente con NOTA DE VOZ (`respuestas.insistir`): la gente prefiere oír a leer.
 
 ## Recados por nombre y apellido
 

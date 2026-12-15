@@ -80,6 +80,12 @@ class Ficha:
     # [{"nombre": "María del Carmen García", "numero": "9...", "mensaje": "...", "fecha": ISO,
     #   "respuesta": "" | lo que dijo el jefe (ya es recado; falta decidir si se le avisa ya)}]
     por_responder: list[dict] = field(default_factory=list)
+    # Héctor 15-dic 22:20: ¿la secretaria agenda sola ("sola") o consulta cada cita/reunión ("consultar")?
+    agendar: str = "consultar"
+    # Citas o reuniones que pidieron y esperan el OK del jefe: [{"cita_id", "nombre", "numero", "inicio", "motivo",
+    #   "fecha"}]
+    por_confirmar: list[dict] = field(default_factory=list)
+    ultimo_insistir: str = ""   # ISO: la última vez que le preguntó por sus pendientes (cada 2 h en la ventana)
     # Agenda de contactos del profesional (de la app o de vCards por WhatsApp): {"Carmen Suárez": "987..."}
     contactos: dict[str, str] = field(default_factory=dict)
     # Clave del jefe: el profesional la dice al llamar para dar órdenes (el número se puede falsificar)
@@ -147,6 +153,11 @@ class Cita:
     telefono: str = ""
     motivo: str = ""
     id: str = ""
+
+
+def una_cita(ficha: "Ficha") -> str:
+    """Un ingeniero, arquitecto, empresario o contador tiene reuniones; los demás, citas (Héctor 15-dic)."""
+    return "una reunión" if ficha.rubro in ("ingeniero", "arquitecto", "empresario", "contador") else "una cita"
 
 
 # Cuánto antes se avisa cada tipo de pendiente (Héctor 15-dic): una llamada se hace en 10 minutos;

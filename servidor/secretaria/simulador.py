@@ -141,8 +141,8 @@ class Buzon:
                               + (f" ({datos.get('numero')})" if datos.get('numero') else "")
                               + f" dice: «{datos.get('motivo', '')}». No le pasé la llamada; usted decide si la devuelve.")
         elif evento == "secretaria_timbrazo":
-            texto = ("📞 Llamada perdida de «Mi Secretaria» (" + ("segundo timbrazo" if datos.get("segundo") else
-                     "timbrazo de la mañana") + f"). Si contesta, escucha: «{datos.get('si_contesta', '')}»")
+            texto = (f"📞 Llamada de «Mi Secretaria» ({datos.get('n', 1)}.ª llamada de coordinación). "
+                     f"Si contesta, escucha: «{datos.get('si_contesta', '')}»")
         elif evento == "secretaria_aviso_whatsapp":   # sale del WhatsApp de la empresa hacia quien llamó
             cel = EMPRESA
             texto = (f"📤 Enviado desde el WhatsApp de la empresa a {datos.get('nombre')} ({datos.get('numero')}): "
@@ -388,6 +388,15 @@ def crear_app() -> FastAPI:
         if len(nombre.split()) >= 2 and es_pase_directo_por_nombre(f, nombre):
             guion.append("Está en PASE DIRECTO por nombre: le pasa la llamada al cliente.")
         mensajes, urgente, detalle_extra = [], False, []
+        if p.get("cita"):   # pide cita o reunión para esa hora
+            from . import respuestas
+            inicio = _datetime_real.fromisoformat(p["cita"]).replace(tzinfo=LIMA)
+            cita, decir = await respuestas.pedir_cita(lib, buzon, f, nombre, numero, inicio, dice, ahora())
+            guion.append(f"👤 Pide cita/reunión para el {p['cita'].replace('T', ' ')}")
+            guion.append(f"🤖 «{decir}»")
+            if cita:
+                detalle_extra.append(f"cita {'por confirmar' if f.agendar != 'sola' else 'agendada'}: {decir}")
+            dice = ""   # el motivo ya va con la cita
         if dice:
             guion.append(f"👤 «{dice}»")
             if es_emergencia(dice, f.rubro):

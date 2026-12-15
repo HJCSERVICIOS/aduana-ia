@@ -14,7 +14,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from . import configuracion, tratamiento
-from .modelos import Ficha
+from .modelos import Ficha, una_cita
 from .profesiones import PERFILES
 
 PROFESIONES = {"medico": "médico", "psicologo": "psicólogo", "odontologo": "odontólogo", "abogado": "abogado",
@@ -134,7 +134,8 @@ def empezar(ficha: Ficha) -> Conversacion:
 
 def _ofrecer(c: Conversacion, ficha: Ficha):
     h = configuracion.HABILIDADES[c.i]
-    c.dice("secretaria", f"{configuracion.oferta(h, ficha)} ¿La activo?")
+    pregunta = "" if h.clave == "citas" else " ¿La activo?"
+    c.dice("secretaria", f"{configuracion.oferta(h, ficha)}{pregunta}")
 
 
 def _es_no_mas(texto: str) -> bool:
@@ -227,19 +228,34 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.i = len(configuracion.HABILIDADES)
             c.dice("secretaria", "Listo, activé todas.")
         else:
+            h = configuracion.HABILIDADES[c.i]
             r = si_o_no(texto)
+            if h.clave == "citas":
+                t = _llano(texto)
+                r = (True if re.search(r"\b(sola|usted misma|tu misma|agendala|agendelas|agendalas)\b", t)
+                     else False if re.search(r"\b(consult|preguntame|pregunteme|avisame|aviseme)", t) else r)
             if r is None:
-                h = configuracion.HABILIDADES[c.i]
+                if h.clave == "citas":   # Héctor: ser redundante con la agenda
+                    c.dice("secretaria", f"Se lo explico otra vez: yo manejo su agenda y necesito sus órdenes. "
+                                         f"Cuando alguien me pida {una_cita(ficha)}, ¿la agendo yo sola o se la "
+                                         "consulto a usted primero?")
+                    return c
                 c.dice("secretaria", f"Le explico: sirve para «{configuracion.corto(h, ficha).lower()}». "
                                      "¿La activo, sí o no?")
                 return c
-            configuracion.activar(ficha, configuracion.HABILIDADES[c.i].clave, r)
-            c.dice("secretaria", "Activada." if r else "Entendido, no la activo.")
+            configuracion.activar(ficha, h.clave, r)
+            if h.clave == "citas":
+                c.dice("secretaria", "Perfecto: las agendo yo y le aviso." if r else
+                       "Entendido: antes de confirmar cada una se la consulto, para que me diga la hora, el lugar "
+                       "y el motivo.")
+            else:
+                c.dice("secretaria", "Activada." if r else "Entendido, no la activo.")
             c.i += 1
         if c.i < len(configuracion.HABILIDADES):
             _ofrecer(c, ficha)
             return c
         c.dice("secretaria", configuracion.EMERGENCIAS)
+        c.dice("secretaria", configuracion.recordatorio_agenda(ficha))
         ficha.configurada = True
         c.dice("secretaria", "Por último, ¿quiere dejarme alguna indicación? Por ejemplo: «María del Carmen tiene "
                              "cita médica el jueves a las 10», un recado o un pendiente. Si no, diga «no».")

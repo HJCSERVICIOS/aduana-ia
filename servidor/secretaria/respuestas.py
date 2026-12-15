@@ -75,7 +75,9 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     extra = 0 if ventana_abierta(f, ahora) else SEGUNDOS_PLANTILLA_WHATSAPP
     await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA + extra)
     await avisos.enviar("secretaria_que_respondo", {"cliente_id": f.cliente_id, "nombre": nombre, "numero": numero,
-                                                    "texto": texto, "plantilla": bool(extra)})
+                                                    "texto": texto, "plantilla": bool(extra),
+                                                    # en la ventana va también como nota de voz: se prefiere oír
+                                                    **({} if extra else {"voz": texto})})
     return True
 
 
@@ -109,6 +111,10 @@ async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: b
     porque llamó): no se espera a que vuelva a llamar. «Llámala y dile que…» = la central la llama.
     libre=False: solo atiende la dirección que se le pidió (el texto libre puede ser otra orden)."""
     trato = vocativo(f)
+    if f.por_confirmar:
+        r = await _confirmar(lib, avisos, f, texto, ahora)
+        if r:
+            return r
     esperando = next((x for x in f.por_responder if x.get("falta_direccion")), None)
     if esperando:
         from .whatsapp import interpretar as comando
@@ -198,3 +204,122 @@ async def avisar_por_whatsapp(lib, avisos, f: Ficha, p: dict, ahora: datetime) -
     r = (f"Listo, {vocativo(f, inicio=False)}. Ya le escribí a {la_persona(p['nombre'])} por WhatsApp: «{escrito}» "
          "Si vuelve a llamar, le repito lo mismo.")
     return {"respuesta": r, "voz": r}
+
+
+# ---------------- citas y reuniones que hay que consultar (Héctor 15-dic 22:20) ----------------
+
+async def pedir_cita(lib, avisos, f: Ficha, nombre: str, numero: str, inicio: datetime, motivo: str,
+                     ahora: datetime) -> tuple[object | None, str]:
+    """Alguien pide cita o reunión. Se reserva la hora. Si el jefe dijo «agéndalas sola», queda confirmada;
+    si no, se le consulta (hora, lugar y motivo) y a quien llamó se le avisa por WhatsApp cuando la apruebe.
+    Devuelve (cita o None si la hora no está libre, lo que se le dice a quien llama)."""
+    from . import agenda
+    from .modelos import una_cita
+    cita = await agenda.reservar(lib, f, inicio, nombre, numero, motivo, ahora)
+    if not cita:
+        return None, "Esa hora ya no está libre. ¿Le busco otra?"
+    cuando = agenda.decir_hora(cita.inicio)
+    if f.agendar == "sola":
+        await avisos.enviar("secretaria_cita", {"cliente_id": f.cliente_id, "inicio": cita.inicio.isoformat(),
+                                                "nombre": nombre, "celular": numero, "motivo": motivo})
+        return cita, f"Listo, queda agendada para el {cuando}."
+    p = {"cita_id": cita.id, "nombre": nombre, "numero": numero, "inicio": cita.inicio.isoformat(),
+         "motivo": motivo, "fecha": ahora.isoformat()}
+    f.por_confirmar = f.por_confirmar[-MAX_PENDIENTES + 1:] + [p]
+    await lib.guardar_ficha(f)
+    await _preguntar_cita(lib, avisos, f, p, ahora)
+    quien = (f.profesional or f.nombre).removeprefix("el ").removeprefix("la ")
+    return cita, (f"Le separo {una_cita(f)} para el {cuando}. Se la consulto a {quien} y apenas me la confirme "
+                  "le aviso por WhatsApp.")
+
+
+def _texto_cita(f: Ficha, p: dict, insistiendo: bool = False) -> str:
+    from . import agenda
+    from .modelos import una_cita
+    inicio = datetime.fromisoformat(p["inicio"])
+    llamo = datetime.fromisoformat(p["fecha"])
+    motivo = f" Motivo: {p['motivo']}." if p.get("motivo") else ""
+    if insistiendo:
+        dia = "hoy" if llamo.date() == datetime.now(llamo.tzinfo).date() else f"el {agenda.DIAS_ES[llamo.weekday()]}"
+        return (f"{vocativo(f)}, {dia} llamó {la_persona(p['nombre'])} y pidió {una_cita(f)} para el "
+                f"{agenda.decir_hora(inicio)}.{motivo} ¿Puede confirmármela, por favor, para yo poderle responder?")
+    return (f"{vocativo(f)}, llamó {la_persona(p['nombre'])} y pidió {una_cita(f)} para el "
+            f"{agenda.decir_hora(inicio)}.{motivo} ¿Se la confirmo?")
+
+
+async def _preguntar_cita(lib, avisos, f: Ficha, p: dict, ahora: datetime, insistiendo: bool = False):
+    from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP, ventana_abierta
+    texto = _texto_cita(f, p, insistiendo)
+    extra = 0 if ventana_abierta(f, ahora) else SEGUNDOS_PLANTILLA_WHATSAPP
+    await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA + extra)
+    await avisos.enviar("secretaria_confirmar_cita", {
+        "cliente_id": f.cliente_id, "texto": texto, "plantilla": bool(extra), "cita_id": p["cita_id"],
+        "botones": ["✅ Confírmela", "❌ No"], **({} if extra else {"voz": texto})})
+
+
+_SI_CITA = re.compile(r"^(si|confirm|ok|dale|claro|ya|correcto|perfecto|esta bien|de acuerdo)")
+_NO_CITA = re.compile(r"^(no|cancel|anul|otra hora|otro dia|cambia)")
+
+
+async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict | None:
+    from .modelos import una_cita
+    t = _llano(re.sub(r"^[^\w¡¿]+", "", texto))
+    p = f.por_confirmar[0]
+    if _SI_CITA.match(t):
+        f.por_confirmar.pop(0)
+        from . import agenda
+        cual = una_cita(f).split()[1]
+        inicio = datetime.fromisoformat(p["inicio"])
+        dicho = f"Su {cual} del {agenda.decir_hora(inicio)} está confirmada."
+        e = {"nombre": p["nombre"], "numero": p["numero"], "mensaje": "pidió " + una_cita(f),
+             "fecha": p["fecha"], "respuesta": dicho, "llamar": False}
+        lugar = _lugar(f, dicho)
+        if lugar:
+            e["respuesta"] += f" Dirección: {lugar}."
+        if lugar is None:
+            e["falta_direccion"] = True
+            f.por_responder.append(e)
+            await lib.guardar_ficha(f)
+            r = f"{vocativo(f)}, por favor, indíqueme la dirección donde será {_de_que(dicho)}."
+            await minutos.cobrar_lectura(lib, f, r, ahora, "pregunta de su secretaria")
+            return {"respuesta": r, "voz": r}
+        await lib.guardar_ficha(f)
+        return await _avisar(lib, avisos, f, e, ahora)
+    if _NO_CITA.match(t):
+        f.por_confirmar.pop(0)
+        await lib.borrar_cita(f.cliente_id, p["cita_id"])
+        f.por_responder.append({"nombre": p["nombre"], "numero": p["numero"], "mensaje": "pidió " + una_cita(f),
+                                "fecha": p["fecha"], "respuesta": ""})
+        await lib.guardar_ficha(f)
+        r = (f"Entendido, la cancelo. ¿Qué le digo a {la_persona(p['nombre'])}? Por ejemplo: «que venga el viernes "
+             "a las 5» o «que llame la próxima semana».")
+        await minutos.cobrar_lectura(lib, f, r, ahora, "pregunta de su secretaria")
+        return {"respuesta": r, "voz": r}
+    return None
+
+
+async def insistir(lib, avisos, f: Ficha, ahora: datetime, cada_horas: int = 2) -> bool:
+    """Héctor 22:20: no dejarlo abandonado. Con la ventana de WhatsApp abierta (gratis), cada 2 horas de 8 am a
+    8 pm le pregunta por nota de voz por lo que siga pendiente (citas por confirmar, «¿qué le respondo?»)."""
+    from .resumen import ventana_abierta
+    from datetime import timedelta
+    if not (8 <= ahora.hour < 20) or not ventana_abierta(f, ahora):
+        return False
+    if f.ultimo_insistir and ahora - datetime.fromisoformat(f.ultimo_insistir) < timedelta(hours=cada_horas):
+        return False
+    antiguos = lambda x: ahora - datetime.fromisoformat(x["fecha"]) >= timedelta(hours=1)  # noqa: E731
+    cita = next((x for x in f.por_confirmar if antiguos(x)), None)
+    pregunta = next((x for x in f.por_responder if not x.get("respuesta") and antiguos(x)), None)
+    if not cita and not pregunta:
+        return False
+    f.ultimo_insistir = ahora.isoformat()
+    await lib.guardar_ficha(f)
+    if cita:
+        await _preguntar_cita(lib, avisos, f, cita, ahora, insistiendo=True)
+        return True
+    texto = (f"{vocativo(f)}, {la_persona(pregunta['nombre'])} sigue esperando su respuesta: «{pregunta['mensaje']}». "
+             "¿Qué le respondo, por favor?")
+    await minutos.cobrar_lectura(lib, f, texto, ahora, "pregunta de su secretaria", SEGUNDOS_PREGUNTA)
+    await avisos.enviar("secretaria_que_respondo", {"cliente_id": f.cliente_id, "nombre": pregunta["nombre"],
+                                                    "numero": pregunta["numero"], "texto": texto, "voz": texto})
+    return True

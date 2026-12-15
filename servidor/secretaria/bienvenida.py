@@ -49,7 +49,9 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
              f"2️⃣ Marque {codigo_desvio(numero)} y llame: así, cuando usted no pueda contestar, contesto yo. "
              f"(Para quitarlo: ##004#)\n"
              f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.\n"
-             f"📞 Cada mañana le doy un timbrazo: cuando vea mi llamada perdida, escríbame «hola» y le pido su agenda del día.")
+             f"📞 Cada mañana, si aún no me escribió, lo llamo a las 8 (y a las 9 y 10 si hace falta) para que me escriba «hola» por WhatsApp y coordinemos su día.\n"
+             f"📅 Yo manejo su agenda: sus citas o reuniones, compromisos y llamadas. Para eso necesito que me dé "
+             f"órdenes constantemente; durante el día le pregunto por lo pendiente con notas de voz.")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/bienvenida/{ficha.cliente_id}.png"}
 

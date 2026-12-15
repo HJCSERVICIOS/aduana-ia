@@ -658,16 +658,19 @@ def test_configurar_por_voz():
     saludo = configuracion.elegir_trato(f, profesion="médica", genero="f", tratamiento_elegido="título",
                                         nombre="María Suárez")
     assert saludo == "Buenos días, soy la asistente virtual de la doctora María Suárez."
-    assert configuracion.activar(f, "citas", False) == "❌ Agendar citas"
+    assert configuracion.activar(f, "citas", False) == \
+        "✅ Manejo su agenda: cada una de sus citas se la consulto antes de confirmarla"   # Héctor 22:20
+    assert f.agendar == "consultar" and "necesito que usted me dé órdenes" in \
+        configuracion.oferta(configuracion.POR_CLAVE["citas"], f)
     configuracion.activar(f, "aviso_inmediato", True)
     assert f.modo_aviso == "inmediato" and f.aviso_voz
     g = ficha(rubro="ingeniero")                          # Héctor: el ingeniero agenda reuniones, no citas
     assert "reuniones" in configuracion.oferta(configuracion.POR_CLAVE["citas"], g)
     assert "de su plan" not in " ".join(configuracion.oferta(h, g) for h in configuracion.HABILIDADES)
-    assert not f.activa("citas") and f.activa("recordatorios")      # lo no preguntado queda activo
-    assert "NO agendas citas" in instrucciones(f)
+    assert f.activa("citas") and f.activa("recordatorios")      # lo no preguntado queda activo
+    assert "«dile»" in instrucciones(f)
     texto = configuracion.resumen(f)
-    assert "doctora María Suárez" in texto and "❌ Agendar citas" in texto and "Emergencias" in texto
+    assert "doctora María Suárez" in texto and "se la consulto antes de confirmarla" in texto and "yo manejo su agenda" in texto and "Emergencias" in texto
     guia = configuracion.instrucciones_configuracion(f)
     assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿La activo?" in guia
     assert interpretar("configurar").tipo == "configurar"
@@ -1232,11 +1235,22 @@ def test_timbrazo_y_tarjeta_de_ordenes():
             eventos.append((evento, datos))
 
     ya = set()
-    nueve = LUNES_8AM.replace(hour=9)
-    for minuto in (nueve, nueve.replace(minute=30), nueve.replace(hour=10), nueve.replace(hour=10, minute=1)):
+    # Héctor 22:23: llamadas a las 8, 9 y 10 mientras no escriba; solo llamadas, nada de WhatsApp (22:24)
+    for minuto in (LUNES_8AM, LUNES_8AM.replace(minute=30), LUNES_8AM.replace(hour=9), LUNES_8AM.replace(hour=10)):
         correr(revisar(lib, Avisos(), minuto, ya))
     timbres = [d for e, d in eventos if e == "secretaria_timbrazo"]
-    assert len(timbres) == 2 and "información importante" in timbres[1]["si_contesta"]
+    assert [d["n"] for d in timbres] == [1, 2, 3]
+    assert "comuníquese conmigo por WhatsApp diciéndome «hola»" in timbres[0]["si_contesta"]
+    assert "coordinar con usted sus actividades del día" in timbres[1]["si_contesta"]
+    assert "disculpe que lo moleste" in timbres[2]["si_contesta"]
+    assert not [e for e, _ in eventos if e not in ("secretaria_timbrazo",)]   # ni notas de voz ni plantillas
+    # si escribió, ya no se le llama
+    eventos.clear()
+    lib.fichas["abogado-1"].ultimo_mensaje = LUNES_8AM.replace(hour=8, minute=40).isoformat()
+    otro = set()
+    for minuto in (LUNES_8AM.replace(hour=9), LUNES_8AM.replace(hour=10)):
+        correr(revisar(lib, Avisos(), minuto, otro))
+    assert not [e for e, _ in eventos if e == "secretaria_timbrazo"]
     assert not [e for e, _ in eventos if e.startswith("secretaria_pregunta")]   # el timbrazo no paga WhatsApp
     # hoy ya timbró dos veces: escribe «hola» → tarjeta + pedido de agenda (gratis: ventana abierta)
     lib.fichas["abogado-1"].timbrazo = datetime.now(LIMA).isoformat()
@@ -1299,3 +1313,58 @@ def test_que_le_respondo_y_aviso_por_whatsapp_o_llamada():
     assert "Me indicó que le comunique: Sale el martes." in d["dice"]
     usados = correr(lib.segundos_usados("abogado-1"))
     assert usados >= respuestas.SEGUNDOS_DEVOLVER + 40              # todo se cobra
+
+
+def test_cita_por_confirmar_y_secretaria_insiste():
+    """Héctor 15-dic 22:20: ella maneja la agenda; si debe consultar, separa la hora, le pregunta al jefe
+    (nota de voz con la ventana abierta) y le insiste cada 2 h; al confirmar, WhatsApp a quien llamó."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import respuestas
+    from secretaria.api import crear_router
+
+    f = ficha(rubro="arquitecto", tratamiento="arquitecto", configurada=True, movil="977725034",
+              ultimo_mensaje=LUNES_8AM.isoformat())
+    assert f.agendar == "consultar"                                   # por defecto, se le consulta
+    lib = LibretaMemoria([f])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    cita, decir = correr(respuestas.pedir_cita(lib, Avisos(), f, "Greco Contratistas", "944000111",
+                                               LUNES_8AM.replace(hour=9, minute=30), "ver los planos", LUNES_8AM))
+    assert cita and "Se la consulto" in decir and "le aviso por WhatsApp" in decir
+    e, d = eventos[-1]
+    assert e == "secretaria_confirmar_cita" and "pidió una reunión" in d["texto"] and d["voz"] == d["texto"]
+    assert "Motivo: ver los planos" in d["texto"] and "✅ Confírmela" in d["botones"]
+    # no contesta: 2 h después, con la ventana abierta, le insiste por nota de voz
+    assert not correr(respuestas.insistir(lib, Avisos(), f, LUNES_8AM.replace(hour=8, minute=30)))
+    assert correr(respuestas.insistir(lib, Avisos(), f, LUNES_8AM.replace(hour=10)))
+    assert "¿Puede confirmármela, por favor, para yo poderle responder?" in eventos[-1][1]["voz"]
+    assert not correr(respuestas.insistir(lib, Avisos(), f, LUNES_8AM.replace(hour=11)))   # cada 2 h
+    # confirma por WhatsApp → pide la dirección (reunión) → mensaje a Greco
+    f.ultimo_mensaje = datetime.now(LIMA).isoformat()
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
+    wa = lambda t: TestClient(app).post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    r = wa("✅ Confírmela")
+    assert r["respuesta"] == "Arquitecto, por favor, indíqueme la dirección donde será la reunión."
+    wa("Jr. Lampa 456, Cercado")
+    e, d = eventos[-1]
+    assert e == "secretaria_aviso_whatsapp" and d["numero"] == "944000111"
+    assert "Su reunión del lunes 14 a las 9:30 de la mañana está confirmada. Dirección: Jr. Lampa 456, Cercado." in d["texto"]
+    assert not lib.fichas["abogado-1"].por_confirmar and len(lib.citas) == 1
+    # otra que el jefe rechaza: se borra y pregunta qué decirle
+    correr(respuestas.pedir_cita(lib, Avisos(), f, "Ana Ruiz", "955000222", LUNES_8AM.replace(hour=10),
+                                 "", LUNES_8AM))
+    r = wa("❌ No")
+    assert "la cancelo" in r["respuesta"] and len(lib.citas) == 1
+    r = wa("Que llame la próxima semana")
+    assert eventos[-1][0] == "secretaria_aviso_whatsapp"
+    # si dijo «agéndalas sola», queda confirmada de una
+    f.agendar = "sola"
+    _, decir = correr(respuestas.pedir_cita(lib, Avisos(), f, "Luis Paz", "966000333", LUNES_8AM.replace(hour=10, minute=30),
+                                            "", LUNES_8AM))
+    assert decir.startswith("Listo, queda agendada") and eventos[-1][0] == "secretaria_cita"

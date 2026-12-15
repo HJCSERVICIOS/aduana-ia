@@ -35,6 +35,9 @@ create table if not exists public.secretaria_clientes (
   aviso_hasta       text default '',
   pase_directo      jsonb not null default '[]'::jsonb,   -- [{"nombre":"Luisa (esposa)","numero":"9..."}]
   por_responder     jsonb not null default '[]'::jsonb,   -- preguntas de quien llamó que esperan la respuesta del jefe
+  agendar           text not null default 'consultar' check (agendar in ('sola','consultar')),
+  por_confirmar     jsonb not null default '[]'::jsonb,   -- citas/reuniones que esperan el OK del jefe
+  ultimo_insistir   text default '',                      -- última vez que le preguntó por sus pendientes
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',
   habilidades       jsonb not null default '{}'::jsonb,  -- {"citas": false}: lo que el cliente apagó por voz
