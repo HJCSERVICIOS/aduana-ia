@@ -8,6 +8,8 @@ import time
 import uuid
 import wave
 
+import httpx
+
 from loguru import logger
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame
@@ -349,7 +351,20 @@ class SesionLlamada:
             "infraccion_horario": reg.infraccion_horario, "grabacion": grabacion, **self.datos,
             "suscriptor_metodo": self.suscriptor.metodo if self.suscriptor else "sin_dato",
         })
+        if ruta_audio and reg.accion == "pirata":
+            await self.a_revision(os.path.basename(ruta_audio), reg)
         logger.info(f"[{self.id}] Llamada cerrada: {reg.accion}, {reg.duracion_s} s")
+
+    async def a_revision(self, archivo: str, reg: RegistroLlamada):
+        """Las llamadas troleadas van a revisión humana (candidatas a Radio Chacota)."""
+        if not self.cfg.postllamada_url:
+            return
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as c:
+                await c.post(f"{self.cfg.postllamada_url}/procesar", json={
+                    "archivo": archivo, "categoria": reg.categoria, "duracion_s": reg.duracion_s})
+        except Exception as e:
+            logger.error(f"[{self.id}] No se pudo mandar a revisión: {e}")
 
 
 def _guardar_wav(ruta: str, audio: bytes, rate: int, canales: int):
