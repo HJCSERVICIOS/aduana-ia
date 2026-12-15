@@ -93,7 +93,7 @@ def soles(x: float) -> str:
     return f"S/{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-GRUPOS = (("secretaria", "llamadas atendidas por la secretaria"), ("jefe", "tus llamadas a la secretaria"),
+GRUPOS = (("secretaria", "llamadas atendidas por la secretaria"), ("jefe", "llamadas suyas a la secretaria"),
           ("recordatorio", "recordatorios y agendas por WhatsApp"))
 
 
