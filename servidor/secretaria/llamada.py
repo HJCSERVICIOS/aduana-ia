@@ -148,7 +148,7 @@ class SesionSecretaria:
         """Con nombre y apellido: recados para esa persona (llame del número que llame) y pase directo."""
         a = p.arguments
         nombre = (a.get("nombre_completo") or "").strip()
-        if not nombre_completo(nombre) and not a.get("no_quiso_apellido"):
+        if not nombre_completo(nombre):  # Héctor: siempre nombre y apellido completo
             await p.result_callback({"pide": "Pregunte su apellido: '¿Y su apellido, por favor?'"})
             return
         self.nombre = nombre
@@ -257,7 +257,7 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
         }, ["mensaje"], handler=s.h_mensaje),
         FunctionSchema("identificar_persona", "Con el nombre y apellido de quien llama: recados y pase directo.", {
             "nombre_completo": {"type": "string", "description": "Nombre y apellido, ej. 'Juan García'"},
-            "no_quiso_apellido": {"type": "boolean"}, "respuesta_control": {"type": "string"},
+            "respuesta_control": {"type": "string"},
         }, ["nombre_completo"], handler=s.h_identificar),
         FunctionSchema("recado_entregado", "Marca un recado como ya entregado.",
                        {"id": {"type": "string"}}, ["id"], handler=s.h_entregado),
