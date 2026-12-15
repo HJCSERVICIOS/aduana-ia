@@ -27,7 +27,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from . import minutos
@@ -155,6 +155,19 @@ class Buzon:
 # ---------------- la app del simulador ----------------
 
 PAGINA = Path(__file__).with_name("simulador.html")
+_OIDO: list = []
+
+
+def transcribir(audio: bytes) -> str:
+    """faster-whisper en CPU, en español. El modelo se carga una vez (la primera vez se descarga)."""
+    import io
+    import os
+    from faster_whisper import WhisperModel
+    if not _OIDO:
+        _OIDO.append(WhisperModel(os.getenv("WHISPER_MODELO_SIMULADOR", "small"), device="cpu", compute_type="int8"))
+    segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=True,
+                                       initial_prompt="Llamada a la secretaria de un profesional en Lima, Perú.")
+    return " ".join(s.text.strip() for s in segmentos).strip()
 
 
 def crear_app() -> FastAPI:
@@ -174,7 +187,9 @@ def crear_app() -> FastAPI:
 
     @r.get("", response_class=HTMLResponse)
     async def pagina():
-        return PAGINA.read_text(encoding="utf-8")
+        # el micrófono del navegador solo se permite si la página lo pide para sí misma
+        return HTMLResponse(PAGINA.read_text(encoding="utf-8"), headers={"Permissions-Policy": "microphone=(self)",
+                                                                        "Cache-Control": "no-store"})
 
     @r.get("/img/{clave}.png")
     async def img(clave: str):
@@ -373,6 +388,154 @@ def crear_app() -> FastAPI:
                 "texto": await minutos.mensaje_minutos_bajos(lib, f, saldo, vocativo(f))})
         return {"guion": guion}
 
+    llamadas_voz: dict = {}
+
+    @r.post("/conversa")
+    async def conversa(p: dict):
+        """Llamada entrante CON VOZ, turno por turno. Sin 'texto' contesta; con 'texto' responde lo que oyó."""
+        import time
+        from . import llamada_simulada as ls
+        from .aviso_voz import vocativo
+        from .tratamiento import saludo
+        f = await lib.ficha(p["cliente_id"])
+        if not f:
+            raise HTTPException(404, "Cliente no registrado")
+        quien = f.profesional or f.nombre
+        con_quien = "con " + quien
+        a_quien = "al " + quien[3:] if quien.startswith("el ") else "a " + quien
+        texto = (p.get("texto") or "").strip()
+        L = llamadas_voz.get(p.get("id") or "")
+
+        async def colgar(L, despedida: str = ""):
+            if despedida:
+                L.dice_ella(despedida)
+            L.terminada, L.paso = True, "fin"
+            llamadas_voz.pop(L.id, None)
+            res = await llamada({"cliente_id": f.cliente_id, "numero": L.numero, "nombre": L.nombre,
+                                 "mensaje": " ".join(L.mensajes), "clave": L.clave, "urgente": L.urgente,
+                                 "segundos": max(1, int(time.monotonic() - L.inicio))})
+            L.dialogo.append({"de": "sistema", "texto": res["guion"][-1]})
+
+        if L is None:                                    # suena el teléfono: contesta
+            numero = normalizar(p.get("numero", ""))
+            L = ls.Llamada(f.cliente_id, numero, time.monotonic())
+            L.id = uuid.uuid4().hex[:8]
+            s = await minutos.saldo(lib, f, ahora())
+            pase = es_pase_directo_por_numero(f, numero)
+            if pase or (s.agotado and not es_el_jefe(f, numero)):
+                if not pase:
+                    L.dice_ella("Hola. En este momento no le puedo atender. Deje su mensaje después del tono.")
+                res = await llamada({"cliente_id": f.cliente_id, "numero": numero, "segundos": 0})
+                L.dialogo += [{"de": "sistema", "texto": g} for g in res["guion"]]
+                L.terminada = True
+                return {"id": L.id, "nuevo": L.dialogo, "terminada": True}
+            llamadas_voz[L.id] = L
+            if es_el_jefe(f, numero):
+                L.jefe = True
+                if not f.configurada:
+                    L.dialogo.append({"de": "sistema", "texto": "Primera llamada del jefe = CONFIGURACIÓN (gratis). "
+                                                                "Úsela en el panel 3."})
+                    llamadas_voz.pop(L.id, None)
+                    L.terminada = True
+                    return {"id": L.id, "nuevo": L.dialogo, "terminada": True}
+                if f.clave_jefe:
+                    L.paso = "clave_jefe"
+                    L.dice_ella(f"Hola, {vocativo(f, False)}. Para tomarle órdenes, dígame su clave, por favor.")
+                else:
+                    L.paso = "jefe"
+                    L.dice_ella(f"Hola, {vocativo(f, False)}. Dígame, ¿qué órdenes me deja?")
+            else:
+                L.dice_ella(f"{saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')} "
+                            "¿Me dice su nombre, por favor?")
+            return {"id": L.id, "nuevo": L.dialogo, "terminada": False}
+
+        desde = len(L.dialogo)
+        L.dice_el(texto)
+
+        async def tras_el_nombre(L):
+            if es_pase_directo_por_nombre(f, L.nombre):
+                return await colgar(L, f"Un momento, {L.nombre.split()[0]}, le paso {con_quien}.")
+            recs = await lib.recados_por_nombre(f.cliente_id, L.nombre) if f.activa("recados") else []
+            if any(x.clave for x in recs) and not L.clave and L.paso != "clave":
+                L.paso = "clave"
+                return L.dice_ella("Tengo un mensaje para usted. ¿Me confirma la palabra clave, por favor?")
+            for x in recs:
+                if x.clave and L.clave.strip().lower() != x.clave.lower():
+                    L.dice_ella("Esa clave no coincide, así que no le puedo dar ese mensaje.")
+                    continue
+                L.dice_ella(f"{L.nombre.split()[0]}, le dejaron este recado: {x.texto}.")
+            if f.aviso_del_dia:
+                L.dice_ella(f.aviso_del_dia)
+            L.paso = "motivo"
+            L.dice_ella("¿Cuál es el motivo de su llamada?")
+
+        if L.jefe:
+            if L.paso == "clave_jefe":
+                if ls._llano(texto).replace(" ", "") != ls._llano(f.clave_jefe).replace(" ", ""):
+                    await colgar(L, "Esa clave no es correcta. Hasta luego.")
+                else:
+                    L.paso = "jefe"
+                    L.dice_ella("Listo. ¿Qué órdenes me deja?")
+            elif ls.es_despedida(texto):
+                await colgar(L, "Perfecto, queda todo anotado. Hasta luego.")
+            else:
+                res = await buzon.http.post("/secretaria/whatsapp", json={"cliente_id": f.cliente_id, "texto": texto})
+                resp = res.json().get("respuesta") if res.status_code == 200 else "No le entendí bien, ¿me lo repite?"
+                L.dice_ella(f"{resp} ¿Algo más?")
+        elif es_emergencia(texto):
+            L.mensajes.append(texto)
+            L.urgente = True
+            await colgar(L, f"Entiendo, es una emergencia. Le paso de inmediato {con_quien}. No cuelgue, por favor.")
+        elif L.paso == "nombre":
+            n = ls.leer_nombre(texto)
+            if not n:
+                L.dice_ella("Disculpe, no le entendí. ¿Me dice su nombre, por favor?")
+            elif len(n.split()) < 2:
+                L.nombre, L.paso = n, "apellido"
+                L.dice_ella(f"Gracias, {n}. ¿Y su apellido, por favor?")
+            else:
+                L.nombre = n
+                await tras_el_nombre(L)
+        elif L.paso == "apellido":
+            ap = ls.leer_nombre(texto)
+            L.nombre = f"{L.nombre} {ap}".strip()
+            await tras_el_nombre(L)
+        elif L.paso == "clave":
+            L.clave = texto.strip(" .")
+            await tras_el_nombre(L)
+        elif L.paso == "motivo":
+            if ls.es_despedida(texto):
+                await colgar(L, "Muy bien. Gracias por llamar, que tenga buen día.")
+            else:
+                L.mensajes.append(texto)
+                L.paso = "mas"
+                L.dice_ella(f"Muy bien, le paso su mensaje {a_quien}. ¿Algo más en que le pueda ayudar?")
+        elif L.paso == "mas":
+            if ls.es_despedida(texto):
+                await colgar(L, f"Gracias por llamar, {L.nombre.split()[0] if L.nombre else ''}. Que tenga buen día.")
+            else:
+                L.mensajes.append(texto)
+                L.dice_ella("Anotado. ¿Algo más?")
+        return {"id": L.id, "nuevo": L.dialogo[desde:], "terminada": L.terminada}
+
+    @r.post("/conversa/colgar")
+    async def conversa_colgar(p: dict):
+        """Quien llama cuelga a media conversación: se registra igual."""
+        L = llamadas_voz.get(p.get("id") or "")
+        if not L:
+            return {"nuevo": []}
+        f = await lib.ficha(L.cliente_id)
+        desde = len(L.dialogo)
+        import time
+        llamadas_voz.pop(L.id, None)
+        if L.jefe:
+            L.nombre = ""
+        res = await llamada({"cliente_id": f.cliente_id, "numero": L.numero, "nombre": L.nombre,
+                             "mensaje": " ".join(L.mensajes), "clave": L.clave, "urgente": L.urgente,
+                             "segundos": max(1, int(time.monotonic() - L.inicio))})
+        L.dialogo.append({"de": "sistema", "texto": "Colgó. " + res["guion"][-1]})
+        return {"nuevo": L.dialogo[desde:], "terminada": True}
+
     conversaciones: dict = {}
 
     @r.post("/configurar")
@@ -399,10 +562,24 @@ def crear_app() -> FastAPI:
             conversaciones.pop(f.cliente_id, None)
         return {"nuevo": c.dialogo[desde:], "dialogo": c.dialogo, "terminada": c.terminada, "paso": c.paso}
 
+    @r.post("/oir")
+    async def oir(req: Request):
+        """El 🎙️ del simulador: el navegador graba (webm/ogg/mp4) y aquí se transcribe con faster-whisper."""
+        from starlette.concurrency import run_in_threadpool
+        audio = await req.body()
+        if not audio or len(audio) > 3_000_000:
+            raise HTTPException(413, "Audio vacío o muy largo")
+        try:
+            texto = await run_in_threadpool(transcribir, audio)
+        except ImportError:
+            raise HTTPException(503, "Este servidor no tiene el oído instalado")
+        return {"texto": texto}
+
     @r.post("/reiniciar")
     async def reiniciar():
         lib.__init__()
         conversaciones.clear()
+        llamadas_voz.clear()
         buzon.chats.clear()
         buzon.imagenes.clear()
         enviados.clear()

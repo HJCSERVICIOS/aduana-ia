@@ -1130,3 +1130,52 @@ def test_aviso_yape_como_en_dark_kitchen():
     assert cli.post("/secretaria/yape/aviso?k=x", json=cuerpo).json().get("repetido")       # reenviado 2 veces
     assert cli.post("/secretaria/yape/aviso", json={"text": "Te pide S/ 5.00"}).json().get("ignorado")
     assert len(lib.yapeos) == 1
+
+
+def test_simulador_llamada_con_voz_turno_a_turno():
+    """Héctor 15-dic 16:12: la llamada entrante se prueba hablando, como en la realidad."""
+    from fastapi.testclient import TestClient
+    from secretaria import llamada_simulada as ls, simulador
+    assert ls.leer_nombre("Hola, buenas tardes, soy carmen suárez") == "Carmen Suárez"
+    assert ls.leer_nombre("me llamo Pedro") == "Pedro" and ls.es_despedida("no, eso es todo, gracias")
+    simulador._qr_de_ejemplo()
+    c = TestClient(simulador.crear_app())
+    c.post("/secretaria/fichas", json={"cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
+                                        "rubro": "abogado", "tratamiento": "doctor", "movil": "987654321", "dni": "41234567",
+                                        "plan": "prueba", "configurada": True})
+    c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
+    r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "944333222"}).json()
+    assert "¿Me dice su nombre" in r["nuevo"][-1]["texto"]
+    hablar = lambda t: c.post("/simulador/conversa", json={"cliente_id": "cli-1", "id": r["id"], "texto": t}).json()  # noqa: E731
+    assert "apellido" in hablar("Soy Carmen")["nuevo"][-1]["texto"]
+    dichos = [x["texto"] for x in hablar("Suárez")["nuevo"]]
+    assert any("sale el martes" in x for x in dichos) and "motivo" in dichos[-1]
+    assert "le paso su mensaje" in hablar("Que el doctor me llame por favor")["nuevo"][-1]["texto"]
+    fin = hablar("no, nada más, gracias")
+    assert fin["terminada"] and fin["nuevo"][-1]["de"] == "sistema"
+    e = c.get("/simulador/estado").json()
+    assert "944333222" not in e["chats"] and any("Carmen Suárez" in m["texto"] for m in e["chats"]["987654321"])
+    # emergencia en cualquier momento
+    r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "955000111"}).json()
+    hablar("Rosa Díaz")
+    em = hablar("es una emergencia, mi esposo está mal")
+    assert em["terminada"] and any("de inmediato" in x["texto"] for x in em["nuevo"])
+    # el jefe da órdenes por voz
+    r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "987654321"}).json()
+    assert "órdenes" in r["nuevo"][-1]["texto"]
+    o = hablar("recado para Luis Pérez: la reunión es el lunes")
+    assert "Algo más" in o["nuevo"][-1]["texto"]
+    assert hablar("eso es todo")["terminada"]
+
+
+def test_simulador_oye_el_audio_del_celular(monkeypatch):
+    """Héctor 16:19: 'habla pero no me escucha' → el 🎙️ graba y el servidor transcribe (faster-whisper)."""
+    from fastapi.testclient import TestClient
+    from secretaria import simulador
+    monkeypatch.setattr(simulador, "transcribir", lambda audio: "Hola, soy Carmen Suárez")
+    c = TestClient(simulador.crear_app())
+    r = c.post("/simulador/oir", content=b"\x1aE\xdf\xa3" + b"0" * 500, headers={"content-type": "audio/webm"})
+    assert r.json() == {"texto": "Hola, soy Carmen Suárez"}
+    assert c.post("/simulador/oir", content=b"").status_code == 413
+    pagina = c.get("/simulador")
+    assert pagina.headers["permissions-policy"] == "microphone=(self)"

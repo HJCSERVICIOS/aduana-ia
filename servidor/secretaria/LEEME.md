@@ -157,6 +157,13 @@ configuración por voz (en Chrome habla y escucha), Yape (aviso y captura a mano
 días. Todo en memoria; usa un QR que dice «SIMULADOR - NO PAGAR». Si se publica: `SIMULADOR_CLAVE` en el
 .env pide clave.
 
+**Llamada con voz** (panel 4): la secretaria contesta en voz alta y quien llama responde hablando,
+turno por turno (nombre → apellido → recados → motivo → "¿algo más?"; "emergencia" desvía; desde el
+celular del cliente es el jefe y da órdenes). El 🎙️ graba en el navegador y el servidor lo transcribe
+con faster-whisper (`Dockerfile.simulador`, modelo `WHISPER_MODELO_SIMULADOR`, por defecto `small`, se
+descarga la primera vez). Si el servidor no tiene oído, usa el dictado del navegador. Si algo falla, el
+motivo sale en una franja abajo (permiso del micrófono, no le oí...).
+
 ## Archivos
 
 | Archivo | Qué hace |

@@ -46,6 +46,7 @@
 </style>
 </head>
 <body>
+<div id="mic_estado" style="display:none;position:fixed;left:8px;right:8px;bottom:8px;z-index:99;padding:12px 14px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.25);font-size:15px;color:#222" onclick="this.style.display='none'"></div>
 <header>
   <h1>💜 Simulador Secretaria VIP</h1>
   <span class="hora" id="hora">…</span>
@@ -93,8 +94,16 @@
     </div>
     <div class="panel">
       <h2>4. Llamada entrante</h2>
-      <p class="ayuda">Desde el celular del cliente = es el jefe. Escriba «emergencia» en lo que dice para probar el desvío.</p>
+      <p class="ayuda">📞 <b>Con voz, como en la realidad:</b> la secretaria contesta en voz alta y usted le habla (🎙️) o escribe.
+        Desde el celular del cliente = es el jefe y le da órdenes. Diga «emergencia» para probar el desvío.</p>
       <div class="fila"><div><label>Número que llama</label><input id="l_numero" value="944333222"></div>
+        <div style="flex:0 0 auto"><label><input type="checkbox" id="v_manos" checked style="width:auto"> manos libres</label></div></div>
+      <p class="fila"><button onclick="vozLlamar()" id="v_btn">📞 Llamar con voz</button><button onclick="vozColgar()" style="flex:0 0 auto;background:#c0392b">Colgar</button></p>
+      <div class="guion" id="v_dialogo" style="max-height:300px">(aquí se ve y se escucha la llamada)</div>
+      <div class="fila" style="margin-top:6px"><input id="v_txt" placeholder="Lo que dice quien llama…" onkeydown="if(event.key==='Enter')vozResponder()">
+        <button style="flex:0 0 auto" onclick="vozResponder()">➤</button><button style="flex:0 0 auto" id="v_mic" onclick="vozMic()">🎙️</button></div>
+      <details style="margin-top:10px"><summary>Llamada rápida sin voz (todo de una vez)</summary>
+      <div class="fila"><div><label>Número que llama</label><input id="l_numero2" disabled placeholder="(el de arriba)"></div>
         <div><label>Dura (segundos)</label><input id="l_seg" type="number" value="75"></div></div>
       <label>Nombre que dice</label><input id="l_nombre" value="Carmen Suárez">
       <label>Lo que dice</label><textarea id="l_msg" rows="2">Quería saber si ya salió mi sentencia, por favor que me llame.</textarea>
@@ -102,6 +111,7 @@
         <div><label>¿Urgente?</label><select id="l_urg"><option value="">no</option><option value="1">sí</option></select></div></div>
       <p><button onclick="llamar()">☎️ Entra la llamada</button></p>
       <div class="guion" id="guion">(aquí sale lo que hace la secretaria)</div>
+      </details>
     </div>
     <div class="panel">
       <h2>5. Yape</h2>
@@ -206,18 +216,86 @@ async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre
 async function cfgResponder(texto){ const c = cliente(); const t = (texto || $('cfg_txt').value).trim(); if (!t || !c) return; $('cfg_txt').value='';
   if (window.speechSynthesis) speechSynthesis.cancel();
   const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); await cargar(); }
-function dictar(){
+function dictar(){ escuchar('wa_mic', t => { $('wa_texto').value = t; wa(); }); }
+function cfgMic(){ escuchar('cfg_mic', t => cfgResponder(t)); }
+// Micrófono del navegador (Chrome en Android, Safari en iPhone). Muestra en pantalla por qué no escucha.
+let OYENDO = null;
+function estadoMic(t, malo){ const e = $('mic_estado'); if (!e) return; e.textContent = t; e.style.display = t ? 'block' : 'none'; e.style.background = malo ? '#fdecea' : '#e8f8f5'; }
+function escucharNavegador(boton, alTerminar){
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) return alert('Este navegador no reconoce voz. Use Chrome, o escriba.');
-  const rec = new R(); rec.lang = 'es-PE'; $('wa_mic').textContent = '⏺️';
-  rec.onresult = e => { $('wa_texto').value = e.results[0][0].transcript; wa(); }; rec.onend = () => $('wa_mic').textContent = '🎙️'; rec.start();
+  if (!R) { estadoMic('Este navegador no tiene reconocimiento de voz. En Android use Chrome; en iPhone use Safari. Mientras tanto, toque el cuadro de texto y use el 🎤 del teclado.', true); return; }
+  if (OYENDO) { try { OYENDO.stop(); } catch (e) {} OYENDO = null; return; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let final = '', oyo = false; OYENDO = rec; $(boton).textContent = '⏺️';
+  rec.onstart = () => estadoMic('🎙️ Escuchando… hable ahora.');
+  rec.onresult = e => { oyo = true; let t = ''; for (const r of e.results) t += r[0].transcript; estadoMic('🎙️ ' + t);
+    if (e.results[e.results.length - 1].isFinal) final = t; };
+  rec.onerror = e => { const m = {'not-allowed':'El navegador no tiene permiso para el micrófono. Toque el candado 🔒 junto a la dirección → Permisos → Micrófono → Permitir, y recargue la página.',
+      'service-not-allowed':'El navegador no deja usar el dictado. En iPhone: Ajustes → General → Teclado → activar Dictado, y use Safari.',
+      'no-speech':'No le oí. Toque 🎙️ y hable apenas aparezca «Escuchando».', 'audio-capture':'No encuentro micrófono en este equipo.',
+      'network':'El dictado del navegador necesita internet; revise la conexión.', 'aborted':''}[e.error];
+    estadoMic(m === undefined ? 'Error del micrófono: ' + e.error : m, m !== ''); };
+  rec.onend = () => { $(boton).textContent = '🎙️'; OYENDO = null; const t = final.trim();
+    if (t) { estadoMic(''); alTerminar(t); } else if (oyo) estadoMic(''); };
+  try { rec.start(); } catch (e) { estadoMic('No pude abrir el micrófono: ' + e.message, true); OYENDO = null; $(boton).textContent = '🎙️'; }
 }
-function cfgMic(){
-  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!R) return alert('Este navegador no reconoce voz. Use Chrome, o escriba la respuesta.');
-  const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = false; $('cfg_mic').textContent = '⏺️';
-  rec.onresult = e => cfgResponder(e.results[0][0].transcript); rec.onend = () => $('cfg_mic').textContent = '🎙️'; rec.start();
+// 🎙️ Graba con el micrófono del celular y el servidor lo transcribe (funciona en Chrome, Safari y otros).
+// Se detiene solo cuando usted deja de hablar (o toque ⏹️). Si el servidor no tiene oído, usa el dictado del navegador.
+let GRAB = null;
+async function escuchar(boton, alTerminar){
+  if (GRAB) { GRAB.parar(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) return escucharNavegador(boton, alTerminar);
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  let flujo;
+  try { flujo = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}}); }
+  catch (e) { estadoMic(e.name === 'NotAllowedError' ? 'El navegador no tiene permiso para el micrófono. Toque el candado 🔒 junto a la dirección → Permisos → Micrófono → Permitir, y recargue la página.'
+      : 'No pude abrir el micrófono: ' + e.message, true); return; }
+  const tipo = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(flujo, tipo ? {mimeType:tipo} : {}), trozos = [];
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(flujo).connect(an); const buf = new Uint8Array(an.fftSize);
+  let hablo = false, silencioDesde = Date.now(), inicio = Date.now(), vivo = true;
+  const parar = () => { if (!vivo) return; vivo = false; try { rec.stop(); } catch (e) {} };
+  GRAB = {parar}; $(boton).textContent = '⏹️'; estadoMic('🎙️ Escuchando… hable ahora (toque ⏹️ al terminar).');
+  const mirar = () => { if (!vivo) return; an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) * (v - 128);
+    const nivel = Math.sqrt(s / buf.length), ahora = Date.now();
+    if (nivel > 6) { hablo = true; silencioDesde = ahora; }
+    if ((hablo && ahora - silencioDesde > 1400) || ahora - inicio > 20000 || (!hablo && ahora - inicio > 8000)) return parar();
+    requestAnimationFrame(mirar); };
+  rec.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
+  rec.onstop = async () => { flujo.getTracks().forEach(t => t.stop()); ctx.close(); GRAB = null; $(boton).textContent = '🎙️';
+    if (!hablo) { estadoMic('No le oí. Toque 🎙️ y hable un poco más fuerte, cerca del celular.', true); return; }
+    estadoMic('✍️ Entendiendo lo que dijo…');
+    try { const r = await fetch('/simulador/oir', {method:'POST', headers:{'content-type': rec.mimeType || tipo || 'audio/webm'}, body: new Blob(trozos, {type: rec.mimeType || tipo})});
+      if (r.status === 503) { estadoMic(''); return escucharNavegador(boton, alTerminar); }
+      const d = await r.json(); const t = (d.texto || '').trim();
+      if (!t) { estadoMic('No le entendí. Toque 🎙️ y repítalo, por favor.', true); return; }
+      estadoMic(''); alTerminar(t);
+    } catch (e) { estadoMic('No pude enviar el audio: ' + e.message, true); } };
+  rec.start(); requestAnimationFrame(mirar);
 }
+let VOZ = {id:null, dialogo:[], viva:false};
+function vozPintar(){ $('v_dialogo').innerHTML = VOZ.dialogo.map(x => x.de==='sistema' ? `<div class="msg" style="opacity:.75">ℹ️ ${esc(x.texto)}</div>`
+  : `<div class="msg ${x.de==='llama'?'cliente':'secretaria'}">${x.de==='llama'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('v_dialogo').scrollTop = 1e6; }
+function decir(textos, luego){
+  if (!window.speechSynthesis || !textos.length) { if (luego) luego(); return; }
+  const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
+  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.02;
+    if (i === textos.length - 1 && luego) u.onend = luego; speechSynthesis.speak(u); });
+}
+function vozRecibir(r){ VOZ.dialogo = VOZ.dialogo.concat(r.nuevo.filter(x => x.de !== 'llama')); VOZ.viva = !r.terminada; if (r.id) VOZ.id = r.id; vozPintar();
+  decir(r.nuevo.filter(x => x.de === 'secretaria').map(x => x.texto), () => { if (VOZ.viva && $('v_manos').checked) vozMic(); });
+  $('v_btn').textContent = VOZ.viva ? '📞 En llamada…' : '📞 Llamar con voz'; cargar(); }
+async function vozLlamar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
+  if (VOZ.viva) await vozColgar(); VOZ = {id:null, dialogo:[{de:'sistema', texto:'☎️ Suena el teléfono de la secretaria (llama el ' + $('l_numero').value + ')'}], viva:true};
+  vozRecibir(await api('/simulador/conversa', {cliente_id:c.id, numero:$('l_numero').value})); }
+async function vozResponder(texto){ const c = cliente(); const t = (texto || $('v_txt').value).trim(); if (!t || !c || !VOZ.viva) return; $('v_txt').value='';
+  if (window.speechSynthesis) speechSynthesis.cancel(); VOZ.dialogo.push({de:'llama', texto:t}); vozPintar();
+  vozRecibir(await api('/simulador/conversa', {cliente_id:c.id, id:VOZ.id, texto:t})); }
+async function vozColgar(){ if (window.speechSynthesis) speechSynthesis.cancel(); if (!VOZ.viva) return; VOZ.viva = false;
+  const r = await api('/simulador/conversa/colgar', {id:VOZ.id}); VOZ.dialogo = VOZ.dialogo.concat(r.nuevo || []); vozPintar(); $('v_btn').textContent = '📞 Llamar con voz'; cargar(); }
+function vozMic(){ escuchar('v_mic', t => vozResponder(t)); }
 cargar(); setInterval(cargar, 4000);
 </script>
 </body>
