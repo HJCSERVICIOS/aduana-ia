@@ -91,6 +91,9 @@ class LibretaMemoria:
         self.tareas: list[Tarea] = []
         self.extra: dict[tuple[str, str], int] = {}
         self.llamadas: list[LlamadaDia] = []
+        self.vendedores: dict = {}
+        self.movimientos: list = []
+        self.pagos: list[tuple[str, str, float, datetime]] = []   # (cliente_id, plan, monto, fecha)
 
     @classmethod
     def desde_json(cls, ruta: str) -> "LibretaMemoria":
@@ -209,6 +212,24 @@ class LibretaMemoria:
     async def llamadas_del_mes(self, cliente_id: str, en_mes: str | None = None) -> list[LlamadaDia]:
         m = en_mes or mes()
         return [x for x in self.llamadas if x.cliente_id == cliente_id and x.hora.strftime("%Y-%m") == m]
+
+    # ---------- vendedores y pagos (comisiones.py) ----------
+    async def guardar_vendedor(self, v):
+        self.vendedores[v.codigo] = v
+
+    async def vendedor(self, codigo: str):
+        return self.vendedores.get(codigo)
+
+    async def pagos_vip(self, cliente_id: str) -> int:
+        from .comisiones import es_plan_vip
+        return sum(1 for c, plan, _, _ in self.pagos if c == cliente_id and es_plan_vip(plan))
+
+    async def registrar_pago(self, cliente_id: str, plan: str, monto: float, fecha: datetime, movimientos: list):
+        self.pagos.append((cliente_id, plan, monto, fecha))
+        self.movimientos += movimientos
+
+    async def movimientos_de(self, codigo: str) -> list:
+        return [m for m in self.movimientos if m.codigo == codigo]
 
 
 def _fecha(v):
@@ -404,6 +425,32 @@ class LibretaSupabase:
         except Exception as e:
             logger.error(f"Secretaria: no se sumaron minutos de {cliente_id}: {e}")
             return 0
+
+    # ---------- vendedores y pagos (comisiones.py) ----------
+    async def guardar_vendedor(self, v):
+        await self._post("secretaria_vendedores", asdict(v), upsert=True)
+
+    async def vendedor(self, codigo):
+        from .comisiones import Vendedor
+        filas = await self._get("secretaria_vendedores", codigo=f"eq.{codigo}")
+        return Vendedor(**{k: v for k, v in filas[0].items() if k in Vendedor.__dataclass_fields__}) if filas else None
+
+    async def pagos_vip(self, cliente_id):
+        from .comisiones import es_plan_vip
+        return sum(1 for f in await self._get("secretaria_pagos", cliente_id=f"eq.{cliente_id}")
+                   if es_plan_vip(f.get("plan", "")))
+
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos):
+        await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
+                                              "fecha": fecha.isoformat()})
+        for m in movimientos:
+            await self._post("secretaria_comisiones", {**asdict(m), "fecha": m.fecha.isoformat()})
+
+    async def movimientos_de(self, codigo):
+        from .comisiones import Movimiento
+        return [Movimiento(**{**{k: v for k, v in f.items() if k in Movimiento.__dataclass_fields__},
+                              "fecha": _fecha(f["fecha"]), "monto": float(f["monto"])})
+                for f in await self._get("secretaria_comisiones", codigo=f"eq.{codigo}", order="fecha")]
 
 
 def crear_libreta(url: str, key: str, ruta_fichas: str):

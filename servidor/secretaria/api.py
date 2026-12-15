@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from app.config import config
 
-from . import aviso_voz, minutos, tratamiento, voz
+from . import aviso_voz, comisiones, minutos, tratamiento, voz
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
@@ -45,6 +45,18 @@ class Mensaje(BaseModel):
 class Recarga(BaseModel):
     cliente_id: str
     paquete: str
+
+
+class NuevoVendedor(BaseModel):
+    codigo: str
+    nombre: str
+    celular: str = ""
+
+
+class Pago(BaseModel):
+    cliente_id: str
+    plan: str
+    monto: float     # lo que pagó, con IGV
 
 
 class _SinAvisos:
@@ -106,6 +118,14 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, "Falta el nombre del cliente")
         if ficha.plan not in PLANES:
             raise HTTPException(400, f"Plan desconocido. Opciones: {list(PLANES)}")
+        if ficha.vendedor:   # el código que le dio su vendedor (visitador médico, etc.)
+            try:
+                ficha.vendedor = comisiones.codigo_valido(ficha.vendedor)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            v = await libreta().vendedor(ficha.vendedor)
+            if not v or not v.activo:
+                raise HTTPException(400, "Ese código de vendedor no existe")
         if PLANES[ficha.plan].get("prueba") and not ficha.prueba_desde:
             ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
         await libreta().guardar_ficha(ficha)
@@ -116,6 +136,53 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         autorizar(x_token)
         s = await minutos.saldo(libreta(), await ficha_o_404(cliente_id))
         return {"usados_min": s.usados_s // 60, "plan_min": s.plan_s // 60, "quedan_min": s.queda_s // 60}
+
+    # ---------- vendedores y pagos ----------
+    @r.post("/vendedores")
+    async def crear_vendedor(v: NuevoVendedor, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        try:
+            codigo = comisiones.codigo_valido(v.codigo)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if await libreta().vendedor(codigo):
+            raise HTTPException(409, "Ese código ya existe")
+        await libreta().guardar_vendedor(comisiones.Vendedor(codigo, v.nombre.strip(), v.celular))
+        return {"ok": True, "codigo": codigo}
+
+    @r.get("/vendedores/{codigo}/cuenta")
+    async def cuenta_vendedor(codigo: str, mes: str | None = None, x_token: str | None = Header(default=None)):
+        """Lo que ve el vendedor: sus doctores, planes y comisiones. Nunca llamadas ni recados."""
+        autorizar(x_token)
+        v = await libreta().vendedor(comisiones.codigo_valido(codigo))
+        if not v:
+            raise HTTPException(404, "No existe ese vendedor")
+        c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, mes or datetime.now(LIMA).strftime("%Y-%m"))
+        return {**c, "texto": comisiones.texto_cuenta(c)}
+
+    @r.post("/pagos")
+    async def pago_confirmado(pg: Pago, x_token: str | None = Header(default=None)):
+        """Lo llama n8n cuando la pasarela confirma un pago: activa el plan y calcula las comisiones."""
+        autorizar(x_token)
+        if pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan):
+            raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
+        lib = libreta()
+        ficha = await ficha_o_404(pg.cliente_id)
+        ahora = datetime.now(LIMA)
+        previos = await lib.pagos_vip(ficha.cliente_id)
+        movs = comisiones.calcular(ficha, pg.plan, pg.monto, previos, ahora)
+        await lib.registrar_pago(ficha.cliente_id, pg.plan, pg.monto, ahora, movs)
+        if ficha.plan != pg.plan:
+            ficha.plan = pg.plan
+            await lib.guardar_ficha(ficha)
+        if movs:
+            v = await lib.vendedor(ficha.vendedor)
+            ganado = sum(m.monto for m in movs)
+            await avisos().enviar("secretaria_comision", {
+                "codigo": ficha.vendedor, "celular": v.celular if v else "",
+                "texto": (f"🎉 {ficha.negocio or ficha.profesional} " + ("pasó a VIP" if previos == 0 else "pagó su mes")
+                          + f": ganaste {minutos.soles(ganado)}.")})
+        return {"ok": True, "plan": ficha.plan, "comisiones": [{"tipo": m.tipo, "monto": m.monto} for m in movs]}
 
     @r.post("/recargas")
     async def acreditar_recarga(rc: Recarga, x_token: str | None = Header(default=None)):

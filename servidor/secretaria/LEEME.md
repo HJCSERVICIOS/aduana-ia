@@ -98,6 +98,15 @@ primera llamada del jefe siempre entra en este modo. Ver `configuracion.py`.
 
 Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escritorio.
 
+## Comisiones de vendedores (Héctor 15-dic, 8:24)
+
+Cada vendedor tiene un código (`POST /secretaria/vendedores`). El doctor lo pone al registrarse.
+Cuando la pasarela confirma un pago, n8n llama a `POST /secretaria/pagos` (cliente, plan, monto con IGV):
+se activa el plan y se calculan las comisiones. **Bono S/10** con el primer pago VIP (después de la
+prueba) y **5 % del pago sin IGV** cada mes. La prueba gratis la pagamos nosotros. El vendedor ve su
+cuenta en `GET /secretaria/vendedores/{codigo}/cuenta`: doctores, planes y montos, nunca llamadas ni
+recados. Ver `comisiones.py`.
+
 ## Archivos
 
 | Archivo | Qué hace |
@@ -111,6 +120,7 @@ Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escrito
 | `ordenes.py` | Las órdenes del jefe (recado, recordatorio, cita, pase directo...) y cómo se cumplen |
 | `voz.py` | Gemini escucha la nota de voz (o lee el texto libre) y devuelve las órdenes |
 | `resumen.py` | Agenda de la mañana y resumen diario, y el reloj que los manda |
+| `comisiones.py` | Código de vendedor, bono S/10, residual 5 %, cuenta del vendedor |
 | `configuracion.py` | Configurarla por voz: habilidades con sí/no, trato y saludo |
 | `prompts.py` | Cómo habla la secretaria y sus reglas fijas |
 | `llamada.py` | La llamada de voz (pipecat + Gemini Live) con sus herramientas |

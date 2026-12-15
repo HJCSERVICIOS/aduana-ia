@@ -715,3 +715,58 @@ def test_prueba_gratis_15_min_7_dias():
     assert vencida.agotado                                     # a los 7 días, al buzón
     texto = correr(minutos.mensaje_minutos_bajos(lib, f, vencida, "Doctor"))
     assert "terminó su prueba gratis" in texto and "45 min al mes por S/59,90" in texto
+
+
+# ---------- comisiones de vendedores (Héctor 15-dic 8:24) ----------
+
+def test_comisiones_bono_10_y_residual_5():
+    from secretaria import comisiones
+
+    f = ficha(plan="prueba", vendedor="VM0001", negocio="Consultorio Pérez")
+    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
+    assert [(m.tipo, m.monto) for m in movs] == [("bono", 10.0), ("residual", 2.54)]
+    movs2 = comisiones.calcular(f, "vip_59", 59.90, 1, LUNES_8AM.replace(day=15))
+    assert [(m.tipo, m.monto) for m in movs2] == [("residual", 2.54)]       # el bono es una sola vez
+    assert comisiones.calcular(f, "prueba", 0, 0, LUNES_8AM) == []           # la prueba no paga comisión
+    assert comisiones.calcular(ficha(vendedor=""), "vip_59", 59.90, 0, LUNES_8AM) == []
+    c = comisiones.cuenta(movs + movs2, comisiones.Vendedor("VM0001", "Juan Pérez"), "2026-12")
+    assert c["doctores_nuevos"] == 1 and c["total"] == 15.08
+    assert "llamadas" not in str(c) and "recado" not in str(c)               # privacidad
+    assert comisiones.codigo_valido("vm 0001") == "VM0001"
+
+
+def test_api_vendedor_registro_y_pago():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria.api import crear_router
+
+    lib = LibretaMemoria([])
+    eventos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            eventos.append((evento, datos))
+
+    def autorizar(t):
+        if t != "x":
+            from fastapi import HTTPException
+            raise HTTPException(401)
+
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, autorizar, lambda: None))
+    cli, h = TestClient(app), {"x-token": "x"}
+    assert cli.post("/secretaria/vendedores", json={"codigo": "vm-01", "nombre": "Juan Pérez",
+                                                    "celular": "999"}, headers=h).json()["codigo"] == "VM-01"
+    base = {"cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
+            "rubro": "medico"}
+    assert cli.post("/secretaria/fichas", json={**base, "vendedor": "NOEXISTE"}, headers=h).status_code == 400
+    assert cli.post("/secretaria/fichas", json={**base, "vendedor": "vm-01"}, headers=h).status_code == 200
+    f = correr(lib.ficha("dr-1"))
+    assert f.plan == "prueba" and f.prueba_desde and f.vendedor == "VM-01"
+    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90}, headers=h).json()
+    assert r["plan"] == "vip_59" and r["comisiones"] == [{"tipo": "bono", "monto": 10.0},
+                                                         {"tipo": "residual", "monto": 2.54}]
+    assert eventos[-1][0] == "secretaria_comision" and "pasó a VIP" in eventos[-1][1]["texto"]
+    cuenta = cli.get("/secretaria/vendedores/VM-01/cuenta", params={"mes": datetime.now(LIMA).strftime("%Y-%m")},
+                     headers=h).json()
+    assert cuenta["total"] == 12.54 and "Total: S/12,54" in cuenta["texto"]

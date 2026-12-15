@@ -112,6 +112,45 @@ returns int language sql security invoker as $$
   returning segundos;
 $$;
 
+-- Vendedores (visitadores médicos, etc.) y sus comisiones (servidor/secretaria/comisiones.py).
+create table if not exists public.secretaria_vendedores (
+  codigo      text primary key,              -- lo que el doctor escribe al registrarse
+  nombre      text not null,
+  celular     text default '',
+  activo      boolean not null default true,
+  creado      timestamptz not null default now()
+);
+alter table public.secretaria_clientes add column if not exists
+  vendedor text references public.secretaria_vendedores(codigo);
+
+create table if not exists public.secretaria_pagos (
+  id          bigint generated always as identity primary key,
+  cliente_id  text not null references public.secretaria_clientes(cliente_id) on delete cascade,
+  plan        text not null,
+  monto       numeric(10,2) not null,        -- con IGV
+  fecha       timestamptz not null default now()
+);
+
+create table if not exists public.secretaria_comisiones (
+  id          bigint generated always as identity primary key,
+  codigo      text not null references public.secretaria_vendedores(codigo),
+  cliente_id  text not null,
+  tipo        text not null check (tipo in ('bono', 'residual')),
+  monto       numeric(10,2) not null,
+  fecha       timestamptz not null default now(),
+  plan        text default '',
+  pago_neto   numeric(10,2) default 0,
+  negocio     text default '',
+  pagada      boolean not null default false  -- ya se le pagó al vendedor
+);
+create index if not exists secretaria_comisiones_vend on public.secretaria_comisiones (codigo, fecha);
+
+alter table public.secretaria_vendedores enable row level security;
+alter table public.secretaria_pagos      enable row level security;
+alter table public.secretaria_comisiones enable row level security;
+revoke all on public.secretaria_vendedores, public.secretaria_pagos, public.secretaria_comisiones
+  from public, anon, authenticated;
+
 -- Suma una recarga pagada al mes actual.
 create or replace function public.secretaria_sumar_recarga(p_cliente text, p_mes text, p_segundos int)
 returns int language sql security invoker as $$
