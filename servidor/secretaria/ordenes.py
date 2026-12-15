@@ -91,15 +91,15 @@ async def _pendiente(libreta, ficha: Ficha, o: Orden, numero: str, ahora: dateti
     t = Tarea(ficha.cliente_id, o.texto, f, o.nombre, numero, hora=hora, tipo=o.tipo, lugar=o.lugar)
     momento = t.momento()
     if momento and momento <= ahora:
-        return f"⚠️ Esa hora ya pasó: {o.texto} ({agenda.decir_hora(momento)}). Dime otra."
+        return f"⚠️ Esa hora ya pasó: {o.texto} ({agenda.decir_hora(momento)}). Dígame otra hora."
     await libreta.crear_tarea(t)
     donde = f" en {o.lugar}" if o.lugar else ""
     if not momento:
-        return f"Te recuerdo el {agenda.decir_dia(f)} en tu agenda de la mañana: {o.texto}{donde}."
+        return f"Se lo recuerdo el {agenda.decir_dia(f)} en su agenda de la mañana: {o.texto}{donde}."
     aviso = momento - timedelta(minutes=t.avisar_min)
     cuando = "hoy" if f == hoy else f"el {agenda.decir_dia(f)}"
-    return (f"Anotado {cuando} a las {agenda.decir_reloj(momento)}: {o.texto}{donde}. "
-            f"Te aviso por WhatsApp a las {agenda.decir_reloj(aviso)}"
+    return (f"Anotado {cuando} {agenda.a_las(momento)}: {o.texto}{donde}. "
+            f"Le aviso por WhatsApp {agenda.a_las(aviso)}"
             + (" (una hora antes, por el tráfico)." if t.tipo == "ir" else "."))
 
 
@@ -116,7 +116,7 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
                                                   vence=ahora + VIGENCIA_RECADO))
             extra = " Le pediré la clave." if r.clave else ""
             if not nombre_completo(o.nombre):
-                extra += " ⚠️ Dime también su apellido: identifico a quien llama por nombre y apellido."
+                extra += " ⚠️ Dígame también su apellido: identifico a quien llama por nombre y apellido."
             hechas.append(f"Recado para {o.nombre}: «{o.texto}».{extra}")
         elif o.tipo in PENDIENTES and o.texto:
             hechas.append(await _pendiente(libreta, ficha, o, numero, ahora))
@@ -141,7 +141,7 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
             ficha.pase_directo.append({"nombre": o.nombre, "numero": numero})
             cambio_ficha = True
-            hechas.append(f"Cuando llame {o.nombre}, te paso la llamada directo" +
+            hechas.append(f"Cuando llame {o.nombre}, le paso la llamada directo" +
                           ("." if numero else ". Mándame su contacto para reconocer su número."))
         elif o.tipo == "quitar_pase_directo" and o.nombre:
             ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
@@ -178,7 +178,7 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             if not o.texto:
                 hechas.append("Aviso borrado.")
             else:
-                vence = (f" Vale hasta el {agenda.decir_hora(datetime.fromisoformat(hasta))}; a esa hora te mando "
+                vence = (f" Vale hasta el {agenda.decir_hora(datetime.fromisoformat(hasta))}; a esa hora le mando "
                          "quién llamó mientras tanto.") if hasta else " Vale hasta el fin del día."
                 hechas.append(f"Les diré a todos: «{o.texto}».{vence}")
         else:

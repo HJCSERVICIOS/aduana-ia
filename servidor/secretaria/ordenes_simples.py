@@ -110,7 +110,7 @@ def interpretar(texto: str, ahora: datetime) -> list[Orden]:
         m = re.search(r"(?:recu[eé]rdame|tengo que|debo)\s+ir\s+(?:a|al)\s+(.+)", f, re.I)
         if m:
             lugar = _sin_tiempo(m.group(1))
-            ordenes.append(Orden("ir", texto=f"ir a {lugar}", lugar=lugar, fecha=_fecha(f, hoy), hora=_hora(f)))
+            ordenes.append(Orden("ir", texto=f"ir a {lugar}", fecha=_fecha(f, hoy), hora=_hora(f)))
             continue
         m = re.search(r"quita(?:r)?\s+(?:el\s+)?pase\s+directo\s+(?:a|de)?\s*(.+)", f, re.I)
         if m:

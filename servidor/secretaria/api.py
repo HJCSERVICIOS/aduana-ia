@@ -408,7 +408,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             rec = await lib.crear_recado(Recado(id="", cliente_id=ficha.cliente_id, **o.datos))
             extra = " Le pediré la clave." if rec.clave else ""
             if not nombre_completo(rec.para_nombre):
-                extra += " ⚠️ Dime también su apellido: identifico a quien llama por nombre y apellido."
+                extra += " ⚠️ Dígame también su apellido: identifico a quien llama por nombre y apellido."
             return {"respuesta": f"✅ Anotado. Cuando llame {rec.para_nombre} le diré: «{rec.texto}».{extra}"}
         if o.tipo == "aviso":
             ficha.aviso_del_dia = o.datos["texto"]
@@ -422,7 +422,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if o.tipo == "listar":
             pend = await lib.recados(ficha.cliente_id)
             if not pend:
-                return {"respuesta": "No tienes recados pendientes."}
+                return {"respuesta": "No tiene recados pendientes."}
             return {"respuesta": "Recados pendientes:\n" + "\n".join(f"• {x.para_nombre}: {x.texto}" for x in pend)}
         if o.tipo == "borrar":
             borrados = [x for x in await lib.recados(ficha.cliente_id) if mismo_nombre(x.para_nombre, o.datos["para_nombre"])]
@@ -433,7 +433,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
             texto = await cuenta_de_minutos(lib, ficha, hoy)
             desglose = await minutos.desglose_del_mes(lib, ficha)
-            return {"respuesta": texto + ("\nEn este período los usaste así:\n" + "\n".join(desglose) if desglose else "")}
+            return {"respuesta": texto + ("\nEn este período los usó así:\n" + "\n".join(desglose) if desglose else "")}
         if o.tipo == "recargar":
             paquete = o.datos.get("paquete")
             if paquete not in RECARGAS:
@@ -467,7 +467,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                  f"{numero}: ella le cuenta lo que sabe hacer y usted le dice sí o no a cada cosa. "
                                  f"Son unos 5 minutos.{app}"}
         if o.tipo == "escuchar_saludo":
-            return await _saludo_para_escuchar(ficha, "Así contesto tus llamadas:")
+            return await _saludo_para_escuchar(ficha, "Así contesto sus llamadas:")
         if o.tipo == "hecho":
             n = await lib.marcar_tareas_hechas(ficha.cliente_id, o.datos["nombre"])
             return {"respuesta": f"✅ Marqué {n} pendiente(s) como hechos." if n else "No encontré ese pendiente."}

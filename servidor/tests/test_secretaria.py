@@ -334,9 +334,9 @@ def test_resumen_diario_y_agenda():
         assert "987654321" not in texto                        # a nombre propio, no por número
         assert "10:00 999888777 (no dijo su nombre) — pasó directo a tu celular [sin costo]" in texto
         assert "Carmen Suárez — recado entregado [1 min 35 s]" in texto
-        assert "hoy usaste 2 min 15 s en 2 llamada(s)" in texto
-        assert "2 min 15 s de 45 min. Te quedan 42 min 45 s" in texto
-        assert "Sin costo para ti:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
+        assert "hoy usó 2 min 15 s en 2 llamada(s)" in texto
+        assert "2 min 15 s de 45 min. Le quedan 42 min 45 s" in texto
+        assert "Sin costo para usted:" in texto and "1 robot(s)/spam colgados" in texto and "1 pase(s) directo(s)" in texto
         assert "URGENTE" in texto and "Mañana" in texto and "Carmen Suárez por su sentencia" in texto
         assert "Buenos días, señor. Hoy martes 15 de diciembre no tiene citas" in await agenda_de_hoy(lib, f, hoy)
         manana = await agenda_de_hoy(lib, f, hoy + timedelta(days=1))
@@ -493,7 +493,7 @@ def test_aviso_de_viaje_a_chiclayo_y_lista_al_aterrizar():
     assert "Les diré a todos" in hechas[0] and "9 de la noche" in hechas[0]
     for h, quien in ((16, "Juan Pérez"), (17, "Lucho Díaz"), (19, "Carlos Ruiz")):
         correr(lib.registrar_llamada(LlamadaDia("abogado-1", MARTES.replace(hour=h), "9", "secretaria", quien,
-                                                "le di tu aviso; mensaje: que lo llame", segundos=60)))
+                                                "le di su aviso; mensaje: que lo llame", segundos=60)))
     enviados = []
 
     class Avisos:
@@ -504,7 +504,7 @@ def test_aviso_de_viaje_a_chiclayo_y_lista_al_aterrizar():
     assert enviados == [] and f.aviso_del_dia                     # todavía está en el avión
     correr(revisar(lib, Avisos(), MARTES.replace(hour=21), set()))
     evento, resumen = enviados[0]
-    assert evento == "secretaria_fin_aviso" and "te llamaron 3 persona(s)" in resumen
+    assert evento == "secretaria_fin_aviso" and "llamaron 3 persona(s)" in resumen
     assert "16:00 Juan Pérez" in resumen and "Lucho Díaz" in resumen and "Chiclayo" in resumen
     assert f.aviso_del_dia == ""                                   # se apagó solo
 
@@ -615,7 +615,7 @@ def test_recordatorios_descuentan_y_se_borran_al_pasar_la_hora():
         assert eventos == ["secretaria_agenda", "secretaria_recordatorio", "secretaria_recordatorio"]
         agenda_txt, ir, llamar = (t for _, t in enviados)
         assert agenda_txt.index("13:00") < agenda_txt.index("15:00")            # en orden de hora
-        assert ir.startswith("🚗 Doctor, tiene almuerzo con Ernesto García en Vivaldi de Miraflores a las 1 de la tarde")
+        assert ir.startswith("🚗 Doctor, tiene almuerzo con Ernesto García en Vivaldi de Miraflores a la 1 de la tarde")
         assert llamar == "📞 Doctor, recuerde llamar a la señora Carmen Suárez a las 3 de la tarde."
         # Pasada la hora, salen de la cola solos.
         assert await lib.tareas_entre("abogado-1", hoy, hoy) == []

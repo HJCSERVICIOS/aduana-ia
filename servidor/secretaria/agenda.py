@@ -65,9 +65,14 @@ def decir_reloj(t: datetime) -> str:
     return f"{h}{minutos} {parte}"
 
 
+def a_las(t: datetime) -> str:
+    """'a la 1 de la tarde', 'a las 3:30 de la tarde'."""
+    return ("a la " if t.hour % 12 == 1 else "a las ") + decir_reloj(t)
+
+
 def decir_hora(t: datetime) -> str:
     """Como lo diría una secretaria: 'martes 16 a las 3:30 de la tarde'."""
-    return f"{DIAS_ES[t.weekday()]} {t.day} a las {decir_reloj(t)}"
+    return f"{DIAS_ES[t.weekday()]} {t.day} {a_las(t)}"
 
 
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from loguru import logger
 
 from . import cobro, minutos
-from .agenda import decir_dia, decir_reloj
+from .agenda import a_las as agenda_a_las, decir_dia
 from .aviso_voz import vocativo
 from .libreta import LIMA
 from .minutos import decir_tiempo
@@ -98,12 +98,12 @@ def linea_saldo(ficha: Ficha, s) -> str:
     ahora = datetime.now(LIMA)
     fin = cobro.fin_prueba(ficha)
     if ficha.prueba_vencida(ahora):
-        return "Tu prueba gratis terminó: las llamadas van a tu buzón. Elige tu plan: «plan 59», «plan 75», «plan 99» o «ilimitado»."
+        return "Su prueba gratis terminó: las llamadas van a su buzón. Elija su plan: «plan 59», «plan 75», «plan 99» o «ilimitado»."
     if cobro.vencido(ficha, ahora.date()):
-        return "Tu mes venció: las llamadas van a tu buzón hasta que llegue tu Yape."
+        return "Su mes venció: las llamadas van a su buzón hasta que llegue su Yape."
     hasta = f" (prueba gratis hasta el {fin.strftime('%d/%m')})" if fin else \
         f" (hasta el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')})" if ficha.pagado_hasta else ""
-    return f"Tu plan: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min{hasta}. Te quedan {decir_tiempo(s.queda_s)}."
+    return f"Su plan: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min{hasta}. Le quedan {decir_tiempo(s.queda_s)}."
 
 
 async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
@@ -117,13 +117,13 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
             clave = x.accion if x.accion in SIN_COSTO else "corta"
             gratis[clave] = gratis.get(clave, 0) + 1
     s = await minutos.saldo(libreta, ficha)
-    lineas = [f"⏱️ Tus minutos: hoy usaste {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
+    lineas = [f"⏱️ Sus minutos: hoy usó {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
               + (f" y {len(recordatorios)} recordatorio(s) por WhatsApp "
                  f"({decir_tiempo(sum(x.segundos for x in recordatorios))})" if recordatorios else "") + ".",
               linea_saldo(ficha, s)]
     if gratis:
         textos = [f"{n} {SIN_COSTO.get(k, 'llamada(s) de menos de 15 s')}" for k, n in gratis.items()]
-        lineas.append("Sin costo para ti: " + ", ".join(textos) + ".")
+        lineas.append("Sin costo para usted: " + ", ".join(textos) + ".")
     return "\n".join(lineas)
 
 
@@ -136,8 +136,8 @@ async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datet
         d += timedelta(days=1)
     reales = [x for x in llamadas if x.accion not in ("spam", "jefe", "recordatorio")]
     if not reales:
-        return f"✈️ Tu aviso («{ficha.aviso_del_dia}») terminó. Nadie llamó mientras tanto."
-    lineas = [f"✈️ Tu aviso terminó. Mientras tanto te llamaron {len(reales)} persona(s), y a todas les dije: "
+        return f"✈️ Su aviso («{ficha.aviso_del_dia}») terminó. Nadie llamó mientras tanto."
+    lineas = [f"✈️ Su aviso terminó. Mientras tanto llamaron {len(reales)} persona(s), y a todas les dije: "
               f"«{ficha.aviso_del_dia}»."]
     for x in reales:
         quien = x.nombre or (f"{x.numero} (no dijo su nombre)" if x.numero else "número oculto")
@@ -149,11 +149,12 @@ async def resumen_del_aviso(libreta, ficha: Ficha, desde: datetime, hasta: datet
 def texto_recordatorio(ficha: Ficha, t: Tarea) -> str:
     """'⏰ Doctor, recuerde llamar a la señora Carmen Suárez a las 3 de la tarde.'"""
     m = t.momento()
-    a_las = f"a las {decir_reloj(m)}" if m else "hoy"
+    a_las = agenda_a_las(m) if m else "hoy"
     trato = vocativo(ficha)
     if t.tipo == "ir":
         donde = f" en {t.lugar}" if t.lugar else ""
-        return f"🚗 {trato}, tiene {t.texto}{donde} {a_las}. Le aviso con una hora para el tráfico."
+        que = f"que {t.texto}" if t.texto.lower().startswith("ir ") else t.texto
+        return f"🚗 {trato}, tiene {que}{donde} {a_las}. Le aviso con una hora para el tráfico."
     if t.tipo == "llamar":
         texto = t.texto if t.texto.lower().startswith("llamar") else f"llamar: {t.texto}"
         return f"📞 {trato}, recuerde {texto[:1].lower() + texto[1:]} {a_las}."

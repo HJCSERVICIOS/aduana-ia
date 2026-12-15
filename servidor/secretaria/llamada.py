@@ -349,7 +349,7 @@ class SesionSecretaria:
         # Héctor 15-dic 8:06: todo se cobra, MENOS la llamada para configurar la secretaria por voz.
         cobrable = 0 if self.configurando else duracion
         saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, cobrable)
-        partes = ((["le di tu aviso"] if self.ficha.aviso_del_dia and not self.jefe else [])
+        partes = ((["le di su aviso"] if self.ficha.aviso_del_dia and not self.jefe else [])
                   + [f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
                   + [(f"de {m['empresa']}, " if m.get("empresa") else "") + f"mensaje: {m.get('resumen') or m['mensaje']}"
                      for m in self.mensajes] + (["te pasé la llamada"] if self.transferida else [])
