@@ -207,10 +207,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         """La imagen del Yape con el nombre y el monto de este doctor (n8n la manda por WhatsApp)."""
         autorizar(x_token)
         ficha = await ficha_o_404(cliente_id)
-        if PLANES[ficha.plan].get("prueba"):
-            raise HTTPException(400, "Está en prueba gratis: aún no hay nada que cobrar")
+        pedido = await libreta().cobro_reciente(cliente_id)   # lo último que se le pidió (plan o recarga)
+        if not pedido and PLANES[ficha.plan].get("prueba"):
+            raise HTTPException(400, "Está en prueba gratis y aún no eligió plan: no hay nada que cobrar")
         try:
-            png = cobro.tarjeta_png(ficha)
+            png = cobro.tarjeta_png(ficha, pedido)
         except FileNotFoundError as e:
             raise HTTPException(503, str(e))
         return Response(png, media_type="image/png")
@@ -280,7 +281,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             # El cobro que le mandamos (código interno + monto, ligado a su celular) dice qué compró.
             pedido = await lib.cobro_pendiente(ficha.cliente_id, cap.monto)
             aviso = next((a for a in avisos_yape if yape.calza(cap, a, por_monto=bool(pedido))), None)
-            compra = ("plan", pedido.plan) if pedido else yape.que_pago(ficha, cap.monto)
+            compra = cobro.concepto(pedido) if pedido else yape.que_pago(ficha, cap.monto)
             if not aviso:
                 continue
             operacion = cap.operacion or aviso.operacion or aviso.id
@@ -305,6 +306,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                              operacion=operacion, ahora=datetime.now(LIMA)))
         return hechos
 
+    estado["conciliar"] = _conciliar   # el simulador lo usa tras una captura escrita a mano
+
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
         """Lo que ya toca pagarle por Yape al vendedor (bonos de hace 7 días, residuales de hace 15)."""
@@ -317,8 +320,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def liquidar(codigo: str, x_token: str | None = Header(default=None)):
         """Después de pagarle por Yape: marca como pagado todo lo que ya le tocaba."""
         autorizar(x_token)
-        n, total = await libreta().marcar_comisiones_pagadas(comisiones.codigo_valido(codigo),
-                                                             datetime.now(LIMA).date())
+        codigo = comisiones.codigo_valido(codigo)
+        n, total = await libreta().marcar_comisiones_pagadas(codigo, datetime.now(LIMA).date())
+        v = await libreta().vendedor(codigo)
+        if n and v:
+            from .pagos import nombre_vendedor
+            await avisos().enviar("secretaria_comision_pagada", {
+                "codigo": codigo, "celular": v.celular,
+                "texto": f"💸 {nombre_vendedor(v)}, le acabamos de yapear {minutos.soles(total)} por {n} comisión(es) "
+                         f"de la Secretaria VIP. ¡Gracias por su trabajo!"})
         return {"ok": True, "movimientos": n, "total": total}
 
     @r.post("/recargas")
@@ -372,27 +382,21 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
             texto = await cuenta_de_minutos(lib, ficha, hoy)
             desglose = await minutos.desglose_del_mes(lib, ficha)
-            return {"respuesta": texto + ("\nEste mes los usaste así:\n" + "\n".join(desglose) if desglose else "")}
+            return {"respuesta": texto + ("\nEn este período los usaste así:\n" + "\n".join(desglose) if desglose else "")}
         if o.tipo == "recargar":
             paquete = o.datos.get("paquete")
             if paquete not in RECARGAS:
                 opciones = "\n".join(f"• recargar {k}: {r['minutos']} min por {minutos.soles(r['precio'])}"
                                       for k, r in RECARGAS.items())
                 return {"respuesta": "¿Cuántos minutos quiere recargar?\n" + opciones}
-            r = RECARGAS[paquete]
-            await avisos().enviar("secretaria_recarga_pedida", {"cliente_id": ficha.cliente_id, "paquete": paquete,
-                                                               "minutos": r["minutos"], "precio": r["precio"]})
-            return {"respuesta": f"✅ Pedí su recarga de {r['minutos']} min por {minutos.soles(r['precio'])}. "
-                                 "Le llega el enlace de pago por aquí; apenas pague, se suman a su saldo de este mes."}
+            return await _pedir(ficha, "recarga_" + paquete)
         if o.tipo == "subir_plan":
             sig = minutos.plan_siguiente(ficha)
             if not sig:
                 return {"respuesta": "Ya tiene el plan más grande. Si necesita más, escriba «recargar 60»."}
-            k, p = sig
-            await avisos().enviar("secretaria_cambio_plan_pedido", {"cliente_id": ficha.cliente_id,
-                                                                   "plan_actual": ficha.plan, "plan_nuevo": k})
-            return {"respuesta": f"✅ Pedí su cambio al plan de {minutos.soles(p['precio'])} ({p['minutos']} min al mes). "
-                                 "Le llega el enlace de pago por aquí; los minutos nuevos se suman desde hoy."}
+            return await _pedir(ficha, sig[0])
+        if o.tipo == "elegir_plan":
+            return await _pedir(ficha, o.datos["plan"])
         if o.tipo == "trato":
             try:
                 tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
@@ -421,6 +425,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": await armar(lib, ficha, datetime.now(LIMA).date())}
         # Texto libre: lo entiende Gemini, igual que una nota de voz.
         return await _ordenes_con_ia(ficha, texto=m.texto[:2000])
+
+    async def _pedir(ficha: Ficha, que: str) -> dict:
+        """Plan, recarga o subir de plan: se crea el cobro interno (monto ligado a su celular) y le llega
+        su tarjeta de Yape con ESE monto. Cuando manda la captura, se cruza con el aviso y se activa solo."""
+        c = cobro.nuevo_cobro(ficha, datetime.now(LIMA), que)
+        await libreta().guardar_cobro(c)
+        datos = cobro.mensaje_pedido(ficha, c, aviso_voz.vocativo(ficha))
+        await avisos().enviar("secretaria_cobro", datos)
+        return {"respuesta": datos["texto"], "imagen": datos["imagen"]}
 
     async def _saludo_para_escuchar(ficha: Ficha, intro: str) -> dict:
         """Texto + nota de voz del saludo, para que el cliente lo escuche en su celular y lo corrija."""

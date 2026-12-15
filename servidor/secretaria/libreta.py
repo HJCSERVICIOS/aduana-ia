@@ -198,16 +198,16 @@ class LibretaMemoria:
     async def segundos_usados(self, cliente_id: str, en_mes: str | None = None) -> int:
         return self.segundos.get((cliente_id, en_mes or mes()), 0)
 
-    async def sumar_segundos(self, cliente_id: str, segundos: int) -> int:
-        k = (cliente_id, mes())
+    async def sumar_segundos(self, cliente_id: str, segundos: int, en_mes: str | None = None) -> int:
+        k = (cliente_id, en_mes or mes())
         self.segundos[k] = self.segundos.get(k, 0) + max(0, int(segundos))
         return self.segundos[k]
 
     async def segundos_extra(self, cliente_id: str, en_mes: str | None = None) -> int:
         return self.extra.get((cliente_id, en_mes or mes()), 0)
 
-    async def sumar_recarga(self, cliente_id: str, segundos: int) -> int:
-        k = (cliente_id, mes())
+    async def sumar_recarga(self, cliente_id: str, segundos: int, en_mes: str | None = None) -> int:
+        k = (cliente_id, en_mes or mes())
         self.extra[k] = self.extra.get(k, 0) + max(0, int(segundos))
         return self.extra[k]
 
@@ -215,12 +215,18 @@ class LibretaMemoria:
         m = en_mes or mes()
         return [x for x in self.llamadas if x.cliente_id == cliente_id and x.hora.strftime("%Y-%m") == m]
 
+    async def llamadas_desde(self, cliente_id: str, desde: datetime) -> list[LlamadaDia]:
+        return [x for x in self.llamadas if x.cliente_id == cliente_id and x.hora >= desde]
+
     # ---------- vendedores y pagos (comisiones.py) ----------
     async def guardar_vendedor(self, v):
         self.vendedores[v.codigo] = v
 
     async def vendedor(self, codigo: str):
         return self.vendedores.get(codigo)
+
+    async def todos_los_vendedores(self) -> list:
+        return list(self.vendedores.values())
 
     async def pagos_vip(self, cliente_id: str) -> int:
         from .comisiones import es_plan_vip
@@ -251,6 +257,9 @@ class LibretaMemoria:
 
     async def marcar_cobro_pagado(self, c):
         c.pagado = True
+
+    async def cobro_reciente(self, cliente_id: str):
+        return next((c for c in reversed(self.cobros) if c.cliente_id == cliente_id and not c.pagado), None)
 
     async def guardar_yapeo(self, y):
         self.yapeos.append(y)
@@ -353,10 +362,16 @@ class LibretaSupabase:
         filas = await self._get("secretaria_uso", cliente_id=f"eq.{cliente_id}", mes=f"eq.{en_mes or mes()}")
         return int(filas[0].get("extra", 0)) if filas else 0
 
-    async def sumar_recarga(self, cliente_id, segundos):
+    async def sumar_recarga(self, cliente_id, segundos, en_mes=None):
         r = await self.c.post(f"{self.base}/rpc/secretaria_sumar_recarga",
-                              json={"p_cliente": cliente_id, "p_mes": mes(), "p_segundos": int(segundos)})
+                              json={"p_cliente": cliente_id, "p_mes": en_mes or mes(), "p_segundos": int(segundos)})
         return int(r.json() or 0) if r.is_success else 0
+
+    async def llamadas_desde(self, cliente_id, desde):
+        filas = await self._get("secretaria_llamadas", cliente_id=f"eq.{cliente_id}", order="hora",
+                                hora=f"gte.{desde.isoformat()}")
+        return [LlamadaDia(**{**{k: v for k, v in f.items() if k in LlamadaDia.__dataclass_fields__},
+                              "hora": _fecha(f["hora"])}) for f in filas]
 
     async def llamadas_del_mes(self, cliente_id, en_mes=None):
         m = en_mes or mes()
@@ -452,10 +467,10 @@ class LibretaSupabase:
         filas = await self._get("secretaria_uso", cliente_id=f"eq.{cliente_id}", mes=f"eq.{en_mes or mes()}")
         return int(filas[0]["segundos"]) if filas else 0
 
-    async def sumar_segundos(self, cliente_id, segundos):
+    async def sumar_segundos(self, cliente_id, segundos, en_mes=None):
         try:
             r = await self.c.post(f"{self.base}/rpc/secretaria_sumar_segundos",
-                                  json={"p_cliente": cliente_id, "p_mes": mes(), "p_segundos": int(segundos)})
+                                  json={"p_cliente": cliente_id, "p_mes": en_mes or mes(), "p_segundos": int(segundos)})
             r.raise_for_status()
             return int(r.json() or 0)
         except Exception as e:
@@ -470,6 +485,11 @@ class LibretaSupabase:
         from .comisiones import Vendedor
         filas = await self._get("secretaria_vendedores", codigo=f"eq.{codigo}")
         return Vendedor(**{k: v for k, v in filas[0].items() if k in Vendedor.__dataclass_fields__}) if filas else None
+
+    async def todos_los_vendedores(self):
+        from .comisiones import Vendedor
+        return [Vendedor(**{k: v for k, v in f.items() if k in Vendedor.__dataclass_fields__})
+                for f in await self._get("secretaria_vendedores", activo="is.true")]
 
     async def pagos_vip(self, cliente_id):
         from .comisiones import es_plan_vip
@@ -502,6 +522,13 @@ class LibretaSupabase:
         from .cobro import Cobro
         filas = await self._get("secretaria_cobros", cliente_id=f"eq.{cliente_id}", pagado="is.false",
                                 monto=f"eq.{monto:.2f}", order="creado.desc", limit="1")
+        return Cobro(**{**{k: v for k, v in filas[0].items() if k in Cobro.__dataclass_fields__},
+                        "monto": float(filas[0]["monto"]), "creado": _fecha(filas[0]["creado"])}) if filas else None
+
+    async def cobro_reciente(self, cliente_id):
+        from .cobro import Cobro
+        filas = await self._get("secretaria_cobros", cliente_id=f"eq.{cliente_id}", pagado="is.false",
+                                order="creado.desc", limit="1")
         return Cobro(**{**{k: v for k, v in filas[0].items() if k in Cobro.__dataclass_fields__},
                         "monto": float(filas[0]["monto"]), "creado": _fecha(filas[0]["creado"])}) if filas else None
 

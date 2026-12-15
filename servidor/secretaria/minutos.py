@@ -13,7 +13,7 @@ por menos dinero).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .modelos import (AVISO_CONSUMO, PLANES, RECARGAS, SEGUNDOS_RECORDATORIO, SEGUNDOS_RECORDATORIO_VOZ,
@@ -46,14 +46,33 @@ class Saldo:
         return min(MAX_SEGUNDOS_LLAMADA, self.queda_s)
 
 
+def periodo(ficha: Ficha, ahora: datetime | None = None) -> tuple[str, datetime]:
+    """Los minutos van por PERÍODO PAGADO (30 días desde que paga), no por mes de calendario.
+
+    Si pagó el 23/12, sus 45 min valen del 23/12 al 21/01; los minutos de la prueba gratis van aparte.
+    Devuelve (clave para guardar el uso, desde cuándo cuenta)."""
+    momento = ahora or datetime.now(LIMA)
+    if PLANES.get(ficha.plan, {}).get("prueba") and ficha.prueba_desde:
+        desde = datetime.fromisoformat(ficha.prueba_desde)
+        return "prueba-" + desde.date().isoformat(), desde
+    if ficha.pagado_hasta:
+        from .cobro import DIAS_PERIODO
+        inicio = date.fromisoformat(ficha.pagado_hasta) - timedelta(days=DIAS_PERIODO)
+        while inicio > momento.date():          # pagó por adelantado: aún corre el período anterior
+            inicio -= timedelta(days=DIAS_PERIODO)
+        return inicio.isoformat(), datetime.combine(inicio, time(0, 0), LIMA)
+    return momento.strftime("%Y-%m"), momento.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
 async def saldo(libreta, ficha: Ficha, ahora: datetime | None = None) -> Saldo:
     """Pasados los 7 días de prueba, la prueba queda sin minutos aunque le sobren (las llamadas van al buzón)."""
-    usados = await libreta.segundos_usados(ficha.cliente_id)
+    clave, _ = periodo(ficha, ahora)
+    usados = await libreta.segundos_usados(ficha.cliente_id, clave)
     from .cobro import vencido
     momento = ahora or datetime.now(LIMA)
     if ficha.prueba_vencida(momento) or vencido(ficha, momento.date()):   # sin pagar: al buzón
         return Saldo(usados, usados)
-    extra = await libreta.segundos_extra(ficha.cliente_id)
+    extra = await libreta.segundos_extra(ficha.cliente_id, clave)
     return Saldo(usados, ficha.minutos_plan * 60 + extra)
 
 
@@ -63,7 +82,7 @@ def a_cobrar(duracion_s: float) -> int:
 
 async def _sumar(libreta, ficha: Ficha, segundos: int) -> tuple[Saldo, bool]:
     antes = await saldo(libreta, ficha)
-    await libreta.sumar_segundos(ficha.cliente_id, segundos)
+    await libreta.sumar_segundos(ficha.cliente_id, segundos, periodo(ficha)[0])
     despues = await saldo(libreta, ficha)
     # Avisa una vez al cruzar el 80 % y otra vez al agotarse.
     return despues, (despues.avisar and not antes.avisar) or (despues.agotado and not antes.agotado)
@@ -87,7 +106,7 @@ async def recargar(libreta, ficha: Ficha, paquete: str) -> Saldo:
     """Suma una recarga pagada (la llama el panel de administración al confirmar el pago)."""
     if paquete not in RECARGAS:
         raise ValueError(f"Paquete desconocido: {paquete}. Hay: {', '.join(RECARGAS)}")
-    await libreta.sumar_recarga(ficha.cliente_id, RECARGAS[paquete]["minutos"] * 60)
+    await libreta.sumar_recarga(ficha.cliente_id, RECARGAS[paquete]["minutos"] * 60, periodo(ficha)[0])
     return await saldo(libreta, ficha)
 
 
@@ -107,7 +126,7 @@ GRUPOS = (("secretaria", "llamadas atendidas por la secretaria"), ("jefe", "llam
 
 async def desglose_del_mes(libreta, ficha: Ficha) -> list[str]:
     """En qué se fueron los minutos del mes: '• 23 llamadas atendidas por la secretaria: 41 min 10 s'."""
-    llamadas = [x for x in await libreta.llamadas_del_mes(ficha.cliente_id) if x.segundos]
+    llamadas = [x for x in await libreta.llamadas_desde(ficha.cliente_id, periodo(ficha)[1]) if x.segundos]
     lineas = []
     for accion, nombre in GRUPOS:
         grupo = [x for x in llamadas if x.accion == accion]
@@ -133,7 +152,7 @@ async def mensaje_minutos_bajos(libreta, ficha: Ficha, s: Saldo, vocativo: str) 
     if ilimitado:   # uso justo: no se le vende nada, se le avisa y se revisa su caso
         return (f"⚠️ {vocativo}, este mes llegó a {decir_tiempo(s.usados_s)} de su plan ilimitado (uso justo de "
                 f"{s.plan_s // 60} min). Le seguimos atendiendo; un asesor lo llamará para revisar su uso.")
-    cab = (f"⚠️ {vocativo}, se le acabaron sus minutos del mes." if s.agotado else
+    cab = (f"⚠️ {vocativo}, se le acabaron sus minutos de este período." if s.agotado else
            f"⚠️ {vocativo}, se le están acabando sus minutos: le quedan {decir_tiempo(s.queda_s)} "
            f"de {s.plan_s // 60} min.")
     lineas = [cab]

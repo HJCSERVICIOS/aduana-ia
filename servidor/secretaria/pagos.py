@@ -25,7 +25,8 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
     if recarga:
         s = await minutos.recargar(lib, ficha, recarga)
         al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. Le sumé {RECARGAS[recarga]['minutos']} "
-                     f"minutos; ahora tiene {minutos.decir_tiempo(s.queda_s)} para este mes.")
+                     f"minutos; ahora tiene {minutos.decir_tiempo(s.queda_s)}"
+                     + (f" hasta el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}." if ficha.pagado_hasta else "."))
     else:
         ficha.plan = plan
         ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)
@@ -51,8 +52,8 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
             doctor = f"cliente {ficha.nombre or doctor}"
         que = "hizo una recarga de" if recarga else "ha cancelado"
         texto = (f"💼 {nombre_vendedor(v) if v else ficha.vendedor}, su {doctor} {que} {minutos.soles(monto)}. "
-                 + (f"Ganó su bono de {minutos.soles(bono)} (se paga a la semana) y " if bono else "")
-                 + f"su residual de {minutos.soles(residual)} ya está en su lista (se paga a los 15 días). "
+                 + (f"Ganó su bono de {minutos.soles(bono)} (se paga a la semana) y su" if bono else "Su")
+                 + f" residual de {minutos.soles(residual)} ya está en su lista (se paga a los 15 días). "
                  f"Lleva acumulado por cobrar: {minutos.soles(sum(m.monto for m in pendiente))}.")
         await avisos.enviar("secretaria_comision", {"codigo": ficha.vendedor, "celular": v.celular if v else "",
                                                     "texto": texto})

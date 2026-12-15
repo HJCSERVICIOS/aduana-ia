@@ -1,0 +1,209 @@
+"""La llamada de CONFIGURACIÓN por voz, paso a paso, para el simulador (Héctor 15-dic, 9:01).
+
+En la llamada real la conduce Gemini con las instrucciones de configuracion.py. Aquí se sigue el MISMO
+orden con un guion fijo, para probarla sin línea ni clave: el navegador lee en voz alta lo que dice la
+secretaria y el cliente responde hablando (micrófono del navegador) o escribiendo. Usa las mismas
+funciones que la llamada real (configuracion.elegir_trato / activar / resumen), así que lo que queda
+guardado es idéntico. No gasta minutos.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+from . import configuracion, tratamiento
+from .modelos import Ficha
+from .profesiones import PERFILES
+
+PROFESIONES = {"medico": "médico", "psicologo": "psicólogo", "odontologo": "odontólogo", "abogado": "abogado",
+               "contador": "contador", "ingeniero": "ingeniero", "arquitecto": "arquitecto",
+               "empresario": "empresario"}
+_FORMAS = {"medico": ("medico", "medica"), "psicologo": ("psicologo", "psicologa"),
+          "odontologo": ("odontologo", "odontologa"), "abogado": ("abogado", "abogada"),
+          "contador": ("contador", "contadora"), "ingeniero": ("ingeniero", "ingeniera"),
+          "arquitecto": ("arquitecto", "arquitecta"), "empresario": ("empresario", "empresaria")}
+_FEMENINO = {"medico": "médica", "psicologo": "psicóloga", "odontologo": "odontóloga", "abogado": "abogada",
+             "contador": "contadora", "ingeniero": "ingeniera", "arquitecto": "arquitecta", "empresario": "empresaria"}
+_SI = ("si", "sí", "claro", "dale", "ya", "ok", "okey", "bueno", "activala", "actívala", "activalo", "por favor",
+       "correcto", "esta bien", "está bien", "perfecto", "de acuerdo", "afirmativo", "me parece bien")
+_NO = ("no", "nada", "tampoco", "negativo", "mejor no", "no gracias", "desactiva", "no la quiero", "no lo quiero")
+
+
+def _llano(t: str) -> str:
+    t = unicodedata.normalize("NFKD", (t or "").lower())
+    return " ".join("".join(c for c in t if not unicodedata.combining(c) and (c.isalnum() or c.isspace())).split())
+
+
+def si_o_no(texto: str) -> bool | None:
+    t = _llano(texto)
+    palabras = t.split()
+    if not palabras:
+        return None
+    if palabras[0] == "no" or any(t.startswith(_llano(n)) for n in _NO if n != "no"):
+        return False
+    if any(t == _llano(s) or t.startswith(_llano(s) + " ") for s in _SI):
+        return True
+    return None
+
+
+def leer_profesion(texto: str) -> tuple[str, str] | None:
+    """'soy médica' → ('medico', 'f'); 'ninguna' → ('otro', '')."""
+    t = _llano(texto)
+    if re.search(r"\b(ninguna|ninguno|no tengo|sin profesion)\b", t):
+        return "otro", ""
+    for clave, (masc, fem) in _FORMAS.items():
+        if re.search(rf"\b{fem}s?\b", t):
+            return clave, "f"
+        if re.search(rf"\b{masc}s?\b", t):
+            return clave, ""
+    if re.search(r"\bdoctor(a)?\b", t):
+        return "medico", "f" if "doctora" in t else ""
+    return None
+
+
+def leer_trato(texto: str, ficha: Ficha) -> str | None:
+    t = _llano(texto)
+    if re.search(r"\b(profesion|titulo)\b", t):
+        return "título"
+    if "nombre" in t:
+        return "nombre"
+    for palabra in sorted(set(tratamiento.opciones(ficha)) | {"señor", "señora", "señorita"}, key=len, reverse=True):
+        if re.search(rf"\b{_llano(palabra)}\b", t) and palabra != "solo mi nombre":
+            return palabra
+    for p in PERFILES.values():
+        for titulo in (p.titulo_f, p.titulo_m):
+            if re.search(rf"\b{_llano(titulo)}\b", t):
+                return titulo
+    return None
+
+
+def leer_nombre(texto: str) -> str:
+    t = re.sub(r"(?i)^\s*(me llamo|mi nombre es|soy|es)\s+", "", (texto or "").strip())
+    particulas = {"de", "del", "la", "las", "los", "y"}
+    return " ".join(w.lower() if w.lower() in particulas else (w.capitalize() if w.islower() else w)
+                    for w in re.sub(r"[.,;!¿?¡]", " ", t).split())
+
+
+@dataclass
+class Conversacion:
+    """Estado de una llamada de configuración simulada."""
+    paso: str = "inicio"
+    i: int = 0                                  # habilidad que se está ofreciendo
+    dialogo: list[dict] = field(default_factory=list)
+    terminada: bool = False
+
+    def dice(self, quien: str, texto: str):
+        self.dialogo.append({"de": quien, "texto": texto})
+
+
+def empezar(ficha: Ficha) -> Conversacion:
+    c = Conversacion()
+    c.dice("secretaria", "Hola, soy su secretaria personal. Le voy a contar lo que sé hacer y usted me dice si lo "
+                         "quiere o no. Son unos minutos y esta llamada no le gasta minutos.")
+    c.dice("secretaria", "Primero, ¿tiene alguna profesión? Por ejemplo médico, abogado, ingeniero, contador, "
+                         "arquitecto, psicólogo, odontólogo, empresario, o ninguna.")
+    c.paso = "profesion"
+    return c
+
+
+def _ofrecer(c: Conversacion):
+    h = configuracion.HABILIDADES[c.i]
+    c.dice("secretaria", f"{h.oferta} ¿La activo?")
+
+
+def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
+    """Avanza un paso con lo que respondió el cliente. Devuelve la misma conversación con lo nuevo."""
+    c.dice("cliente", texto)
+    if c.paso == "profesion":
+        p = leer_profesion(texto)
+        if not p:
+            c.dice("secretaria", "Disculpe, no le entendí. ¿Es médico, abogado, ingeniero, contador, arquitecto, "
+                                 "psicólogo, odontólogo, empresario, o ninguna?")
+            return c
+        clave, gen = p
+        configuracion.elegir_trato(ficha, profesion=clave, genero=gen or None)
+        nombre_prof = _FEMENINO.get(clave, "") if gen == "f" else PROFESIONES.get(clave, "")
+        c.dice("secretaria", (f"Anotado: {nombre_prof}." if clave != "otro" else "Anotado, sin profesión.")
+               + " ¿Cuál es su nombre?")
+        c.paso = "nombre"
+        return c
+    if c.paso == "nombre":
+        nombre = leer_nombre(texto)
+        if not nombre:
+            c.dice("secretaria", "¿Me repite su nombre, por favor?")
+            return c
+        ficha.nombre = nombre
+        c.dice("secretaria", "¿Y su apellido?")
+        c.paso = "apellido"
+        return c
+    if c.paso == "apellido":
+        apellido = leer_nombre(texto)
+        if not apellido:
+            c.dice("secretaria", "¿Me repite su apellido, por favor?")
+            return c
+        ficha.nombre = f"{ficha.nombre} {apellido}".strip()
+        return _preguntar_trato(c, ficha)
+    if c.paso == "trato":
+        elegido = leer_trato(texto, ficha)
+        if not elegido:
+            c.dice("secretaria", "No le entendí. Puede ser: " + ", ".join(tratamiento.opciones(ficha)) + ".")
+            return c
+        try:
+            saludo = configuracion.elegir_trato(ficha, tratamiento_elegido=elegido, nombre=ficha.nombre)
+        except ValueError as e:
+            c.dice("secretaria", f"Esa no la tengo. {e}.")
+            return c
+        c.dice("secretaria", f"Así voy a contestar sus llamadas: «{saludo} ¿Me dice su nombre, por favor?» "
+                             "¿Le parece bien?")
+        c.paso = "aprobar_saludo"
+        return c
+    if c.paso == "aprobar_saludo":
+        r = si_o_no(texto)
+        if r is None:
+            c.dice("secretaria", "¿Le parece bien así, sí o no?")
+            return c
+        if not r:
+            c.paso = "trato"
+            c.dice("secretaria", f"Dígame entonces cómo prefiere que {'la' if ficha.genero == 'f' else 'lo'} nombre: " + ", ".join(tratamiento.opciones(ficha)) + ".")
+            return c
+        c.dice("secretaria", "Perfecto. Ahora le cuento lo que sé hacer.")
+        c.paso, c.i = "habilidad", 0
+        _ofrecer(c)
+        return c
+    if c.paso == "habilidad":
+        if "todas" in _llano(texto):
+            for h in configuracion.HABILIDADES[c.i:]:
+                configuracion.activar(ficha, h.clave, True)
+            c.i = len(configuracion.HABILIDADES)
+            c.dice("secretaria", "Listo, activé todas.")
+        else:
+            r = si_o_no(texto)
+            if r is None:
+                h = configuracion.HABILIDADES[c.i]
+                c.dice("secretaria", f"Le explico: sirve para «{h.corto.lower()}». ¿La activo, sí o no?")
+                return c
+            configuracion.activar(ficha, configuracion.HABILIDADES[c.i].clave, r)
+            c.dice("secretaria", "Activada." if r else "Entendido, no la activo.")
+            c.i += 1
+        if c.i < len(configuracion.HABILIDADES):
+            _ofrecer(c)
+            return c
+        c.dice("secretaria", "Algo importante: si alguien dice «emergencia», le paso la llamada al instante. "
+                             "Eso no se puede apagar.")
+        ficha.configurada = True
+        c.dice("secretaria", configuracion.resumen(ficha).replace("🎙️ ", ""))
+        c.dice("secretaria", "También se lo mando por WhatsApp. ¡Gracias, que tenga buen día!")
+        c.paso, c.terminada = "fin", True
+        return c
+    c.dice("secretaria", "La configuración ya terminó. Para cambiar algo, vuelva a escribir «configurar».")
+    return c
+
+
+def _preguntar_trato(c: Conversacion, ficha: Ficha) -> Conversacion:
+    lo = "la" if ficha.genero == "f" else "lo"
+    c.dice("secretaria", f"Gracias, {ficha.nombre}. ¿Cómo quiere que {lo} nombre cuando conteste? Puede ser: "
+           + ", ".join(tratamiento.opciones(ficha)) + ".")
+    c.paso = "trato"
+    return c

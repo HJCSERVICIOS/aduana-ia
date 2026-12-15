@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 import uuid
 from dataclasses import dataclass, field
 
-from .modelos import PLANES, Ficha
+from .modelos import PLANES, RECARGAS, Ficha
 
 YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # imagen del QR (si no hay texto)
 YAPE_QR_TEXTO = os.getenv("SECRETARIA_YAPE_QR_TEXTO", "")                 # contenido del QR: se dibuja nítido   # la imagen del Yape de la empresa
@@ -76,15 +76,34 @@ def trato_tarjeta(ficha: Ficha) -> str:
     return p or ficha.nombre or ficha.negocio
 
 
-def tarjeta_png(ficha: Ficha) -> bytes:
-    """La tarjeta de Yape de ESTE doctor: su nombre, el monto de su plan y el QR de la empresa."""
+def nombre_plan(plan: str) -> str:
+    return "Ilimitado" if plan == "ilimitado" else plan.replace("_", " ").upper()
+
+
+def concepto(c: "Cobro") -> tuple[str, str]:
+    """('plan', 'vip_75') o ('recarga', '30'), según lo que se le pidió en el cobro."""
+    if c.plan.startswith("recarga_"):
+        return "recarga", c.plan.removeprefix("recarga_")
+    return "plan", c.plan
+
+
+def detalle(c: "Cobro", ficha: Ficha) -> str:
+    tipo, cual = concepto(c)
+    if tipo == "recarga":
+        return f"Recarga · {RECARGAS[cual]['minutos']} minutos más"
+    vence = f" · vence el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}" \
+        if ficha.pagado_hasta and cual == ficha.plan else ""
+    return f"Plan {nombre_plan(cual)} · {PLANES[cual]['minutos']} minutos{vence}"
+
+
+def tarjeta_png(ficha: Ficha, c: "Cobro | None" = None) -> bytes:
+    """La tarjeta de Yape de ESTE cliente: su trato y nombre, el monto de lo que se le pidió y el QR de la empresa."""
     from .tarjeta_yape import tarjeta
-    p = PLANES[ficha.plan]
-    vence = f" · vence el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}" if ficha.pagado_hasta else ""
-    nombre_plan = "Ilimitado" if ficha.plan == "ilimitado" else ficha.plan.replace("_", " ").upper()
-    return tarjeta(trato_tarjeta(ficha), p["precio"], YAPE_NUMERO,
-                   detalle=f"Plan {nombre_plan} · {p['minutos']} minutos{vence}",
-                   texto_qr=YAPE_QR_TEXTO, ruta_imagen=YAPE_QR)
+    c = c or Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, datetime.now())
+    motivo = ("Tu recarga de minutos", "para tu Secretaria VIP") if concepto(c)[0] == "recarga" else \
+        ("Tu Secretaria VIP requiere", "el pago de tu suscripción")
+    return tarjeta(trato_tarjeta(ficha), c.monto, YAPE_NUMERO, detalle=detalle(c, ficha),
+                   texto_qr=YAPE_QR_TEXTO, ruta_imagen=YAPE_QR, motivo=motivo)
 
 
 def confirmacion_png(ficha: Ficha, monto: float, recarga_min: int = 0, quedan_s: int = 0) -> bytes:
@@ -98,14 +117,69 @@ def confirmacion_png(ficha: Ficha, monto: float, recarga_min: int = 0, quedan_s:
                                             f"Ahora tienes {decir_tiempo(quedan_s)} este mes"])
     p = PLANES[ficha.plan]
     hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y") if ficha.pagado_hasta else ""
-    nombre_plan = "Ilimitado" if ficha.plan == "ilimitado" else ficha.plan.replace("_", " ").upper()
     return tarjeta_confirmacion(nombre, monto, lineas=[
         "Tu Secretaria VIP está activa", f"30 días, hasta el {hasta}",
-        f"Plan {nombre_plan} · {p['minutos']} minutos para tus llamadas"])
+        f"Plan {nombre_plan(ficha.plan)} · {p['minutos']} minutos para tus llamadas"])
 
 
-def nuevo_cobro(ficha: Ficha, ahora: datetime) -> Cobro:
-    return Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, ahora)
+def nuevo_cobro(ficha: Ficha, ahora: datetime, que: str = "") -> Cobro:
+    """que = plan ('vip_75') o recarga ('recarga_30'); vacío = renovar su plan actual."""
+    que = que or ficha.plan
+    precio = RECARGAS[que.removeprefix("recarga_")]["precio"] if que.startswith("recarga_") else PLANES[que]["precio"]
+    return Cobro(ficha.cliente_id, ficha.movil, precio, que, ahora)
+
+
+def _soles(x: float) -> str:
+    return f"S/{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _como_pagar() -> str:
+    a_quien = f" a nombre de {YAPE_TITULAR}" if YAPE_TITULAR else ""
+    numero = f" ({YAPE_NUMERO})" if YAPE_NUMERO else ""
+    return f"al Yape de la imagen{numero}{a_quien} y mándeme aquí la captura del Yapeo"
+
+
+def mensaje_pedido(ficha: Ficha, c: Cobro, vocativo: str) -> dict:
+    """WhatsApp cuando el cliente pide un plan, una recarga o subir de plan: texto + tarjeta con SU monto."""
+    tipo, cual = concepto(c)
+    if tipo == "recarga":
+        que = f"su recarga de {RECARGAS[cual]['minutos']} minutos"
+        despues = "Apenas la vea, se los sumo a los minutos que le quedan."
+    else:
+        que = f"su plan {nombre_plan(cual)} ({PLANES[cual]['minutos']} minutos al mes)"
+        despues = "Apenas la vea, le activo su secretaria personal por 30 días."
+    texto = (f"💜 {vocativo}, para {que} yapee {_soles(c.monto)} {_como_pagar()}. {despues}")
+    return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
+            "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png", "monto": c.monto, "cobro": c.id}
+
+
+AVISAR_FIN_PRUEBA = (2, 0)   # días antes de que termine la prueba gratis
+
+
+def fin_prueba(ficha: Ficha) -> date | None:
+    p = PLANES.get(ficha.plan, {})
+    if not p.get("prueba") or not ficha.prueba_desde:
+        return None
+    return (datetime.fromisoformat(ficha.prueba_desde) + timedelta(days=p["dias"])).date()
+
+
+def toca_avisar_prueba(ficha: Ficha, hoy: date) -> bool:
+    fin = fin_prueba(ficha)
+    return bool(fin) and ficha.ultimo_cobro != hoy.isoformat() and (fin - hoy).days in AVISAR_FIN_PRUEBA
+
+
+def mensaje_fin_prueba(ficha: Ficha, vocativo: str, hoy: date) -> dict:
+    """Se le ofrece elegir plan; al responder «plan 59/75/99» o «ilimitado» le llega su tarjeta de Yape."""
+    fin = fin_prueba(ficha)
+    cuando = "hoy" if fin == hoy else f"el {fin.strftime('%d/%m')}"
+    opciones = "\n".join(f"• «plan {k.removeprefix('vip_')}»: {PLANES[k]['minutos']} minutos al mes por "
+                         f"{_soles(PLANES[k]['precio'])}" if k != "ilimitado" else
+                         f"• «ilimitado»: {_soles(PLANES[k]['precio'])} al mes"
+                         for k, p in PLANES.items() if not p.get("prueba"))
+    texto = (f"💜 {vocativo}, su prueba gratis de la secretaria personal termina {cuando}. Para que siga "
+             f"contestando sus llamadas, elija su plan respondiendo aquí:\n{opciones}\n"
+             f"Le mando la imagen del Yape con el monto exacto.")
+    return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto}
 
 
 def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:

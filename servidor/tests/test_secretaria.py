@@ -347,6 +347,7 @@ def test_resumen_diario_y_agenda():
 
 
 def test_programador_manda_una_sola_vez():
+    from secretaria.modelos import LlamadaDia, Tarea
     from secretaria.resumen import revisar
 
     lib = LibretaMemoria([ficha(hora_resumen="20:00", hora_agenda="07:30")])
@@ -356,8 +357,15 @@ def test_programador_manda_una_sola_vez():
         async def enviar(self, evento, datos):
             enviados.append(evento)
 
-    for minuto in (MARTES.replace(hour=7, minute=29), MARTES.replace(hour=7, minute=30),
-                   MARTES.replace(hour=7, minute=30, second=40), MARTES.replace(hour=20)):
+    # Día sin nada: no se manda (ni se cobra) ni agenda ni resumen vacíos.
+    for minuto in (MARTES.replace(hour=7, minute=30), MARTES.replace(hour=20)):
+        correr(revisar(lib, Avisos(), minuto, ya))
+    assert enviados == []
+    miercoles = MARTES + timedelta(days=1)
+    correr(lib.crear_tarea(Tarea("abogado-1", "llamar a Carmen Suárez", miercoles.date())))
+    correr(lib.registrar_llamada(LlamadaDia("abogado-1", miercoles.replace(hour=10), "944", "secretaria", "Rosa Díaz")))
+    for minuto in (miercoles.replace(hour=7, minute=29), miercoles.replace(hour=7, minute=30),
+                   miercoles.replace(hour=7, minute=30, second=40), miercoles.replace(hour=20)):
         correr(revisar(lib, Avisos(), minuto, ya))
     assert enviados == ["secretaria_agenda", "secretaria_resumen_diario"]
 
@@ -959,3 +967,85 @@ def test_tarjetas_usan_el_trato_y_nombre_del_registro():
     assert cobro.trato_tarjeta(solo) == "Pedro Pérez"
     for f in (ing, arq, solo):
         assert "doctor" not in cobro.trato_tarjeta(f)
+
+
+# ---------- flujo completo (simulador) ----------
+
+def test_recado_con_para_y_elegir_plan_por_whatsapp():
+    o = interpretar("recado para Carmen Suárez: su sentencia sale el martes")
+    assert o.datos["para_nombre"] == "Carmen Suárez"
+    assert interpretar("plan 75").datos == {"plan": "vip_75"}
+    assert interpretar("quiero el plan vip 99").datos == {"plan": "vip_99"}
+    assert interpretar("ilimitado").tipo == "elegir_plan"
+
+
+def test_minutos_por_periodo_pagado_no_por_mes():
+    from datetime import datetime as dt
+    from secretaria.libreta import LIMA
+    f = ficha(plan="vip_59", pagado_hasta="2027-01-21")
+    clave, desde = minutos.periodo(f, dt(2026, 12, 28, 10, tzinfo=LIMA))
+    assert clave == "2026-12-22" and desde.date().isoformat() == "2026-12-22"
+    # pagó por adelantado (vence el 20/02): el 28/12 sigue corriendo el período del 22/12
+    f.pagado_hasta = "2027-02-20"
+    assert minutos.periodo(f, dt(2026, 12, 28, 10, tzinfo=LIMA))[0] == "2026-12-22"
+    p = ficha(plan="prueba", prueba_desde="2026-12-15T09:00:00-05:00")
+    assert minutos.periodo(p)[0] == "prueba-2026-12-15"
+
+
+def test_simulador_recorrido_completo():
+    """Prueba gratis → fin de prueba → plan 75 por Yape → recarga → comisiones → pago a la vendedora."""
+    from fastapi.testclient import TestClient
+    from secretaria import cobro, simulador
+    viejo = (cobro.YAPE_QR_TEXTO, cobro.YAPE_QR, cobro.YAPE_NUMERO)
+    simulador._qr_de_ejemplo()
+    try:
+        c = TestClient(simulador.crear_app())
+        ok = lambda r: (r.status_code == 200) or print(r.text)  # noqa: E731
+        assert ok(c.post("/secretaria/vendedores", json={"codigo": "MDP01", "nombre": "María del Pilar Rojas",
+                                                          "celular": "955111222", "trato": "señorita"}))
+        assert ok(c.post("/secretaria/fichas", json={
+            "cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara", "rubro": "ingeniero",
+            "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
+        # configuración por voz (gratis)
+        r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
+        for t in ("soy ingeniera", "Ana", "Ríos", "ingeniera", "sí", "todas"):
+            r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
+        assert r["terminada"]
+        c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
+        g = c.post("/simulador/llamada", json={"cliente_id": "cli-1", "numero": "944333222", "nombre": "Carmen Suárez",
+                                                "segundos": 75, "mensaje": "que me llame"}).json()["guion"]
+        assert any("ingeniera Ana Ríos" in x for x in g) and any("sale el martes" in x for x in g)
+        e = c.get("/simulador/estado").json()
+        assert "944333222" not in e["chats"]                 # nunca se le escribe a quien llamó
+        assert e["clientes"][0]["usados"] == "1 min 15 s"     # la configuración no se cobró
+        c.post("/simulador/reloj", json={"dias": 7})
+        e = c.get("/simulador/estado").json()
+        textos = [m["texto"] for m in e["chats"]["987654321"]]
+        assert any("prueba gratis" in t and "«plan 75»" in t for t in textos)
+        assert e["clientes"][0]["agotado"]                    # prueba vencida → buzón
+        c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "plan 75"})
+        tarjeta = c.get("/secretaria/cobro/cli-1/tarjeta.png")
+        assert tarjeta.status_code == 200 and tarjeta.content[:4] == b"\x89PNG"
+        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "75.90"})
+        c.post("/simulador/yape/aviso", json={"monto": "75.90", "nombre": "Ana Ríos"})
+        e = c.get("/simulador/estado").json()
+        cli = e["clientes"][0]
+        assert cli["plan"] == "vip_75" and not cli["agotado"] and cli["queda"] == "57 min 00 s"
+        c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recargar 30"})
+        c.post("/simulador/yape/aviso", json={"monto": "34.90", "nombre": "Ana Ríos"})
+        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "34.90"})
+        e = c.get("/simulador/estado").json()
+        assert e["clientes"][0]["queda"] == "87 min 00 s"
+        vend = [m["texto"] for m in e["chats"]["955111222"]]
+        assert any("su ingeniera Ana Ríos ha cancelado S/75,90" in t and "bono de S/10,00" in t for t in vend)
+        assert any("hizo una recarga" in t for t in vend)
+        c.post("/simulador/reloj", json={"dias": 16})
+        por = c.get("/secretaria/vendedores/MDP01/por-pagar").json()
+        assert por["total"] > 10
+        c.post("/secretaria/vendedores/MDP01/liquidar")
+        e = c.get("/simulador/estado").json()
+        assert any("le acabamos de yapear" in m["texto"] for m in e["chats"]["955111222"])
+        assert any("Hoy toca yapear a los vendedores" in m["texto"] for m in e["chats"]["empresa"])
+    finally:
+        cobro.YAPE_QR_TEXTO, cobro.YAPE_QR, cobro.YAPE_NUMERO = viejo
+        simulador._ADELANTO[0] = simulador.timedelta(0)

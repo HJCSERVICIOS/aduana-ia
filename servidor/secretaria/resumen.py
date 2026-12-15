@@ -93,6 +93,19 @@ async def resumen_del_dia(libreta, ficha: Ficha, hoy: date) -> str:
 SIN_COSTO = {"spam": "robot(s)/spam colgados", "directo": "pase(s) directo(s)", "buzon": "mensaje(s) en el buzón"}
 
 
+def linea_saldo(ficha: Ficha, s) -> str:
+    """'Su plan: 3 min 10 s de 45 min (hasta el 21/01). Le quedan 41 min 50 s.' o por qué está en buzón."""
+    ahora = datetime.now(LIMA)
+    fin = cobro.fin_prueba(ficha)
+    if ficha.prueba_vencida(ahora):
+        return "Tu prueba gratis terminó: las llamadas van a tu buzón. Elige tu plan: «plan 59», «plan 75», «plan 99» o «ilimitado»."
+    if cobro.vencido(ficha, ahora.date()):
+        return "Tu mes venció: las llamadas van a tu buzón hasta que llegue tu Yape."
+    hasta = f" (prueba gratis hasta el {fin.strftime('%d/%m')})" if fin else \
+        f" (hasta el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')})" if ficha.pagado_hasta else ""
+    return f"Tu plan: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min{hasta}. Te quedan {decir_tiempo(s.queda_s)}."
+
+
 async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     """Transparencia (Héctor 15-dic): en qué se gastaron los minutos de hoy y cuánto queda del plan."""
     hoy_s = sum(x.segundos for x in llamadas_hoy)
@@ -107,7 +120,7 @@ async def cuenta_de_minutos(libreta, ficha: Ficha, llamadas_hoy) -> str:
     lineas = [f"⏱️ Tus minutos: hoy usaste {decir_tiempo(hoy_s)} en {len(con_costo)} llamada(s) atendida(s) por la secretaria"
               + (f" y {len(recordatorios)} recordatorio(s) por WhatsApp "
                  f"({decir_tiempo(sum(x.segundos for x in recordatorios))})" if recordatorios else "") + ".",
-              f"Este mes: {decir_tiempo(s.usados_s)} de {s.plan_s // 60} min. Te quedan {decir_tiempo(s.queda_s)}."]
+              linea_saldo(ficha, s)]
     if gratis:
         textos = [f"{n} {SIN_COSTO.get(k, 'llamada(s) de menos de 15 s')}" for k, n in gratis.items()]
         lineas.append("Sin costo para ti: " + ", ".join(textos) + ".")
@@ -170,6 +183,37 @@ async def recordatorios(libreta, avisos, f: Ficha, ahora: datetime) -> None:
     await libreta.borrar_tareas_vencidas(f.cliente_id, ahora)
 
 
+HORA_PAGO_VENDEDORES = "09:00"
+DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto (Héctor: el bono se acumula una semana)
+
+
+async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
+    """Agenda solo si hay citas o pendientes hoy; resumen solo si hubo llamadas o hay algo mañana."""
+    dia = hoy if clase == "agenda" else hoy + timedelta(days=1)
+    if await _citas_del_dia(libreta, f, dia) or await libreta.tareas_entre(f.cliente_id, dia, dia):
+        return True
+    if clase == "agenda":
+        return False
+    return any(x.accion != "recordatorio" for x in await libreta.llamadas_del_dia(f.cliente_id, hoy))
+
+
+async def por_pagar_a_vendedores(libreta, hoy: date) -> str:
+    """Para la empresa, cada lunes: a quién yapearle (bonos con 7 días, residuales con 15 días ya cumplidos)."""
+    from .comisiones import por_pagar
+    from .pagos import nombre_vendedor
+    lineas = []
+    for v in await libreta.todos_los_vendedores():
+        movs = por_pagar(await libreta.movimientos_de(v.codigo), hoy)
+        if movs:
+            total = sum(m.monto for m in movs)
+            lineas.append(f"• {nombre_vendedor(v)} ({v.codigo}, {v.celular or 'sin celular'}): "
+                          f"{minutos.soles(total)} ({len(movs)} comisión(es))")
+    if not lineas:
+        return ""
+    return ("💼 Hoy toca yapear a los vendedores:\n" + "\n".join(lineas)
+            + "\nDespués de yapear, márquelo como pagado (liquidar) y al vendedor le llega su aviso.")
+
+
 async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
     """Corre cada minuto: recordatorios, agenda de la mañana y resumen de la noche (una vez por día).
 
@@ -177,6 +221,12 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
     los avisos sin hora se apagan al terminar el día.
     """
     hhmm = ahora.strftime("%H:%M")
+    if ahora.weekday() == DIA_PAGO_VENDEDORES and hhmm == HORA_PAGO_VENDEDORES \
+            and ("vendedores", ahora.date()) not in enviados:
+        enviados.add(("vendedores", ahora.date()))
+        texto = await por_pagar_a_vendedores(libreta, ahora.date())
+        if texto:
+            await avisos.enviar("secretaria_vendedores_por_pagar", {"texto": texto})
     for f in await libreta.todas_las_fichas():
         await recordatorios(libreta, avisos, f, ahora)
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
@@ -185,6 +235,10 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
             c = cobro.nuevo_cobro(f, ahora)   # código interno con el monto, ligado a su celular
             await libreta.guardar_cobro(c)
             await avisos.enviar("secretaria_cobro", {**cobro.mensaje(f, vocativo(f), ahora.date()), "cobro": c.id})
+        if hhmm == f.hora_agenda and cobro.toca_avisar_prueba(f, ahora.date()):   # la prueba gratis termina
+            f.ultimo_cobro = ahora.date().isoformat()
+            await libreta.guardar_ficha(f)
+            await avisos.enviar("secretaria_fin_prueba", cobro.mensaje_fin_prueba(f, vocativo(f), ahora.date()))
         if f.aviso_del_dia:
             hasta = datetime.fromisoformat(f.aviso_hasta) if f.aviso_hasta else None
             desde = datetime.fromisoformat(f.aviso_desde) if f.aviso_desde else None
@@ -199,6 +253,8 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
             clave = (f.cliente_id, clase, ahora.date())
             if hora == hhmm and clave not in enviados:
                 enviados.add(clave)
+                if not await hay_algo(libreta, f, clase, ahora.date()):
+                    continue   # no se manda (ni se cobra) un WhatsApp vacío
                 texto = await armar(libreta, f, ahora.date())
                 datos = {"cliente_id": f.cliente_id, "texto": texto}
                 # Héctor 15-dic 8:01: todo se cobra (agenda y resumen descuentan como un recordatorio).

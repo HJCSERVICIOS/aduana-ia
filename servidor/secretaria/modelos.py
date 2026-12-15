@@ -82,13 +82,13 @@ class Ficha:
     aviso_voz: bool = False     # además del texto, una nota de voz de la secretaria
     # Habilidades que el cliente aceptó al configurarla por voz ({"citas": False}); lo que falta = activa.
     habilidades: dict[str, bool] = field(default_factory=dict)
-    configurada: bool = False
-    dni: str = ""
+    configurada: bool = False   # False = la próxima vez que el jefe llame, entra en modo configuración
+    dni: str = ""               # una sola prueba gratis por doctor (nombre + DNI)
     pagado_hasta: str = ""      # AAAA-MM-DD: hasta cuándo cubre su último pago por Yape
-    ultimo_cobro: str = ""
-    ultimo_pago: dict = field(default_factory=dict)   # {"monto": 75.9, "recarga": ""}: para la tarjeta de confirmación      # AAAA-MM-DD del último recordatorio de pago enviado               # una sola prueba gratis por doctor (nombre + DNI)
+    ultimo_cobro: str = ""      # AAAA-MM-DD del último aviso de pago (o de fin de prueba) enviado
+    ultimo_pago: dict = field(default_factory=dict)   # {"monto": 75.9, "recarga": ""}: para la tarjeta de confirmación
     vendedor: str = ""          # código del vendedor que lo afilió (comisiones.py)
-    prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])   # False = la próxima vez que el jefe llame, entra en modo configuración
+    prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
 

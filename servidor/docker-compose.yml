@@ -44,6 +44,21 @@ services:
       - ./revision:/srv/revision
       - whisper_modelos:/srv/modelos
 
+  # Simulador de la Secretaria VIP (todo en memoria, no toca líneas ni WhatsApp reales).
+  #   docker compose --profile simulador up -d simulador   → http://127.0.0.1:8095/simulador
+  # Para verlo desde el celular: publicarlo en el proxy (HTTPS) con SIMULADOR_CLAVE en el .env.
+  simulador:
+    profiles: ["simulador"]
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SIMULADOR_HOST: 127.0.0.1
+    command: ["python", "-m", "secretaria.simulador"]
+    volumes:
+      - ./privado:/srv/privado:ro
+
   # HTTPS para la API (443). El puerto 8080 queda solo dentro del VPS.
   # Solo si el VPS NO tiene ya un proxy web (nginx, Traefik, Caddy) en 80/443:
   #   docker compose --profile caddy up -d

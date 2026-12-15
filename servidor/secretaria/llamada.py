@@ -224,8 +224,12 @@ class SesionSecretaria:
         """El mensaje le llega ya, en texto y (si lo pidió) en voz: sirve aunque esté en ruta sin señal."""
         texto = aviso_voz.guion(self.ficha, m, datetime.now(LIMA))
         audio = await aviso_voz.sintetizar(texto) if self.ficha.aviso_voz else ""
+        # "celular" es SIEMPRE a quién se le manda el WhatsApp (el profesional), como en los demás avisos;
+        # el número de quien llamó va aparte, para que n8n no le escriba por error a quien llamó.
+        datos = {k: v for k, v in m.items() if k != "celular"}
         await self.avisos.enviar("secretaria_urgente" if m["urgente"] else "secretaria_mensaje", {
-            "cliente_id": self.ficha.cliente_id, "texto": texto, "audio": audio, **m})
+            **datos, "celular_de_quien_llamo": m.get("celular", ""), "cliente_id": self.ficha.cliente_id,
+            "celular": self.ficha.movil, "texto": texto, "audio": audio})
 
     # ---------- emergencias ----------
     async def emergencia(self, motivo: str = ""):
@@ -236,7 +240,8 @@ class SesionSecretaria:
         self.mensajes.append({"nombre": self.nombre, "mensaje": f"EMERGENCIA: {motivo}", "urgente": True,
                               "celular": self.numero})
         await self.avisos.enviar("secretaria_emergencia", {"cliente_id": self.ficha.cliente_id,
-                                 "nombre": self.nombre, "numero": self.numero, "motivo": motivo})
+                                 "celular": self.ficha.movil, "nombre": self.nombre, "numero": self.numero,
+                                 "motivo": motivo})
         if not self.ficha.movil:
             await self.decir_sistema("EMERGENCIA y no hay celular para pasarla. Indica llamar ya al 106 (SAMU) "
                                      "o 105 (Policía), di que avisaste al profesional y quédate en línea.")

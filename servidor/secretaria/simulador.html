@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador · Secretaria VIP</title>
+<style>
+  :root { --morado:#742284; --oscuro:#4a145a; --turquesa:#00cdbe; --wa:#e5ddd5; --verde:#dcf8c6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f3eef5; color:#222; }
+  header { background:var(--morado); color:#fff; padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  header .hora { background:rgba(255,255,255,.15); padding:6px 10px; border-radius:8px; font-weight:600; text-transform:capitalize; }
+  header button { background:#fff; color:var(--oscuro); }
+  button { border:0; border-radius:8px; padding:7px 11px; font-weight:600; cursor:pointer; background:var(--morado); color:#fff; font-size:13px; }
+  button.sec { background:#eee; color:#333; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:14px; padding:14px; height: calc(100vh - 56px); }
+  main > section { overflow-y:auto; }
+  .panel { background:#fff; border-radius:12px; padding:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); margin-bottom:12px; }
+  .panel h2 { font-size:15px; margin:0 0 8px; color:var(--oscuro); }
+  label { display:block; font-size:12px; color:#555; margin-top:6px; }
+  input, select, textarea { width:100%; padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px; font-family:inherit; }
+  .fila { display:flex; gap:6px; } .fila > * { flex:1; }
+  .telefonos { display:grid; grid-template-columns: repeat(3, minmax(260px, 1fr)); gap:14px; align-items:start; }
+  .tel { background:#111; border-radius:28px; padding:10px; }
+  .tel .barra { color:#fff; padding:6px 10px 8px; font-size:13px; display:flex; justify-content:space-between; gap:6px; align-items:center; }
+  .tel .barra select { width:auto; max-width:170px; font-size:12px; padding:3px; }
+  .chat { background:var(--wa); height: calc(100vh - 250px); min-height: 380px; overflow-y:auto; padding:8px; border-radius:10px 10px 0 0; }
+  .msg { max-width:88%; padding:6px 8px 4px; border-radius:8px; margin:5px 0; font-size:13px; white-space:pre-wrap; box-shadow:0 1px 1px rgba(0,0,0,.1); }
+  .msg.secretaria, .msg.yape { background:#fff; }
+  .msg.yape { border-left:4px solid var(--morado); }
+  .msg.cliente { background:var(--verde); margin-left:auto; }
+  .msg img { width:100%; max-width:260px; border-radius:6px; display:block; margin-bottom:4px; cursor:zoom-in; }
+  .msg .h { font-size:10px; color:#888; text-align:right; }
+  .escribir { display:flex; gap:4px; background:#f0f0f0; padding:6px; border-radius:0 0 10px 10px; }
+  .escribir input { flex:1; }
+  .guion { background:#faf7fb; border:1px dashed var(--morado); border-radius:8px; padding:8px; font-size:12.5px; white-space:pre-wrap; max-height:240px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12px; } td, th { padding:3px 4px; border-bottom:1px solid #eee; text-align:left; }
+  .chip { display:inline-block; padding:1px 6px; border-radius:10px; font-size:11px; background:#eee; }
+  .chip.ok { background:#d8f5e6; } .chip.no { background:#fde2e2; }
+  .ayuda { font-size:12px; color:#666; }
+  #zoom { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; z-index:9; }
+  #zoom img { max-height:94vh; max-width:94vw; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; height:auto; } main > section { overflow:visible; }
+    .telefonos { grid-template-columns: 1fr; } .chat { height: 70vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>💜 Simulador Secretaria VIP</h1>
+  <span class="hora" id="hora">…</span>
+  <button onclick="reloj({hasta:'09:00'})">⏩ A las 9:00</button>
+  <button onclick="reloj({hasta:'20:00'})">⏩ A las 20:00</button>
+  <button onclick="reloj({minutos:60})">+1 hora</button>
+  <button onclick="reloj({dias:1})">+1 día</button>
+  <button onclick="reloj({dias:7})">+7 días</button>
+  <button class="sec" onclick="if(confirmar())reiniciar()">Borrar todo</button>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>1. Vendedor (visitador médico)</h2>
+      <div class="fila"><div><label>Código</label><input id="v_codigo" value="MDP01"></div>
+        <div><label>Trato</label><select id="v_trato"><option>señorita</option><option>señora</option><option>señor</option><option value="">solo nombre</option></select></div></div>
+      <label>Nombre</label><input id="v_nombre" value="María del Pilar Rojas">
+      <label>Celular</label><input id="v_celular" value="955111222">
+      <p><button onclick="nuevoVendedor()">Registrar vendedor</button></p>
+    </div>
+    <div class="panel">
+      <h2>2. Registro del cliente (prueba gratis 7 días)</h2>
+      <div class="fila"><div><label>Profesión</label><select id="c_rubro">
+        <option value="medico">médico</option><option value="abogado">abogado</option><option value="ingeniero">ingeniero</option>
+        <option value="arquitecto">arquitecto</option><option value="contador">contador</option><option value="odontologo">odontólogo</option>
+        <option value="psicologo">psicólogo</option><option value="empresario">empresario</option><option value="otro">ninguna</option></select></div>
+        <div><label>Cómo lo llaman</label><select id="c_trato"><option>doctor</option><option>doctora</option><option>ingeniero</option><option>ingeniera</option>
+          <option>arquitecto</option><option>arquitecta</option><option>señor</option><option>señora</option><option>señorita</option><option value="nombre">solo su nombre</option></select></div></div>
+      <label>Nombre y apellido</label><input id="c_nombre" value="Juan Guevara">
+      <div class="fila"><div><label>Celular</label><input id="c_celular" value="987654321"></div><div><label>DNI</label><input id="c_dni" value="41234567"></div></div>
+      <div class="fila"><div><label>Código de vendedor</label><input id="c_vendedor" value="MDP01"></div>
+        <div><label>Avisos</label><select id="c_modo"><option value="resumen">en el resumen</option><option value="inmediato">al instante</option></select></div></div>
+      <p><button onclick="nuevoCliente()">Registrar cliente</button></p>
+      <p class="ayuda" id="r_res"></p>
+    </div>
+    <div class="panel">
+      <h2>3. Configurar la secretaria por voz (gratis)</h2>
+      <p class="ayuda">El cliente llama a su secretaria desde su celular. Ella habla (activa el sonido) y usted responde con el 🎙️ micrófono o escribiendo.</p>
+      <p class="fila"><button onclick="cfgEmpezar()">📞 Llamar para configurar</button>
+        <label style="flex:0 0 auto;margin:0"><input type="checkbox" id="cfg_voz" checked style="width:auto"> 🔊 voz</label></p>
+      <div class="guion" id="cfg_dialogo" style="max-height:300px"></div>
+      <div class="fila" style="margin-top:6px"><input id="cfg_txt" placeholder="Su respuesta (sí / no / señorita…)" onkeydown="if(event.key==='Enter')cfgResponder()">
+        <button style="flex:0 0 auto" onclick="cfgResponder()">➤</button><button style="flex:0 0 auto" id="cfg_mic" onclick="cfgMic()">🎙️</button></div>
+    </div>
+    <div class="panel">
+      <h2>4. Llamada entrante</h2>
+      <p class="ayuda">Desde el celular del cliente = es el jefe. Escriba «emergencia» en lo que dice para probar el desvío.</p>
+      <div class="fila"><div><label>Número que llama</label><input id="l_numero" value="944333222"></div>
+        <div><label>Dura (segundos)</label><input id="l_seg" type="number" value="75"></div></div>
+      <label>Nombre que dice</label><input id="l_nombre" value="Carmen Suárez">
+      <label>Lo que dice</label><textarea id="l_msg" rows="2">Quería saber si ya salió mi sentencia, por favor que me llame.</textarea>
+      <div class="fila"><div><label>Clave (si hay recado con clave)</label><input id="l_clave"></div>
+        <div><label>¿Urgente?</label><select id="l_urg"><option value="">no</option><option value="1">sí</option></select></div></div>
+      <p><button onclick="llamar()">☎️ Entra la llamada</button></p>
+      <div class="guion" id="guion">(aquí sale lo que hace la secretaria)</div>
+    </div>
+    <div class="panel">
+      <h2>5. Yape</h2>
+      <p class="ayuda">El aviso le llega al celular de la EMPRESA. La captura la manda el CLIENTE desde su celular. Si calzan, se activa solo.</p>
+      <div class="fila"><div><label>Monto</label><input id="y_monto" value="59.90"></div><div><label>Nombre en el Yape</label><input id="y_nombre" placeholder="(el del cliente)"></div></div>
+      <p class="fila"><button onclick="avisoYape()">🔔 Aviso «te yapearon»</button><button onclick="captura()">🧾 Cliente manda captura</button></p>
+    </div>
+    <div class="panel">
+      <h2>6. Clientes y vendedores</h2>
+      <div id="tablas"></div>
+    </div>
+  </section>
+  <section class="telefonos">
+    <div class="tel"><div class="barra">📱 Cliente <select id="sel_cliente" onchange="pintar()"></select></div>
+      <div class="chat" id="chat_cliente"></div>
+      <div class="escribir"><input id="wa_texto" placeholder="Escribir a la secretaria… (ej. plan 59)" onkeydown="if(event.key==='Enter')wa()"><button onclick="wa()">➤</button></div>
+      <div class="ayuda" style="color:#bbb;padding:6px 4px">Pruebe: <i>minutos</i>, <i>plan 75</i>, <i>recargar 30</i>, <i>subir plan</i>, <i>llámame ingeniero</i>, <i>escuchar saludo</i>,
+        <i>recado para Carmen Suárez: su sentencia sale el martes</i>, <i>aviso: viajo a Chiclayo, regreso a las 9 pm</i>, <i>resumen</i>, <i>agenda</i></div></div>
+    <div class="tel"><div class="barra">📱 Vendedor <select id="sel_vend" onchange="pintar()"></select></div>
+      <div class="chat" id="chat_vend"></div></div>
+    <div class="tel"><div class="barra">🏢 Empresa (Yape y control)</div>
+      <div class="chat" id="chat_emp"></div></div>
+  </section>
+</main>
+<div id="zoom" onclick="this.style.display='none'"><img id="zoom_img"></div>
+<script>
+let E = {clientes:[], vendedores:[], chats:{}};
+const $ = id => document.getElementById(id);
+async function api(ruta, datos, metodo) {
+  const r = await fetch(ruta, {method: metodo || (datos ? 'POST' : 'GET'), headers: {'Content-Type':'application/json'},
+                              body: datos ? JSON.stringify(datos) : undefined});
+  let j = {}; try { j = await r.json(); } catch(e) {}
+  if (!r.ok) { alert((j.detail && (j.detail.msg || JSON.stringify(j.detail))) || ('Error ' + r.status)); throw j; }
+  return j;
+}
+function confirmar(){ return confirm('¿Borrar todos los datos del simulador?'); }
+function cliente(){ return E.clientes.find(c => c.id === $('sel_cliente').value) || E.clientes[0]; }
+async function cargar(){ E = await api('/simulador/estado'); $('hora').textContent = E.hora; llenarSel(); pintar(); }
+function llenarSel(){
+  const s = $('sel_cliente'), v = s.value; s.innerHTML = E.clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+  if (v) s.value = v;
+  const t = $('sel_vend'), w = t.value; t.innerHTML = E.vendedores.map(x => `<option value="${x.celular}">${x.vendedor}</option>`).join('');
+  if (w) t.value = w;
+}
+function burbujas(lista){
+  return (lista||[]).map(m => `<div class="msg ${m.de}">${m.imagen ? `<img src="${m.imagen}" onclick="zoom('${m.imagen}')">` : ''}${esc(m.texto)}<div class="h">${m.hora}</div></div>`).join('') || '<p class="ayuda">Sin mensajes</p>';
+}
+function esc(t){ return (t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+function zoom(src){ $('zoom_img').src = src; $('zoom').style.display = 'flex'; }
+function abajo(id, html){ const c = $(id), fin = c.scrollTop + c.clientHeight >= c.scrollHeight - 30; if (c.innerHTML !== html) { c.innerHTML = html; if (fin || true) c.scrollTop = c.scrollHeight; } }
+function pintar(){
+  const c = cliente();
+  abajo('chat_cliente', c ? burbujas(E.chats[c.celular]) : '<p class="ayuda">Registre un cliente</p>');
+  abajo('chat_vend', burbujas(E.chats[$('sel_vend').value]));
+  abajo('chat_emp', burbujas(E.chats['empresa']));
+  $('tablas').innerHTML =
+    '<table><tr><th>Cliente</th><th>Plan</th><th>Quedan</th><th>Hasta</th></tr>' + E.clientes.map(c =>
+      `<tr><td>${c.trato}</td><td><span class="chip ${c.agotado?'no':'ok'}">${c.plan}</span></td><td>${c.queda}</td><td>${c.pagado_hasta || ('prueba→' + c.fin_prueba)}</td></tr>`).join('') + '</table>' +
+    '<table style="margin-top:8px"><tr><th>Vendedor</th><th>Mes</th><th>Por cobrar ya</th><th></th></tr>' + E.vendedores.map(v =>
+      `<tr><td>${v.vendedor}</td><td>S/ ${v.total.toFixed(2)}</td><td>S/ ${v.por_cobrar_ya.toFixed(2)} <span class="ayuda">(+${v.por_cobrar_despues.toFixed(2)} luego)</span></td>
+       <td>${v.por_cobrar_ya > 0 ? `<button onclick="liquidar('${v.codigo}')">Yapeado</button>` : ''}</td></tr>`).join('') + '</table>';
+}
+async function reloj(p){ await api('/simulador/reloj', p); await cargar(); }
+async function reiniciar(){ await api('/simulador/reiniciar', {}); $('guion').textContent=''; await cargar(); }
+async function nuevoVendedor(){
+  await api('/secretaria/vendedores', {codigo:$('v_codigo').value, nombre:$('v_nombre').value, celular:$('v_celular').value, trato:$('v_trato').value});
+  await cargar();
+}
+async function nuevoCliente(){
+  const trato = $('c_trato').value, fem = /a$/.test(trato) || trato === 'señorita';
+  const cel = $('c_celular').value.replace(/\D/g,'');
+  await api('/secretaria/fichas', {cliente_id:'cli-' + cel, negocio:$('c_nombre').value, nombre:$('c_nombre').value, rubro:$('c_rubro').value,
+    tratamiento:trato, genero: fem ? 'f' : 'm', movil:cel, dni:$('c_dni').value, vendedor:$('c_vendedor').value, plan:'prueba', modo_aviso:$('c_modo').value});
+  $('r_res').textContent = '✅ Registrado con 15 minutos de prueba por 7 días.';
+  await cargar(); $('sel_cliente').value = 'cli-' + cel; pintar();
+  await api('/simulador/whatsapp', {cliente_id:'cli-' + cel, texto:'escuchar saludo'}); await cargar();
+}
+async function wa(){ const c = cliente(); if (!c) return alert('Registre un cliente');
+  const t = $('wa_texto').value.trim(); if (!t) return; $('wa_texto').value='';
+  await api('/simulador/whatsapp', {cliente_id:c.id, texto:t}); await cargar(); }
+async function llamar(){ const c = cliente(); if (!c) return alert('Registre un cliente');
+  const r = await api('/simulador/llamada', {cliente_id:c.id, numero:$('l_numero').value, nombre:$('l_nombre').value, segundos:$('l_seg').value,
+    mensaje:$('l_msg').value, clave:$('l_clave').value, urgente:!!$('l_urg').value});
+  $('guion').textContent = r.guion.join('\n'); await cargar(); }
+async function avisoYape(){ const c = cliente(); await api('/simulador/yape/aviso', {monto:$('y_monto').value, nombre:$('y_nombre').value || (c && c.nombre)}); await cargar(); }
+async function captura(){ const c = cliente(); if (!c) return; await api('/simulador/yape/captura', {cliente_id:c.id, monto:$('y_monto').value, nombre:$('y_nombre').value}); await cargar(); }
+async function liquidar(codigo){ await api('/secretaria/vendedores/' + codigo + '/liquidar', {}); await cargar(); }
+function hablar(textos){
+  if (!$('cfg_voz').checked || !window.speechSynthesis) return;
+  const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
+  textos.forEach(t => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.02; speechSynthesis.speak(u); });
+}
+function cfgPintar(d){ $('cfg_dialogo').innerHTML = d.map(x => `<div class="msg ${x.de==='cliente'?'cliente':'secretaria'}">${x.de==='cliente'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('cfg_dialogo').scrollTop = 1e6; }
+async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
+  const r = await api('/simulador/configurar', {cliente_id:c.id}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); }
+async function cfgResponder(texto){ const c = cliente(); const t = (texto || $('cfg_txt').value).trim(); if (!t || !c) return; $('cfg_txt').value='';
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); await cargar(); }
+function cfgMic(){
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) return alert('Este navegador no reconoce voz. Use Chrome, o escriba la respuesta.');
+  const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = false; $('cfg_mic').textContent = '⏺️';
+  rec.onresult = e => cfgResponder(e.results[0][0].transcript); rec.onend = () => $('cfg_mic').textContent = '🎙️'; rec.start();
+}
+cargar(); setInterval(cargar, 4000);
+</script>
+</body>
+</html>
