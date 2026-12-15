@@ -10,3 +10,4 @@ android/local.properties
 .idea/
 logs/
 servidor/buzon/
+servidor/privado/

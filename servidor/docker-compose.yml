@@ -21,6 +21,7 @@ services:
     depends_on: [asterisk]
     volumes:
       - ./grabaciones:/srv/grabaciones
+      - ./privado:/srv/privado:ro       # QR del Yape de la empresa (fuera de git)
 
   # Post-llamada: transcribe las llamadas troleadas, pone pito a datos personales
   # y las deja en ./revision/pendientes para que una persona las apruebe.

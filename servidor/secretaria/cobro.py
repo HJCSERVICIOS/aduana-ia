@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from .modelos import PLANES, Ficha
 
-YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/yape/qr-empresa.png")   # la imagen del Yape de la empresa
+YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # la imagen del Yape de la empresa
 YAPE_NUMERO = os.getenv("SECRETARIA_YAPE_NUMERO", "")                   # el celular del Yape
 YAPE_TITULAR = os.getenv("SECRETARIA_YAPE_TITULAR", "")                 # a nombre de quién sale
 DIAS_PERIODO = 30
