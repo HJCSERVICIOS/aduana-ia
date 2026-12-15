@@ -27,6 +27,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
+from loguru import logger
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
@@ -165,9 +166,12 @@ def transcribir(audio: bytes) -> str:
     from faster_whisper import WhisperModel
     if not _OIDO:
         _OIDO.append(WhisperModel(os.getenv("WHISPER_MODELO_SIMULADOR", "small"), device="cpu", compute_type="int8"))
-    segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=True,
-                                       initial_prompt="Llamada a la secretaria de un profesional en Lima, Perú.")
-    return " ".join(s.text.strip() for s in segmentos).strip()
+    def leer(vad: bool) -> str:
+        segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=vad,
+                                           initial_prompt="Llamada a la secretaria de un profesional en Lima, Perú.")
+        return " ".join(s.text.strip() for s in segmentos).strip()
+    # el filtro de voz a veces corta una voz bajita: si no sale nada, se vuelve a leer sin él
+    return leer(True) or leer(False)
 
 
 def crear_app() -> FastAPI:
@@ -569,10 +573,18 @@ def crear_app() -> FastAPI:
         audio = await req.body()
         if not audio or len(audio) > 3_000_000:
             raise HTTPException(413, "Audio vacío o muy largo")
+        import time
+        t0 = time.monotonic()
         try:
             texto = await run_in_threadpool(transcribir, audio)
         except ImportError:
             raise HTTPException(503, "Este servidor no tiene el oído instalado")
+        except Exception as e:
+            logger.exception(f"Simulador /oir: no pude transcribir {len(audio)} bytes "
+                             f"({req.headers.get('content-type')}): {e}")
+            raise HTTPException(500, "No pude leer el audio")
+        logger.info(f"Simulador /oir: {len(audio)} bytes {req.headers.get('content-type')} → "
+                    f"{texto!r} en {time.monotonic() - t0:.1f} s")
         return {"texto": texto}
 
     @r.post("/reiniciar")

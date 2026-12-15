@@ -85,7 +85,7 @@
     </div>
     <div class="panel">
       <h2>3. Configurar la secretaria por voz (gratis)</h2>
-      <p class="ayuda">El cliente llama a su secretaria desde su celular. Ella habla (activa el sonido) y usted responde con el 🎙️ micrófono o escribiendo.</p>
+      <p class="ayuda">El cliente llama a su secretaria desde su celular. Ella habla (active el sonido) y, cuando termina, el micrófono se abre solo: responda hablando (verá «Escuchando» abajo) o escribiendo.</p>
       <p class="fila"><button onclick="cfgEmpezar()">📞 Llamar para configurar</button>
         <label style="flex:0 0 auto;margin:0"><input type="checkbox" id="cfg_voz" checked style="width:auto"> 🔊 voz</label></p>
       <div class="guion" id="cfg_dialogo" style="max-height:300px"></div>
@@ -212,10 +212,14 @@ function hablar(textos){
 }
 function cfgPintar(d){ $('cfg_dialogo').innerHTML = d.map(x => `<div class="msg ${x.de==='cliente'?'cliente':'secretaria'}">${x.de==='cliente'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('cfg_dialogo').scrollTop = 1e6; }
 async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
-  const r = await api('/simulador/configurar', {cliente_id:c.id}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); }
+  const r = await api('/simulador/configurar', {cliente_id:c.id}); cfgPintar(r.dialogo); cfgHablar(r); }
+// Manos libres: cuando la secretaria termina de hablar, se abre el micrófono solo (como en una llamada).
+function cfgHablar(r){ const textos = r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto);
+  const luego = () => { if (!r.terminada) cfgMic(); };
+  if ($('cfg_voz').checked) decir(textos, luego); else luego(); }
 async function cfgResponder(texto){ const c = cliente(); const t = (texto || $('cfg_txt').value).trim(); if (!t || !c) return; $('cfg_txt').value='';
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); hablar(r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto)); await cargar(); }
+  const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); cfgHablar(r); await cargar(); }
 function dictar(){ escuchar('wa_mic', t => { $('wa_texto').value = t; wa(); }); }
 function cfgMic(){ escuchar('cfg_mic', t => cfgResponder(t)); }
 // Micrófono del navegador (Chrome en Android, Safari en iPhone). Muestra en pantalla por qué no escucha.
@@ -254,26 +258,39 @@ async function escuchar(boton, alTerminar){
   const tipo = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   const rec = new MediaRecorder(flujo, tipo ? {mimeType:tipo} : {}), trozos = [];
   const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser(); an.fftSize = 1024;
+  try { await ctx.resume(); } catch (e) {}
   ctx.createMediaStreamSource(flujo).connect(an); const buf = new Uint8Array(an.fftSize);
-  let hablo = false, silencioDesde = Date.now(), inicio = Date.now(), vivo = true;
+  // El nivel se mide contra el ruido del ambiente (los primeros 0,4 s). Si el medidor no funciona
+  // (AudioContext suspendido en algunos celulares), igual se manda el audio: el servidor decide.
+  let hablo = false, silencioDesde = Date.now(), inicio = Date.now(), vivo = true, piso = null, picos = [], maximo = 0;
   const parar = () => { if (!vivo) return; vivo = false; try { rec.stop(); } catch (e) {} };
-  GRAB = {parar}; $(boton).textContent = '⏹️'; estadoMic('🎙️ Escuchando… hable ahora (toque ⏹️ al terminar).');
+  GRAB = {parar}; $(boton).textContent = '⏹️';
   const mirar = () => { if (!vivo) return; an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += (v - 128) * (v - 128);
-    const nivel = Math.sqrt(s / buf.length), ahora = Date.now();
-    if (nivel > 6) { hablo = true; silencioDesde = ahora; }
-    if ((hablo && ahora - silencioDesde > 1400) || ahora - inicio > 20000 || (!hablo && ahora - inicio > 8000)) return parar();
-    requestAnimationFrame(mirar); };
+    const nivel = Math.sqrt(s / buf.length), ahora = Date.now(); maximo = Math.max(maximo, nivel);
+    if (ahora - inicio < 400) picos.push(nivel); else if (piso === null) piso = picos.length ? picos.reduce((a, b) => a + b) / picos.length : 0;
+    const umbral = Math.max(2.5, (piso || 0) * 2.5);
+    if (piso !== null && nivel > umbral) { hablo = true; silencioDesde = ahora; }
+    const barras = '▮'.repeat(Math.min(12, Math.round(nivel))) || '·';
+    estadoMic(`🎙️ Escuchando… hable ahora (toque ⏹️ al terminar)   ${barras}`);
+    const medidorMuerto = ahora - inicio > 1500 && maximo < 0.5;
+    if ((hablo && ahora - silencioDesde > 1500) || ahora - inicio > 20000 || (!hablo && !medidorMuerto && ahora - inicio > 10000)) return parar();
+    if (medidorMuerto) estadoMic('🎙️ Escuchando… hable y toque ⏹️ al terminar.');   // sin medidor: se para a mano (o a los 20 s)
+  };
+  const reloj = setInterval(mirar, 100);   // setInterval (no requestAnimationFrame): sigue aunque la pestaña no esté al frente
+  setTimeout(() => { if (vivo) parar(); }, 20000);
   rec.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
-  rec.onstop = async () => { flujo.getTracks().forEach(t => t.stop()); ctx.close(); GRAB = null; $(boton).textContent = '🎙️';
-    if (!hablo) { estadoMic('No le oí. Toque 🎙️ y hable un poco más fuerte, cerca del celular.', true); return; }
+  rec.onstop = async () => { clearInterval(reloj); flujo.getTracks().forEach(t => t.stop()); try { ctx.close(); } catch (e) {} GRAB = null; $(boton).textContent = '🎙️';
+    const blob = new Blob(trozos, {type: rec.mimeType || tipo || 'audio/webm'});
+    if (blob.size < 2000) { estadoMic('No llegó audio del micrófono. Revise que el navegador tenga permiso y que no esté en silencio.', true); return; }
     estadoMic('✍️ Entendiendo lo que dijo…');
-    try { const r = await fetch('/simulador/oir', {method:'POST', headers:{'content-type': rec.mimeType || tipo || 'audio/webm'}, body: new Blob(trozos, {type: rec.mimeType || tipo})});
+    try { const r = await fetch('/simulador/oir', {method:'POST', credentials:'same-origin', headers:{'content-type': blob.type}, body: blob});
       if (r.status === 503) { estadoMic(''); return escucharNavegador(boton, alTerminar); }
+      if (!r.ok) { estadoMic('El servidor no pudo leer el audio (error ' + r.status + '). Avísele a Claude.', true); return; }
       const d = await r.json(); const t = (d.texto || '').trim();
-      if (!t) { estadoMic('No le entendí. Toque 🎙️ y repítalo, por favor.', true); return; }
+      if (!t) { estadoMic('No le entendí. Toque 🎙️ y repítalo un poco más fuerte, por favor.', true); return; }
       estadoMic(''); alTerminar(t);
     } catch (e) { estadoMic('No pude enviar el audio: ' + e.message, true); } };
-  rec.start(); requestAnimationFrame(mirar);
+  rec.start(250);
 }
 let VOZ = {id:null, dialogo:[], viva:false};
 function vozPintar(){ $('v_dialogo').innerHTML = VOZ.dialogo.map(x => x.de==='sistema' ? `<div class="msg" style="opacity:.75">ℹ️ ${esc(x.texto)}</div>`
