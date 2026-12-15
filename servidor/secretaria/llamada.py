@@ -1,0 +1,271 @@
+"""Una llamada atendida por la Secretaria VIP (pipecat + Gemini Live).
+
+Misma forma que app/llamada.py (Aduana): una "ranura" espera una llamada, la
+atiende y vuelve a empezar. Se registra en Asterisk como la extensión
+"secretaria" (no "bot"), así Asterisk sabe a quién mandarle cada llamada.
+
+ESQUELETO: la lógica (recados, agenda, minutos) está en módulos probados; esta
+parte de voz se prueba con una llamada real cuando la troncal esté activa.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from datetime import datetime
+
+from loguru import logger
+from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
+from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
+from pipecat.services.llm_service import FunctionCallParams
+from pipecat.transports.sip.connection import SIPConnection
+from pipecat.transports.sip.transport import SIPParams, SIPTransport
+from pipecat.workers.runner import WorkerRunner
+
+from app.almacen import normalizar
+from app.avisos import Avisos
+from app.config import Config
+from app.llamada import REINICIO_SIN_LLAMADAS_S
+
+from . import agenda, minutos
+from .libreta import LIMA, clave_correcta
+from .modelos import Ficha
+from .prompts import contexto_inicial, instrucciones, recado_para_entregar
+
+AVISO_ANTES_DEL_CORTE_S = 10
+VOZ_SECRETARIA = "Aoede"  # voz femenina, seria y cálida de Gemini Live (cambiable)
+
+
+class SesionSecretaria:
+    def __init__(self, cfg: Config, libreta, avisos: Avisos):
+        self.cfg, self.libreta, self.avisos = cfg, libreta, avisos
+        self.id = uuid.uuid4().hex[:12]
+        self.ficha: Ficha | None = None
+        self.numero = ""
+        self.inicio = time.monotonic()
+        self.entregados: list[str] = []
+        self.citas: list[str] = []
+        self.mensajes: list[dict] = []
+        self.transferida = False
+        self.worker: PipelineWorker | None = None
+        self.transport: SIPTransport | None = None
+        self._tareas: set[asyncio.Task] = set()
+
+    def _tarea(self, coro):
+        t = asyncio.create_task(coro)
+        self._tareas.add(t)
+        t.add_done_callback(self._tareas.discard)
+
+    async def decir_sistema(self, texto: str, responder: bool = True):
+        if self.worker:
+            await self.worker.queue_frame(
+                LLMMessagesAppendFrame([{"role": "user", "content": f"[SISTEMA] {texto}"}], run_llm=responder))
+
+    async def terminar(self, demora: float = 0.0):
+        await asyncio.sleep(demora)
+        if self.worker:
+            await self.worker.queue_frame(EndFrame())
+
+    # ---------- al entrar la llamada ----------
+    async def preparar(self, cliente_id: str, numero: str):
+        self.numero = numero
+        self.ficha = await self.libreta.ficha(cliente_id)
+        if not self.ficha:
+            return
+        ahora = datetime.now(LIMA)
+        await self.decir_sistema(instrucciones(self.ficha), responder=False)
+        await self.decir_sistema(contexto_inicial(self.ficha, ahora, numero), responder=False)
+        for r in await self.libreta.recados_para_numero(self.ficha.cliente_id, numero):
+            await self.decir_sistema(recado_para_entregar(r), responder=False)
+        saldo = await minutos.saldo(self.libreta, self.ficha)
+        self._tarea(self.corte(saldo.segundos_para_llamada()))
+
+    async def corte(self, segundos: int):
+        """La llamada no pasa del tope por llamada ni de lo que queda del plan."""
+        await asyncio.sleep(max(20, segundos) - AVISO_ANTES_DEL_CORTE_S)
+        if self.transferida:
+            return
+        await self.decir_sistema("Se acabó el tiempo. Ofrece tomar el mensaje en una frase, despídete y llama a colgar.")
+        await asyncio.sleep(AVISO_ANTES_DEL_CORTE_S)
+        if not self.transferida:
+            await self.terminar()
+
+    # ---------- herramientas ----------
+    async def h_horarios(self, p: FunctionCallParams):
+        libres = await agenda.horarios_libres(self.libreta, self.ficha, datetime.now(LIMA))
+        await p.result_callback({"libres": [{"iso": t.isoformat(), "decir": agenda.decir_hora(t)} for t in libres]
+                                 or "no hay horas libres esta semana; toma mensaje"})
+
+    async def h_agendar(self, p: FunctionCallParams):
+        a = p.arguments
+        try:
+            inicio = datetime.fromisoformat(a["inicio_iso"])
+        except (KeyError, ValueError):
+            await p.result_callback({"error": "hora inválida; usa una de ver_horarios_libres"})
+            return
+        cita = await agenda.reservar(self.libreta, self.ficha, inicio, a.get("nombre", ""),
+                                     normalizar(a.get("celular", "") or self.numero), a.get("motivo", ""))
+        if not cita:
+            await p.result_callback({"error": "esa hora ya no está libre; ofrece otra"})
+            return
+        self.citas.append(f"{agenda.decir_hora(cita.inicio)} · {cita.nombre} · {cita.motivo}")
+        await self.avisos.enviar("secretaria_cita", {"cliente_id": self.ficha.cliente_id, "llamada_id": self.id,
+                                 "inicio": cita.inicio.isoformat(), "nombre": cita.nombre,
+                                 "celular": cita.telefono, "motivo": cita.motivo})
+        await p.result_callback({"ok": True, "confirmar": agenda.decir_hora(cita.inicio)})
+
+    async def h_mensaje(self, p: FunctionCallParams):
+        a = p.arguments
+        m = {"nombre": a.get("nombre", ""), "mensaje": a.get("mensaje", ""), "urgente": bool(a.get("urgente")),
+             "celular": normalizar(a.get("celular", "") or self.numero)}
+        self.mensajes.append(m)
+        if m["urgente"]:  # lo urgente no espera al resumen
+            await self.avisos.enviar("secretaria_urgente", {"cliente_id": self.ficha.cliente_id, **m})
+        await p.result_callback({"ok": True})
+
+    async def h_pedir_recado(self, p: FunctionCallParams):
+        a = p.arguments
+        for r in await self.libreta.recados_por_nombre(self.ficha.cliente_id, a.get("nombre", "")):
+            if r.para_numero and r.para_numero == self.numero:
+                await p.result_callback({"recado": recado_para_entregar(r)})
+                return
+            if r.clave and clave_correcta(a.get("respuesta_control", ""), r.clave):
+                await p.result_callback({"recado": recado_para_entregar(r)})
+                return
+            if r.clave and not a.get("respuesta_control"):
+                await p.result_callback({"pide": "Haz la pregunta de control: '¿Me confirma la palabra clave que le dio el doctor?'"})
+                return
+        await p.result_callback({"recado": None, "decir": "No tengo un recado que pueda darle por teléfono; tomo su mensaje."})
+
+    async def h_entregado(self, p: FunctionCallParams):
+        r = await self.libreta.marcar_entregado(p.arguments.get("id", ""))
+        if r:
+            self.entregados.append(f"{r.para_nombre}: {r.texto}")
+        await p.result_callback({"ok": bool(r)})
+
+    async def h_transferir(self, p: FunctionCallParams):
+        if self.ficha.transferir == "nadie" or not self.ficha.movil:
+            await p.result_callback({"error": "este cliente no recibe transferencias; toma mensaje"})
+            return
+        await p.result_callback({"estado": "transfiriendo"})
+        self.transferida = True
+        await asyncio.sleep(1.5)
+        error = await self.transport.sip_refer({
+            "toEndPoint": f"sip:profesional-{self.ficha.cliente_id}@127.0.0.1",
+            "sipHeaders": {"X-Aduana-Origen": self.numero, "X-Aduana-Llamada": self.id},
+        })
+        if error:
+            logger.error(f"[{self.id}] Falló la transferencia: {error}")
+            self.transferida = False
+            await self.decir_sistema("La transferencia falló. Discúlpate y toma el mensaje.")
+
+    async def h_colgar(self, p: FunctionCallParams):
+        await p.result_callback({"estado": "colgando"})
+        self._tarea(self.terminar(demora=3.0))
+
+    # ---------- cierre ----------
+    async def cerrar(self):
+        for t in list(self._tareas):
+            t.cancel()
+        if not self.ficha:
+            return
+        duracion = time.monotonic() - self.inicio
+        saldo, cruzo_80 = await minutos.registrar(self.libreta, self.ficha, duracion)
+        await self.avisos.enviar("secretaria_resumen", {
+            "cliente_id": self.ficha.cliente_id, "llamada_id": self.id, "numero": self.numero,
+            "duracion_s": round(duracion), "recados_entregados": self.entregados, "citas": self.citas,
+            "mensajes": self.mensajes, "transferida": self.transferida,
+            "minutos_quedan": saldo.queda_s // 60,
+        })
+        if cruzo_80:
+            await self.avisos.enviar("secretaria_minutos", {
+                "cliente_id": self.ficha.cliente_id, "minutos_quedan": saldo.queda_s // 60})
+
+
+def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
+    return [
+        FunctionSchema("ver_horarios_libres", "Próximas horas libres para una cita.", {}, [], handler=s.h_horarios),
+        FunctionSchema("agendar_cita", "Reserva una cita en una hora libre.", {
+            "inicio_iso": {"type": "string", "description": "El campo iso de ver_horarios_libres"},
+            "nombre": {"type": "string"}, "celular": {"type": "string"}, "motivo": {"type": "string"},
+        }, ["inicio_iso", "nombre"], handler=s.h_agendar),
+        FunctionSchema("tomar_mensaje", "Guarda un mensaje para el profesional.", {
+            "nombre": {"type": "string"}, "mensaje": {"type": "string"},
+            "celular": {"type": "string"}, "urgente": {"type": "boolean"},
+        }, ["mensaje"], handler=s.h_mensaje),
+        FunctionSchema("pedir_recado", "Busca un recado por nombre cuando llaman de otro número.", {
+            "nombre": {"type": "string"}, "respuesta_control": {"type": "string"},
+        }, ["nombre"], handler=s.h_pedir_recado),
+        FunctionSchema("recado_entregado", "Marca un recado como ya entregado.",
+                       {"id": {"type": "string"}}, ["id"], handler=s.h_entregado),
+        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {}, [],
+                       handler=s.h_transferir),
+        FunctionSchema("colgar", "Termina la llamada después de despedirte.", {}, [], handler=s.h_colgar),
+    ]
+
+
+async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int):
+    conexion = SIPConnection(user="secretaria", domain=cfg.sip_dominio, password=cfg.sip_password,
+                             sip_port=cfg.secretaria_puerto_sip,
+                             max_concurrent_calls=max(2, cfg.secretaria_ranuras))
+    transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
+    sesion = SesionSecretaria(cfg, libreta, avisos)
+    sesion.transport = transport
+    llm = GeminiLiveLLMService(
+        api_key=cfg.google_api_key,
+        settings=GeminiLiveLLMService.Settings(
+            model=cfg.modelo_gemini, voice=VOZ_SECRETARIA, language=cfg.idioma,
+            system_instruction="Eres una secretaria virtual. Espera la ficha del cliente en mensajes [SISTEMA].",
+        ),
+        inference_on_context_initialization=False,
+    )
+    contexto = LLMContext(tools=_esquemas(sesion))
+    agregadores = LLMContextAggregatorPair(contexto)
+    pipeline = Pipeline([transport.input(), agregadores.user(), llm, transport.output(), agregadores.assistant()])
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
+    sesion.worker = worker
+    atendida = asyncio.Event()
+
+    @transport.connection.event_handler("incoming")
+    async def al_entrar(connection, llamada):
+        cab = llamada.get("sipHeaders", {}) or {}
+        numero = normalizar(cab.get("X-Aduana-Origen") or llamada.get("sipFrom", ""))
+        cliente = cab.get("X-Secretaria-Cliente", "")
+        await sesion.preparar(cliente, numero)
+        if not sesion.ficha:
+            logger.error(f"Secretaria: llamada sin ficha de cliente ({cliente!r}); se rechaza para que Asterisk siga")
+            await connection.reject(480)
+            await worker.queue_frame(EndFrame())
+            return
+        atendida.set()
+        await connection.answer()
+
+    @transport.event_handler("on_client_connected")
+    async def al_conectar(_t, _p):
+        await sesion.decir_sistema("Saluda ahora.")
+
+    @transport.event_handler("on_client_disconnected")
+    async def al_colgar(_t, _p):
+        await worker.queue_frame(EndFrame())
+
+    async def reciclar():  # la sesión de Gemini Live no debe quedar ociosa mucho rato
+        await asyncio.sleep(REINICIO_SIN_LLAMADAS_S)
+        if not atendida.is_set():
+            await worker.queue_frame(EndFrame())
+
+    reciclaje = asyncio.create_task(reciclar())
+    runner = WorkerRunner(handle_sigint=False)
+    await runner.add_workers(worker)
+    logger.info(f"Secretaria ranura {ranura} lista")
+    try:
+        await runner.run()
+    finally:
+        reciclaje.cancel()
+        if atendida.is_set():
+            await sesion.cerrar()

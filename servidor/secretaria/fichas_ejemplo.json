@@ -1,0 +1,21 @@
+[
+  {
+    "cliente_id": "demo-abogado",
+    "negocio": "Estudio Jurídico Ejemplo",
+    "profesional": "el doctor Ejemplo",
+    "rubro": "abogado",
+    "movil": "",
+    "plan": "vip_49",
+    "productos": ["secretaria"],
+    "horario": {"lun": ["09:00-13:00", "15:00-18:00"], "mar": ["09:00-13:00", "15:00-18:00"],
+                "mie": ["09:00-13:00"], "jue": ["09:00-13:00", "15:00-18:00"], "vie": ["09:00-13:00"]},
+    "minutos_por_cita": 30,
+    "direccion": "Av. Ejemplo 123, oficina 401, Miraflores",
+    "datos_utiles": "La primera consulta cuesta S/100. Traer DNI y documentos del caso.",
+    "preguntas": [
+      {"p": "¿Atienden los sábados?", "r": "No, de lunes a viernes."},
+      {"p": "¿Hay estacionamiento?", "r": "Sí, en el sótano del edificio."}
+    ],
+    "transferir": "urgentes"
+  }
+]

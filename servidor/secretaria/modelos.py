@@ -1,0 +1,94 @@
+"""Datos de la Secretaria VIP: ficha del cliente, planes, recados y citas."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, time
+
+# Planes por minutos de IA al mes. PROVISIONALES: Héctor decide precios y topes.
+# Un minuto de secretaria con IA cuesta ~US$0,05-0,10 (voz IA + telefonía), por eso
+# cada plan tiene tope. Al pasar el tope, la llamada no se pierde: va al buzón grabado.
+PLANES = {
+    "vip_49": {"precio": 49.90, "minutos": 90},
+    "vip_69": {"precio": 69.00, "minutos": 130},
+    "vip_99": {"precio": 99.00, "minutos": 200},
+}
+PLAN_POR_DEFECTO = "vip_49"
+AVISO_CONSUMO = 0.8  # se avisa al cliente cuando gastó el 80 % de sus minutos
+
+DIAS = ("lun", "mar", "mie", "jue", "vie", "sab", "dom")
+
+
+@dataclass
+class Tramo:
+    """Un bloque de atención: 09:00-13:00."""
+    desde: time
+    hasta: time
+
+    @classmethod
+    def de_texto(cls, texto: str) -> "Tramo":
+        a, b = texto.split("-")
+        return cls(time.fromisoformat(a.strip()), time.fromisoformat(b.strip()))
+
+
+@dataclass
+class Ficha:
+    """Todo lo que la secretaria sabe del profesional al que atiende."""
+    cliente_id: str             # el mismo id de usuario que usa Aduana (correlación)
+    negocio: str                # "Estudio Jurídico Pérez"
+    profesional: str            # "el doctor Pérez"
+    rubro: str = ""             # abogado | medico | contador | empresario
+    movil: str = ""             # celular del profesional (para transferir)
+    plan: str = PLAN_POR_DEFECTO
+    productos: list[str] = field(default_factory=lambda: ["secretaria"])  # + "aduana"
+    # Horario de citas por día: {"lun": ["09:00-13:00", "15:00-19:00"], ...}
+    horario: dict[str, list[str]] = field(default_factory=dict)
+    minutos_por_cita: int = 30
+    direccion: str = ""
+    datos_utiles: str = ""      # tarifas, requisitos, lo que puede contestar
+    # Preguntas frecuentes: [{"p": "¿Atienden sábados?", "r": "Sí, de 9 a 1"}]
+    preguntas: list[dict] = field(default_factory=list)
+    # Web o perfil de Google Maps: de ahí se arma la ficha sola al dar de alta (como Rosie)
+    web: str = ""
+    # Quién puede pasar al celular del profesional: "nadie" | "contactos" | "urgentes"
+    transferir: str = "urgentes"
+    aviso_del_dia: str = ""     # "Hoy el doctor está en audiencia hasta las 3"
+
+    def tramos(self, dia_semana: int) -> list[Tramo]:
+        return [Tramo.de_texto(t) for t in self.horario.get(DIAS[dia_semana], [])]
+
+    @property
+    def minutos_plan(self) -> int:
+        return PLANES.get(self.plan, PLANES[PLAN_POR_DEFECTO])["minutos"]
+
+    def tiene(self, producto: str) -> bool:
+        return producto in self.productos
+
+
+@dataclass
+class Recado:
+    """"Cuando llame la señora Carmen, dile que su sentencia sale el martes"."""
+    id: str
+    cliente_id: str
+    para_nombre: str            # "señora Carmen"
+    texto: str                  # "su sentencia sale el martes"
+    para_numero: str = ""       # normalizado; "" = se reconoce por nombre + clave
+    clave: str = ""             # pregunta de control si llama de otro número
+    vence: datetime | None = None
+    entregado: datetime | None = None
+    creado: datetime | None = None
+
+    @property
+    def pendiente(self) -> bool:
+        return self.entregado is None
+
+
+@dataclass
+class Cita:
+    cliente_id: str
+    inicio: datetime
+    fin: datetime
+    nombre: str
+    telefono: str = ""
+    motivo: str = ""
+    id: str = ""

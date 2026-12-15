@@ -26,8 +26,13 @@ from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
 from .portero import Medicion, armar_escena, contador_troleos, decidir, para_playback
 
+from secretaria import minutos as secretaria_minutos
+from secretaria.api import crear_router as router_secretaria
+from secretaria.libreta import crear_libreta
+from secretaria.ruteo import para_dialplan, rutear
+
 api = FastAPI(title="Aduana IA")
-estado: dict = {"almacen": None}
+estado: dict = {"almacen": None, "libreta": None}
 
 
 def _solo_local(req: Request):
@@ -106,8 +111,15 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
         lista_negra=config.lista_negra, reportes_spam=reportes,
         troleos_mes=contador_troleos.usados(usuario),
     )
+    # Secretaria VIP: si el dueño del número la tiene, la persona real va con ella.
+    ficha = saldo = None
+    if estado["libreta"] is not None:
+        ficha = await estado["libreta"].ficha(usuario)
+        if ficha:
+            saldo = await secretaria_minutos.saldo(estado["libreta"], ficha)
+    d = rutear(d, ficha, saldo)
     logger.info(f"Portero {numero or 'oculto'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
-    return d.accion
+    return para_dialplan(d, ficha)
 
 
 @api.get("/escena", response_class=PlainTextResponse)
@@ -142,10 +154,13 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
     return {"ok": True, "cambios": cambios}
 
 
-async def bucle_ranura(ranura: int, almacen, avisos: Avisos):
+api.include_router(router_secretaria(estado, _autorizar, _solo_local))
+
+
+async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una_llamada):
     while True:
         try:
-            await atender_una_llamada(config, almacen, avisos, ranura)
+            await atender(config, almacen, avisos, ranura)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -165,6 +180,12 @@ async def principal():
     avisos = Avisos(config.n8n_webhook)
     servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
+    if config.secretaria_ranuras > 0:
+        from secretaria.llamada import atender_una_llamada as atender_secretaria
+        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas)
+        ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
+                    for i in range(config.secretaria_ranuras)]
+        logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
     await asyncio.gather(servidor.serve(), *ranuras)
 
 

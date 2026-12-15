@@ -1,0 +1,262 @@
+"""La libreta de la secretaria: fichas de clientes, recados, citas y minutos usados.
+
+Dos implementaciones con la misma interfaz (igual que app/almacen.py):
+- LibretaMemoria: pruebas y modo sin base de datos (fichas desde un JSON).
+- LibretaSupabase: producción (tablas de supabase/003_secretaria.sql).
+
+Regla de privacidad de los recados (abogados y médicos manejan datos sensibles):
+un recado se entrega SOLO si quien llama es quien debe ser:
+  1. llama desde el número guardado en el recado, o
+  2. dice el nombre y contesta bien la clave de control que dejó el profesional.
+Si no, la secretaria no revela nada: toma el mensaje y avisa al profesional.
+"""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+import uuid
+from dataclasses import asdict
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+from loguru import logger
+
+from .modelos import Cita, Ficha, Recado
+
+LIMA = ZoneInfo("America/Lima")
+PALABRAS_VACIAS = {"senor", "senora", "senorita", "sr", "sra", "srta", "don", "dona", "doctor", "doctora",
+                   "dr", "dra", "ingeniero", "ing", "la", "el", "de", "del"}
+
+
+def ahora() -> datetime:
+    return datetime.now(LIMA)
+
+
+def _palabras(texto: str) -> set[str]:
+    t = unicodedata.normalize("NFKD", (texto or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return {p for p in "".join(c if c.isalnum() else " " for c in t).split() if p not in PALABRAS_VACIAS}
+
+
+def mismo_nombre(a: str, b: str) -> bool:
+    """'señora Carmen' ≈ 'Carmen Ríos' (comparten una palabra que no es un título)."""
+    return bool(_palabras(a) & _palabras(b))
+
+
+def clave_correcta(dicha: str, esperada: str) -> bool:
+    return bool(esperada) and _palabras(dicha) == _palabras(esperada)
+
+
+def vigente(r: Recado, momento: datetime | None = None) -> bool:
+    return r.pendiente and (r.vence is None or r.vence > (momento or ahora()))
+
+
+def mes(momento: datetime | None = None) -> str:
+    return (momento or ahora()).strftime("%Y-%m")
+
+
+class LibretaMemoria:
+    def __init__(self, fichas: list[Ficha] | None = None):
+        self.fichas: dict[str, Ficha] = {f.cliente_id: f for f in (fichas or [])}
+        self._recados: dict[str, Recado] = {}
+        self.citas: list[Cita] = []
+        self.segundos: dict[tuple[str, str], int] = {}
+
+    @classmethod
+    def desde_json(cls, ruta: str) -> "LibretaMemoria":
+        try:
+            with open(ruta, encoding="utf-8") as f:
+                return cls([Ficha(**d) for d in json.load(f)])
+        except FileNotFoundError:
+            logger.warning(f"Secretaria: no existe {ruta}; sin clientes cargados")
+            return cls()
+
+    # ---------- fichas ----------
+    async def ficha(self, cliente_id: str | None) -> Ficha | None:
+        return self.fichas.get(cliente_id or "")
+
+    async def guardar_ficha(self, ficha: Ficha):
+        self.fichas[ficha.cliente_id] = ficha
+
+    # ---------- recados ----------
+    async def crear_recado(self, r: Recado) -> Recado:
+        r.id = r.id or uuid.uuid4().hex[:10]
+        r.creado = r.creado or ahora()
+        self._recados[r.id] = r
+        return r
+
+    async def recados(self, cliente_id: str, solo_pendientes: bool = True) -> list[Recado]:
+        return [r for r in self._recados.values()
+                if r.cliente_id == cliente_id and (vigente(r) or not solo_pendientes)]
+
+    async def recados_para_numero(self, cliente_id: str, numero: str) -> list[Recado]:
+        if not numero:
+            return []
+        return [r for r in await self.recados(cliente_id) if r.para_numero == numero]
+
+    async def recados_por_nombre(self, cliente_id: str, nombre: str) -> list[Recado]:
+        return [r for r in await self.recados(cliente_id) if mismo_nombre(r.para_nombre, nombre)]
+
+    async def marcar_entregado(self, recado_id: str) -> Recado | None:
+        r = self._recados.get(recado_id)
+        if r and r.pendiente:
+            r.entregado = ahora()
+            return r
+        return None
+
+    async def borrar_recado(self, cliente_id: str, recado_id: str) -> bool:
+        r = self._recados.get(recado_id)
+        if r and r.cliente_id == cliente_id:
+            del self._recados[recado_id]
+            return True
+        return False
+
+    # ---------- citas ----------
+    async def citas_entre(self, cliente_id: str, desde: datetime, hasta: datetime) -> list[Cita]:
+        return [c for c in self.citas if c.cliente_id == cliente_id and c.inicio < hasta and c.fin > desde]
+
+    async def guardar_cita(self, c: Cita) -> Cita:
+        c.id = c.id or uuid.uuid4().hex[:10]
+        self.citas.append(c)
+        return c
+
+    # ---------- minutos ----------
+    async def segundos_usados(self, cliente_id: str, en_mes: str | None = None) -> int:
+        return self.segundos.get((cliente_id, en_mes or mes()), 0)
+
+    async def sumar_segundos(self, cliente_id: str, segundos: int) -> int:
+        k = (cliente_id, mes())
+        self.segundos[k] = self.segundos.get(k, 0) + max(0, int(segundos))
+        return self.segundos[k]
+
+
+def _fecha(v):
+    return datetime.fromisoformat(v) if isinstance(v, str) else v
+
+
+def _a_json(obj) -> dict:
+    return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in asdict(obj).items()}
+
+
+class LibretaSupabase:
+    """Misma interfaz, contra las tablas secretaria_* (service key, solo en el servidor).
+
+    ESQUELETO: probado solo en su forma; se prueba de verdad al conectar Supabase.
+    """
+
+    def __init__(self, url: str, key: str):
+        self.base = url.rstrip("/") + "/rest/v1"
+        self.c = httpx.AsyncClient(headers={"apikey": key, "Authorization": f"Bearer {key}"}, timeout=8.0)
+
+    async def _get(self, tabla: str, **filtros) -> list[dict]:
+        try:
+            r = await self.c.get(f"{self.base}/{tabla}", params=filtros)
+            r.raise_for_status()
+            return r.json()
+        except Exception as e:
+            logger.warning(f"Secretaria: no se pudo leer {tabla}: {e}")
+            return []
+
+    async def _post(self, tabla: str, datos: dict, upsert: bool = False) -> dict | None:
+        pref = "return=representation" + (",resolution=merge-duplicates" if upsert else "")
+        try:
+            r = await self.c.post(f"{self.base}/{tabla}", json=datos, headers={"Prefer": pref})
+            r.raise_for_status()
+            filas = r.json()
+            return filas[0] if filas else None
+        except Exception as e:
+            logger.error(f"Secretaria: no se pudo escribir en {tabla}: {e}")
+            return None
+
+    async def ficha(self, cliente_id):
+        filas = await self._get("secretaria_clientes", cliente_id=f"eq.{cliente_id}") if cliente_id else []
+        if not filas:
+            return None
+        d = {k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}
+        return Ficha(**d)
+
+    async def guardar_ficha(self, ficha: Ficha):
+        await self._post("secretaria_clientes", _a_json(ficha), upsert=True)
+
+    def _recado(self, d: dict) -> Recado:
+        d = {k: v for k, v in d.items() if k in Recado.__dataclass_fields__}
+        for k in ("vence", "entregado", "creado"):
+            d[k] = _fecha(d.get(k))
+        return Recado(**d)
+
+    async def crear_recado(self, r: Recado) -> Recado:
+        r.id = r.id or uuid.uuid4().hex[:10]
+        datos = _a_json(r)
+        datos.pop("creado", None)
+        fila = await self._post("secretaria_recados", datos)
+        return self._recado(fila) if fila else r
+
+    async def recados(self, cliente_id, solo_pendientes=True):
+        filtros = {"cliente_id": f"eq.{cliente_id}", "order": "creado.desc"}
+        if solo_pendientes:
+            filtros["entregado"] = "is.null"
+        return [r for r in map(self._recado, await self._get("secretaria_recados", **filtros))
+                if vigente(r) or not solo_pendientes]
+
+    async def recados_para_numero(self, cliente_id, numero):
+        return [r for r in await self.recados(cliente_id) if numero and r.para_numero == numero]
+
+    async def recados_por_nombre(self, cliente_id, nombre):
+        return [r for r in await self.recados(cliente_id) if mismo_nombre(r.para_nombre, nombre)]
+
+    async def marcar_entregado(self, recado_id):
+        try:
+            r = await self.c.patch(f"{self.base}/secretaria_recados",
+                                   params={"id": f"eq.{recado_id}", "entregado": "is.null"},
+                                   json={"entregado": ahora().isoformat()},
+                                   headers={"Prefer": "return=representation"})
+            r.raise_for_status()
+            filas = r.json()
+            return self._recado(filas[0]) if filas else None
+        except Exception as e:
+            logger.error(f"Secretaria: no se marcó el recado {recado_id}: {e}")
+            return None
+
+    async def borrar_recado(self, cliente_id, recado_id):
+        try:
+            r = await self.c.delete(f"{self.base}/secretaria_recados",
+                                    params={"id": f"eq.{recado_id}", "cliente_id": f"eq.{cliente_id}"})
+            return r.is_success
+        except Exception:
+            return False
+
+    async def citas_entre(self, cliente_id, desde, hasta):
+        filas = await self._get("secretaria_citas", cliente_id=f"eq.{cliente_id}",
+                                inicio=f"lt.{hasta.isoformat()}", fin=f"gt.{desde.isoformat()}")
+        return [Cita(**{**{k: v for k, v in f.items() if k in Cita.__dataclass_fields__},
+                        "inicio": _fecha(f["inicio"]), "fin": _fecha(f["fin"])}) for f in filas]
+
+    async def guardar_cita(self, c: Cita):
+        datos = _a_json(c)
+        datos.pop("id", None)
+        fila = await self._post("secretaria_citas", datos)
+        if fila:
+            c.id = str(fila.get("id", ""))
+        return c
+
+    async def segundos_usados(self, cliente_id, en_mes=None):
+        filas = await self._get("secretaria_uso", cliente_id=f"eq.{cliente_id}", mes=f"eq.{en_mes or mes()}")
+        return int(filas[0]["segundos"]) if filas else 0
+
+    async def sumar_segundos(self, cliente_id, segundos):
+        try:
+            r = await self.c.post(f"{self.base}/rpc/secretaria_sumar_segundos",
+                                  json={"p_cliente": cliente_id, "p_mes": mes(), "p_segundos": int(segundos)})
+            r.raise_for_status()
+            return int(r.json() or 0)
+        except Exception as e:
+            logger.error(f"Secretaria: no se sumaron minutos de {cliente_id}: {e}")
+            return 0
+
+
+def crear_libreta(url: str, key: str, ruta_fichas: str):
+    if url and key:
+        return LibretaSupabase(url, key)
+    return LibretaMemoria.desde_json(ruta_fichas)

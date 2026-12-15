@@ -69,5 +69,11 @@ class Config:
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
 
+    # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
+    secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
+    secretaria_puerto_sip: int = int(os.getenv("SECRETARIA_SIP_PORT", "5072"))
+    # Sin Supabase, las fichas de los clientes se leen de este JSON.
+    secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
+
 
 config = Config()

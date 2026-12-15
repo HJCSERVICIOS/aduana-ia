@@ -11,6 +11,7 @@ services:
       - ./asterisk/logger.conf:/etc/asterisk/logger.conf:ro
       - ./sonidos:/var/lib/asterisk/sounds/aduana:ro
       - ./logs/asterisk:/var/log/asterisk
+      - ./buzon:/srv/buzon            # mensajes de voz de la Secretaria VIP
 
   bot:
     build: .
