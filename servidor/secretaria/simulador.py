@@ -218,6 +218,8 @@ def crear_app() -> FastAPI:
     from app.config import config
     if not config.secretaria_numero:
         config.secretaria_numero = "01 640 9000 (número de prueba)"
+    if not config.secretaria_whatsapp:
+        config.secretaria_whatsapp = "900000000"   # número de ejemplo del simulador
     lib = LibretaMemoria()
     buzon = Buzon(lib)
     estado: dict = {"libreta": lib, "avisos": buzon}
@@ -297,6 +299,8 @@ def crear_app() -> FastAPI:
         if not ya and d.get("respuesta"):
             buzon.poner(f.movil, "secretaria", d.get("respuesta", ""), await buzon.foto(d.get("imagen", "")),
                         botones=d.get("botones"))
+        if d.get("reenviar"):   # «recomendar»: el mensaje que reenvía, con la imagen neutra «Recomiéndame»
+            buzon.poner(f.movil, "secretaria", d["reenviar"]["texto"], await buzon.foto(d["reenviar"].get("imagen", "")))
         return {"ok": True, "voz": d.get("voz", "")}
 
     @r.post("/ordenes-voz")
@@ -316,6 +320,8 @@ def crear_app() -> FastAPI:
         """El vendedor escribe desde su celular: «alta ...», «mi cuenta»."""
         buzon.poner(p["celular"], "cliente", p["texto"])
         res = await buzon.http.post("/secretaria/vendedor/whatsapp", json={"celular": p["celular"], "texto": p["texto"]})
+        if "no está registrado como vendedor" in res.text:   # un número nuevo: el amigo recomendado se registra solo
+            res = await buzon.http.post("/secretaria/nuevo/whatsapp", json={"celular": p["celular"], "texto": p["texto"]})
         buzon.poner(p["celular"], "secretaria", res.json().get("respuesta") or res.text)
         return {"ok": True}
 
@@ -500,7 +506,7 @@ def crear_app() -> FastAPI:
                 res = await llamada({"cliente_id": f.cliente_id, "numero": numero, "segundos": 0})
                 L.dialogo += [{"de": "sistema", "texto": g} for g in res["guion"]]
                 L.terminada = True
-                return {"id": L.id, "nuevo": L.dialogo, "terminada": True}
+                return {"id": L.id, "nuevo": L.dialogo, "terminada": True, "asistente": f.asistente}
             llamadas_voz[L.id] = L
             if es_el_jefe(f, numero):
                 L.jefe = True
@@ -509,7 +515,7 @@ def crear_app() -> FastAPI:
                                                                 "Úsela en el panel 3."})
                     llamadas_voz.pop(L.id, None)
                     L.terminada = True
-                    return {"id": L.id, "nuevo": L.dialogo, "terminada": True}
+                    return {"id": L.id, "nuevo": L.dialogo, "terminada": True, "asistente": f.asistente}
                 if f.clave_jefe:
                     L.paso = "clave_jefe"
                     L.dice_ella(f"Hola, {vocativo(f, False)}. Para tomarle órdenes, dígame su clave, por favor.")
@@ -519,7 +525,7 @@ def crear_app() -> FastAPI:
             else:
                 L.dice_ella(f"{saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')} "
                             "¿Me dice su nombre, por favor?")
-            return {"id": L.id, "nuevo": L.dialogo, "terminada": False}
+            return {"id": L.id, "nuevo": L.dialogo, "terminada": False, "asistente": f.asistente}
 
         desde = len(L.dialogo)
         L.dice_el(texto)
@@ -611,7 +617,7 @@ def crear_app() -> FastAPI:
             else:
                 L.mensajes.append(texto)
                 L.dice_ella("Anotado. ¿Algo más?")
-        return {"id": L.id, "nuevo": L.dialogo[desde:], "terminada": L.terminada}
+        return {"id": L.id, "nuevo": L.dialogo[desde:], "terminada": L.terminada, "asistente": f.asistente}
 
     @r.post("/conversa/colgar")
     async def conversa_colgar(p: dict):
@@ -661,7 +667,8 @@ def crear_app() -> FastAPI:
                                                    detalle="configuró su secretaria por voz", segundos=0))
             await buzon.enviar("secretaria_configurada", {"cliente_id": f.cliente_id, "texto": resumen_config(f)})
             conversaciones.pop(f.cliente_id, None)
-        return {"nuevo": c.dialogo[desde:], "dialogo": c.dialogo, "terminada": c.terminada, "paso": c.paso}
+        return {"nuevo": c.dialogo[desde:], "dialogo": c.dialogo, "terminada": c.terminada, "paso": c.paso,
+                "asistente": f.asistente}
 
     @r.post("/oir")
     async def oir(req: Request):

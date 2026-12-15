@@ -23,6 +23,12 @@ REGLAS FIJAS:
 - Si quien llama se despide, despídete y llama a colgar."""
 
 
+
+def _reglas(f: Ficha) -> str:
+    from .asistente import es_hombre
+    return REGLAS.replace("Eres una asistente virtual", "Eres un asistente virtual (hombre)") if es_hombre(f) else REGLAS
+
+
 from .tratamiento import de_quien as de_profesional  # noqa: E402  (mismo texto que el saludo de prueba)
 
 
@@ -38,7 +44,8 @@ def instrucciones(f: Ficha) -> str:
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si el servidor te dice que es un contacto conocido (pase directo). Lo urgente se AVISA, no se pasa.",
     }.get(f.transferir, "Toma mensaje.")
-    saludo = f.saludo or f"Buenos días (o tardes/noches), soy la asistente virtual {de_profesional(f.profesional)}."
+    from .asistente import es_hombre, la_asistente
+    saludo = f.saludo or f"Buenos días (o tardes/noches), soy {la_asistente(f)} {de_profesional(f.profesional)}."
     nombres = ", ".join(p.get("nombre", "") for p in f.pase_directo if p.get("nombre"))
     pase = ("   PASE DIRECTO: si identificar_persona dice pase_directo, di 'Un momento, le comunico' y llama a "
             "transferir_al_profesional (aunque no sea urgente).") if nombres else ""
@@ -55,7 +62,7 @@ def instrucciones(f: Ficha) -> str:
         (f"   Si llaman de {e}: di amable que {f.profesional} no atiende esa llamada, despídete y cuelga."
          if r == "córtales" else f"   Si llaman de {e}: diles «{r}».") for e, r in f.respuestas_empresa.items())
     return f"""\
-Eres la secretaria virtual de {f.negocio} ({f.profesional}). Contestas el teléfono cuando {f.profesional}
+{"Eres el secretario virtual" if es_hombre(f) else "Eres la secretaria virtual"} de {f.negocio} ({f.profesional}). Contestas el teléfono cuando {f.profesional}
 no puede. Todo lo que anotas sale a NOMBRE Y APELLIDO de quien llama, nunca a nombre de un número.
 
 EMERGENCIAS (por encima de todo): si quien llama dice "emergencia" o cuenta algo grave (alguien no
@@ -106,7 +113,7 @@ QUÉ PUEDES HACER:
 
 {bloque_prompt(perfil(f.rubro))}
 
-{REGLAS}"""
+{_reglas(f)}"""
 
 
 def recado_para_entregar(r: Recado) -> str:
@@ -161,4 +168,4 @@ llama a empezar_configuracion y sigue esas instrucciones (o activar_habilidad si
 Lee en voz alta las confirmaciones que devuelve dar_ordenes. Si pregunta "¿qué tengo hoy?" o "¿quién
 llamó?", usa leer_mi_dia y cuéntaselo corto. Cuando termine, despídete y llama a colgar.
 
-{REGLAS}"""
+{_reglas(f)}"""

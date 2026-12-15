@@ -140,7 +140,8 @@
     <div class="tel"><div class="barra">📱 Vendedor <select id="sel_vend" onchange="pintar()"></select></div>
       <div class="chat" id="chat_vend"></div>
       <div class="escribir"><input id="wv_texto" placeholder="alta Juan Guevara, ingeniero, 987654321, 41234567" onkeydown="if(event.key==='Enter')wv()"><button onclick="wv()">➤</button></div>
-      <div class="ayuda" style="color:#bbb;padding:6px 4px">El vendedor da de alta a sus clientes por WhatsApp. Pruebe: <i>alta Ana Ríos, médica, 911222333, 12345678</i>, <i>mi cuenta</i>, <i>ayuda</i></div></div>
+      <div class="ayuda" style="color:#bbb;padding:6px 4px">El vendedor da de alta a sus clientes por WhatsApp. Pruebe: <i>alta Ana Ríos, médica, 911222333, 12345678</i>, <i>mi cuenta</i>, <i>ayuda</i>.
+        Con «📲 Amigo recomendado»: pegue el mensaje que le da «recomendar» y luego <i>Rosa Díaz, arquitecta, 41234599</i></div></div>
     <div class="tel"><div class="barra">🏢 Empresa (Yape y control)</div>
       <div class="chat" id="chat_emp"></div></div>
   </section>
@@ -162,7 +163,8 @@ async function cargar(){ E = await api('/simulador/estado'); $('hora').textConte
 function llenarSel(){
   const s = $('sel_cliente'), v = s.value; s.innerHTML = E.clientes.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
   if (v) s.value = v;
-  const t = $('sel_vend'), w = t.value; t.innerHTML = E.vendedores.map(x => `<option value="${x.celular}">${x.vendedor}</option>`).join('');
+  const t = $('sel_vend'), w = t.value; t.innerHTML = E.vendedores.map(x => `<option value="${x.celular}">${x.vendedor}</option>`).join('')
+    + '<option value="966000111">📲 Amigo recomendado (966 000 111)</option>';
   if (w) t.value = w;
 }
 function burbujas(lista){
@@ -220,21 +222,31 @@ async function captura(){ const c = cliente(); if (!c) return; await api('/simul
 async function liquidar(codigo){ await api('/secretaria/vendedores/' + codigo + '/liquidar', {}); await cargar(); }
 // Héctor 23:34: «Activo» debe sonar ac-TÍ-vo. La tilde solo va en lo que se manda a la voz, no en lo escrito.
 function paraVoz(t){ return t.replace(/\bActivo\b/g, 'Actívo').replace(/\bactivo\b/g, 'actívo'); }
+// Héctor 23:41: el cliente elige si su asistente es mujer u hombre. Voz de hombre: una voz masculina del
+// navegador si hay (Raúl, Pablo, Jorge…); si no, la misma voz más grave.
+let ASIST = 'f';
+const HOMBRES = /(Ra[uú]l|Pablo|Jorge|[ÁA]lvaro|Gonzalo|Diego|Enrique|Carlos|Juan|Andr[eé]s|Tom[aá]s|Federico|Alonso|Miguel|male|masculin|hombre)/i;
+function esHombre(v){ return !!(v && HOMBRES.test(v.name)); }
+function vozAsistente(){
+  const es = speechSynthesis.getVoices().filter(v => /^es/i.test(v.lang)), pref = v => /es[-_](PE|419|US|MX)/i.test(v.lang);
+  if (ASIST === 'm') { const h = es.filter(esHombre); return h.find(pref) || h[0] || es.find(pref) || es[0]; }
+  const m = es.filter(v => !esHombre(v)); return m.find(pref) || m[0] || es.find(pref) || es[0];
+}
 function hablar(textos){
   if (!$('cfg_voz').checked || !window.speechSynthesis) return;
-  const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach(t => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; speechSynthesis.speak(u); });
+  const voz = vozAsistente();
+  textos.forEach(t => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; if (ASIST === 'm' && !esHombre(voz)) u.pitch = 0.55; speechSynthesis.speak(u); });
 }
 function cfgPintar(d){ $('cfg_dialogo').innerHTML = d.map(x => `<div class="msg ${x.de==='cliente'?'cliente':'secretaria'}">${x.de==='cliente'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('cfg_dialogo').scrollTop = 1e6; }
 async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
-  const r = await api('/simulador/configurar', {cliente_id:c.id}); cfgPintar(r.dialogo); cfgHablar(r); }
+  const r = await api('/simulador/configurar', {cliente_id:c.id}); ASIST = r.asistente || 'f'; cfgPintar(r.dialogo); cfgHablar(r); }
 // Manos libres: cuando la secretaria termina de hablar, se abre el micrófono solo (como en una llamada).
 function cfgHablar(r){ const textos = r.nuevo.filter(x=>x.de!=='cliente').map(x=>x.texto);
   const luego = () => { if (!r.terminada) cfgMic(); };
   if ($('cfg_voz').checked) decir(textos, luego); else luego(); }
 async function cfgResponder(texto){ const c = cliente(); const t = (texto || $('cfg_txt').value).trim(); if (!t || !c) return; $('cfg_txt').value='';
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); cfgPintar(r.dialogo); cfgHablar(r); await cargar(); }
+  const r = await api('/simulador/configurar', {cliente_id:c.id, texto:t}); ASIST = r.asistente || 'f'; cfgPintar(r.dialogo); cfgHablar(r); await cargar(); }
 function dictar(){ escuchar('wa_mic', t => { $('wa_texto').value = t; wa(); }); }
 function cfgMic(){ escuchar('cfg_mic', t => cfgResponder(t)); }
 // Micrófono del navegador (Chrome en Android, Safari en iPhone). Muestra en pantalla por qué no escucha.
@@ -333,11 +345,11 @@ function vozPintar(){ $('v_dialogo').innerHTML = VOZ.dialogo.map(x => x.de==='si
   : `<div class="msg ${x.de==='llama'?'cliente':'secretaria'}">${x.de==='llama'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('v_dialogo').scrollTop = 1e6; }
 function decir(textos, luego){
   if (!window.speechSynthesis || !textos.length) { if (luego) luego(); return; }
-  const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25;
+  const voz = vozAsistente();
+  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; if (ASIST === 'm' && !esHombre(voz)) u.pitch = 0.55;
     if (i === textos.length - 1 && luego) u.onend = luego; speechSynthesis.speak(u); });
 }
-function vozRecibir(r){ VOZ.dialogo = VOZ.dialogo.concat(r.nuevo.filter(x => x.de !== 'llama')); VOZ.viva = !r.terminada; if (r.id) VOZ.id = r.id; vozPintar();
+function vozRecibir(r){ ASIST = r.asistente || ASIST; VOZ.dialogo = VOZ.dialogo.concat(r.nuevo.filter(x => x.de !== 'llama')); VOZ.viva = !r.terminada; if (r.id) VOZ.id = r.id; vozPintar();
   decir(r.nuevo.filter(x => x.de === 'secretaria').map(x => x.texto), () => { if (VOZ.viva && $('v_manos').checked) vozMic(); });
   $('v_btn').textContent = VOZ.viva ? '📞 En llamada…' : '📞 Llamar con voz'; cargar(); }
 async function vozLlamar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();

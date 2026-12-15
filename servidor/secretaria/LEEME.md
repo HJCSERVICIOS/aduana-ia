@@ -327,3 +327,27 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 - Botón "Hablar con mi secretaria" / "Configura tu secretaria" en la app y panel web para el profesional.
 - Cobro de recargas y cambio de plan (enlace de pago).
 - Un número propio por cliente VIP (opcional) si el desvío compartido no basta.
+
+## Asistente mujer u hombre (Héctor 15-dic 23:41)
+
+En la configuración, apenas confirma su nombre, se le pregunta: «¿prefiere que su asistente sea mujer u
+hombre?». Cambia la voz (Gemini Live: `SECRETARIA_VOZ_GEMINI` / `SECRETARIA_VOZ_GEMINI_HOMBRE`, por defecto
+Aoede / Charon; Piper: `SECRETARIA_VOZ_PIPER` / `SECRETARIA_VOZ_PIPER_HOMBRE`) y los textos («soy el asistente
+virtual del…», «su secretario», «yo solo», «mis amigos secretarios virtuales»). Ficha.asistente = "f" | "m".
+En llamadas reales la voz se fija al abrir la sesión de Gemini, así que hay ranuras aparte para la voz de
+hombre: `SECRETARIO_RANURAS` (usuario SIP «secretario»); ruteo manda `secretario/<cliente>`. **Falta**: el
+endpoint «secretario» en Asterisk (PR 6) al encender. El simulador usa una voz masculina del navegador si
+la hay (Raúl, Pablo, Jorge…) o la misma voz más grave.
+
+## Recomendaciones (Héctor 15-dic 23:37–23:45)
+
+- «recomendar» por WhatsApp → dos mensajes: el aviso con la PROMESA («si me recomienda, mañana le envío su
+  súper beso virtual»; a ella su súper rosa; con secretario, a él un súper abrazo) y, aparte, el mensaje para
+  reenviar: texto neutro («mi asistente virtual») + imagen «Recomiéndame» (chico de dibujo con audífonos) +
+  enlace corto `/secretaria/r/<código>`.
+- El enlace corto es público: su vista previa en WhatsApp muestra la imagen (og:image) y lleva al WhatsApp de
+  la empresa con el código; con `SECRETARIA_URL_DESCARGA` (Play Store, cuando exista la app) lleva a la
+  descarga con `referrer=ref=<código>`.
+- El amigo se registra solo (`/secretaria/nuevo/whatsapp`), sin vendedor. Al día siguiente, a la hora de la
+  agenda, le llega a quien recomendó su beso o rosa, solo por texto (no se cobra). Nada de minutos de premio.
+- Si la agenda del día tiene algo social (pichanga, cumpleaños, cena…), la agenda sugiere recomendarla.

@@ -51,7 +51,10 @@ def leer_alta(texto: str) -> Alta | str:
                             ("DNI (8 dígitos)", dni)) if not v]
     if falta:
         return "Me falta: " + ", ".join(falta) + ".\nEj.: alta Juan Guevara, ingeniero, 987654321, 41234567"
-    return Alta(nombre, rubro, genero or "m", celular, dni)
+    if not genero:   # el género lo da el nombre (Héctor 23:34: María → ingeniera)
+        from .llamada_simulada import senor_o_senora
+        genero = "f" if senor_o_senora(nombre) == "señora" else "m"
+    return Alta(nombre, rubro, genero, celular, dni)
 
 
 def _numeros(texto: str) -> tuple[str, str]:

@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 import uuid
 from dataclasses import dataclass, field
 
+from .asistente import su_secretaria
 from .modelos import PLANES, RECARGAS, Ficha
 
 YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # imagen del QR (si no hay texto)
@@ -149,7 +150,7 @@ def mensaje_pedido(ficha: Ficha, c: Cobro, vocativo: str) -> dict:
         despues = "Apenas la vea, se los sumo a los minutos que le quedan."
     else:
         que = f"su plan {nombre_plan(cual)} ({PLANES[cual]['minutos']} minutos al mes)"
-        despues = "Apenas la vea, le activo su secretaria personal por 30 días."
+        despues = f"Apenas la vea, le activo {su_secretaria(ficha)} personal por 30 días."
     texto = (f"💜 {vocativo}, para {que} yapee {_soles(c.monto)} {_como_pagar()}. {despues}")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png", "monto": c.monto, "cobro": c.id}
@@ -191,7 +192,7 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
     vence = date.fromisoformat(ficha.pagado_hasta)
     cuando = "hoy" if vence == hoy else f"el {vence.strftime('%d/%m')}"
     if vence < hoy:
-        texto = (f"⏸️ {vocativo}, su secretaria personal venció el {vence.strftime('%d/%m')} y sus llamadas están "
+        texto = (f"⏸️ {vocativo}, {su_secretaria(ficha)} personal venció el {vence.strftime('%d/%m')} y sus llamadas están "
                  f"yendo al buzón (no pierde ningún mensaje). Para reactivarla, yapee {_soles(p['precio'])} "
                  f"{_como_pagar()}. Apenas la vea, le activo 30 días desde hoy.")
         return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
@@ -199,7 +200,7 @@ def mensaje(ficha: Ficha, vocativo: str, hoy: date) -> dict:
                 "vence": ficha.pagado_hasta}
     a_quien = f" a nombre de {YAPE_TITULAR}" if YAPE_TITULAR else ""
     numero = f" ({YAPE_NUMERO})" if YAPE_NUMERO else ""
-    texto = (f"💜 {vocativo}, su secretaria personal vence {cuando}. Para que siga contestando sus llamadas, "
+    texto = (f"💜 {vocativo}, {su_secretaria(ficha)} personal vence {cuando}. Para que siga contestando sus llamadas, "
              f"yapee {monto} al Yape de la imagen{numero}{a_quien} y mándeme aquí la captura del Yapeo. "
              f"Apenas la vea, le activo su mes. ¡Gracias!")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,

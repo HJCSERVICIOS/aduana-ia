@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
-from . import aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
+from . import asistente, aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
 from .pagos import aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
@@ -217,11 +217,73 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": comisiones.texto_cuenta(c)}
         return {"respuesta": vw.AYUDA}
 
+    @r.post("/nuevo/whatsapp")
+    async def whatsapp_nuevo(m: MensajeVendedor, x_token: str | None = Header(default=None)):
+        """n8n manda aquí lo que escribe un número que no es cliente ni vendedor: el amigo recomendado que
+        se registra solo (Héctor 23:37), sin vendedor. «Me la recomendó Juan (R1A2B3)» → pide sus datos →
+        «Ana Ríos, arquitecta, 41234567» → prueba gratis y bienvenida."""
+        autorizar(x_token)
+        from . import referidos
+        from . import vendedor_whatsapp as vw
+        cel = normalizar(m.celular)[-9:]
+        if await libreta().ficha("cli-" + cel):
+            return {"respuesta": "Este celular ya tiene Secretaria VIP. Escríbale a su secretaria desde aquí mismo."}
+        espera = estado.setdefault("_nuevos", {})
+        cod = referidos.leer_codigo(m.texto)
+        if cod:
+            espera[cel] = cod
+        datos = re.sub(r"(?i)^.*?\)\.?", "", m.texto) if cod else m.texto
+        a = vw.leer_alta(f"alta {datos} {cel}")
+        if isinstance(a, str):
+            return {"respuesta": "¡Hola! Soy Secretaria VIP 😊. Para darle su semana de prueba gratis, escríbame su "
+                                 "nombre y apellido, su profesión (o «ninguna») y su DNI. Ejemplo: «Ana Ríos, "
+                                 "arquitecta, 41234567»."}
+        quien = None
+        if espera.get(cel):
+            quien = next((f for f in await libreta().todas_las_fichas() if referidos.codigo(f) == espera[cel]), None)
+        datos_ficha = vw.ficha_de_alta(a, "")
+        datos_ficha["referido_por"] = quien.cliente_id if quien else ""
+        try:
+            ficha = await _registrar(datos_ficha)
+        except HTTPException as e:
+            return {"respuesta": f"No pude registrarlo: {e.detail}"}
+        espera.pop(cel, None)
+        if quien:   # mañana le llega su beso o su rosa virtual (Héctor 23:39)
+            from datetime import timedelta
+            quien.regalo_pendiente = {"dia": (datetime.now(LIMA).date() + timedelta(days=1)).isoformat(),
+                                      "amigo": ficha.nombre}
+            await libreta().guardar_ficha(quien)
+        fin = cobro.fin_prueba(ficha)
+        return {"respuesta": f"✅ Listo, {cobro.trato_tarjeta(ficha)}: su prueba gratis va hasta el "
+                             f"{fin.strftime('%d/%m') if fin else '—'}. En un momento le llega mi bienvenida."}
+
     @r.get("/bienvenida/{cliente_id}.png")
     async def tarjeta_bienvenida(cliente_id: str, x_token: str | None = Header(default=None)):
         autorizar(x_token)
         ficha = await ficha_o_404(cliente_id)
         return Response(bienvenida.tarjeta_png(ficha, config.secretaria_numero or ""), media_type="image/png")
+
+    @r.get("/recomiendame.png")
+    async def imagen_recomiendame():
+        """Pública: la misma imagen neutra para todos (sin datos de nadie). WhatsApp la usa en la vista previa."""
+        from .tarjeta_yape import tarjeta_recomiendame
+        return Response(tarjeta_recomiendame(), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    @r.get("/r/{cod}")
+    async def enlace_recomendacion(cod: str):
+        """Pública: el enlace corto que reenvía el cliente. Hoy lleva al WhatsApp de la empresa con su código;
+        con SECRETARIA_URL_DESCARGA (la app en Play Store) lleva a la descarga."""
+        from fastapi.responses import HTMLResponse
+        from . import referidos
+        cod = referidos.leer_codigo(cod)
+        if not cod:
+            raise HTTPException(404)
+        quien = next((f for f in await libreta().todas_las_fichas() if referidos.codigo(f) == cod), None)
+        nombre = (quien.nombre or quien.negocio).split()[0] if quien else ""   # solo el nombre de pila
+        ir = referidos.destino(cod, nombre, config.secretaria_whatsapp, config.secretaria_url_descarga)
+        img = f"{config.secretaria_url_publica.rstrip('/')}/secretaria/recomiendame.png"
+        return HTMLResponse(referidos.pagina_corta(ir, img))
 
     @r.get("/ordenes/{cliente_id}/tarjeta.png")
     async def tarjeta_ordenes(cliente_id: str, x_token: str | None = Header(default=None)):
@@ -472,6 +534,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
                                  f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
                                  "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo."}
+        if re.fullmatch(r"(recomendar|recomendarte|recomendarla|recomi[eé]ndame|compartir|compartirte|referir|"
+                        r"quiero recomendarte|invitar a un amigo)[.!?]*", m.texto.strip().lower()):
+            from . import referidos
+            url = config.secretaria_url_publica
+            # dos mensajes: el aviso para él/ella y, aparte, el que reenvía (imagen neutra + enlace corto)
+            return {"respuesta": referidos.respuesta_compartir(ficha, aviso_voz.vocativo(ficha, inicio=False),
+                                                               config.secretaria_whatsapp, url),
+                    "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
+                                 "imagen": "/secretaria/recomiendame.png"}}
         if m.texto.strip() == "👍 Todo bien":
             return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}
         if m.texto.strip() == "⏱️ Mis minutos":
@@ -578,7 +649,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         texto = tratamiento.saludo(ficha) + " ¿Me dice su nombre, por favor?"
         return {"respuesta": f"{intro}\n«{texto}»\nPara cambiarlo: «llámame señor / señora / señorita / "
                              f"por mi nombre» o «mi nombre: ...». Opciones: {', '.join(tratamiento.opciones(ficha))}.",
-                "audio": await aviso_voz.sintetizar(texto)}
+                "audio": await aviso_voz.sintetizar(texto, asistente.voz_piper(ficha))}
 
     async def _ordenes_con_ia(ficha: Ficha, texto: str = "", audio: bytes = b"", tipo_audio: str = "") -> dict:
         if texto and not audio:   # las órdenes de siempre se entienden sin IA (gratis, al instante)

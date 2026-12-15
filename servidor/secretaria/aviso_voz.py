@@ -59,14 +59,15 @@ def guion(ficha: Ficha, mensaje: dict, hora: datetime) -> str:
     return " ".join(partes)
 
 
-async def sintetizar(texto: str) -> str:
+async def sintetizar(texto: str, voz: str = "") -> str:
     """Genera la nota de voz (OGG/Opus, el formato de WhatsApp). Devuelve la ruta o '' si no se pudo."""
-    if not (shutil.which("piper") and shutil.which("ffmpeg") and os.path.exists(VOZ_PIPER)):
+    voz = voz if voz and os.path.exists(voz) else VOZ_PIPER    # voz de hombre si eligió «secretario»
+    if not (shutil.which("piper") and shutil.which("ffmpeg") and os.path.exists(voz)):
         return ""
     os.makedirs(CARPETA_AVISOS, exist_ok=True)
     base = os.path.join(CARPETA_AVISOS, uuid.uuid4().hex[:12])
     try:
-        p = await asyncio.create_subprocess_exec("piper", "--model", VOZ_PIPER, "--output_file", base + ".wav",
+        p = await asyncio.create_subprocess_exec("piper", "--model", voz, "--output_file", base + ".wav",
                                                  stdin=asyncio.subprocess.PIPE)
         # «Activo la función…»: la tilde solo para la voz, para que suene ac-TÍ-vo (lo escrito va sin tilde)
         para_voz = re.sub(r"\b([Aa])ctivo\b", r"\1ctívo", texto)

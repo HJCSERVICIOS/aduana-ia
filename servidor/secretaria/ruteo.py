@@ -20,6 +20,8 @@ Clientes sin ficha de Secretaria: la decisión del portero no cambia.
 
 from __future__ import annotations
 
+import os
+
 from app.portero import Decision
 
 from app.almacen import normalizar
@@ -61,5 +63,9 @@ def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = 
 def para_dialplan(d: Decision, ficha: Ficha | None) -> str:
     """Lo que lee extensions.conf: 'secretaria/<cliente>', 'buzon/<cliente>', 'directo/<cliente>' o la palabra sola."""
     if d.accion in ("secretaria", "buzon", "directo") and ficha:
-        return f"{d.accion}/{ficha.cliente_id}"
+        accion = d.accion
+        # Quien eligió asistente hombre va a las ranuras «secretario» (si están encendidas)
+        if accion == "secretaria" and ficha.asistente == "m" and int(os.getenv("SECRETARIO_RANURAS", "0") or 0) > 0:
+            accion = "secretario"
+        return f"{accion}/{ficha.cliente_id}"
     return d.accion

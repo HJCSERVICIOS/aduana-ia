@@ -84,7 +84,8 @@ def saludo(ficha: Ficha, momento: str = "Buenos días") -> str:
     """Lo que dice la secretaria al contestar (el cliente lo escucha antes de aprobarlo)."""
     if ficha.saludo:
         return ficha.saludo
-    return f"{momento}, soy la asistente virtual {de_quien(ficha.profesional)}."
+    from .asistente import la_asistente
+    return f"{momento}, soy {la_asistente(ficha)} {de_quien(ficha.profesional)}."
 
 
 def aplicar(ficha: Ficha, *, tratamiento: str | None = None, nombre: str | None = None,

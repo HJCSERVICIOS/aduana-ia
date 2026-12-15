@@ -202,3 +202,55 @@ def tarjeta_ordenes(trato_nombre: str) -> bytes:
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+PIEL = (241, 194, 150)
+PELO = (52, 36, 30)
+
+
+def _operador(d: ImageDraw.ImageDraw, cx: int, y: int) -> int:
+    """Un chico de dibujo animado con sus audífonos, como en un centro de llamadas (Héctor 23:45)."""
+    # torso (camisa turquesa) y cuello
+    d.chord((cx - 170, y + 250, cx + 170, y + 610), start=180, end=360, fill=TURQUESA)
+    d.polygon([(cx - 40, y + 252), (cx, y + 300), (cx + 40, y + 252)], fill=BLANCO)
+    d.rectangle((cx - 28, y + 205, cx + 28, y + 258), fill=PIEL)
+    # orejas, cara y pelo
+    d.ellipse((cx - 118, y + 105, cx - 78, y + 165), fill=PIEL)
+    d.ellipse((cx + 78, y + 105, cx + 118, y + 165), fill=PIEL)
+    d.ellipse((cx - 100, y + 20, cx + 100, y + 240), fill=PIEL)
+    d.chord((cx - 104, y + 8, cx + 104, y + 150), start=180, end=360, fill=PELO)
+    d.polygon([(cx - 100, y + 80), (cx - 40, y + 62), (cx + 10, y + 82), (cx + 60, y + 60), (cx + 102, y + 82),
+               (cx + 100, y + 70), (cx - 100, y + 70)], fill=PELO)
+    # ojos, cejas, mejillas y sonrisa
+    for ox in (-40, 40):
+        d.ellipse((cx + ox - 13, y + 118, cx + ox + 13, y + 148), fill=MORADO_OSCURO)
+        d.ellipse((cx + ox - 4, y + 124, cx + ox + 4, y + 132), fill=BLANCO)
+        d.line((cx + ox - 18, y + 104, cx + ox + 16, y + 100), fill=PELO, width=6)
+        d.ellipse((cx + ox - 30 + (8 if ox > 0 else 0), y + 160, cx + ox - 6 + (8 if ox > 0 else 0), y + 176),
+                  fill=(240, 160, 150))
+    d.arc((cx - 38, y + 150, cx + 38, y + 205), start=20, end=160, fill=MORADO_OSCURO, width=7)
+    # audífonos: vincha, almohadillas y micrófono (gris oscuro, para que resalten)
+    neg, gris = (34, 34, 44), (120, 120, 140)
+    d.arc((cx - 124, y - 4, cx + 124, y + 252), start=188, end=352, fill=neg, width=18)
+    for x0 in (cx - 140, cx + 96):
+        d.rounded_rectangle((x0, y + 96, x0 + 44, y + 180), radius=18, fill=neg)
+        d.rounded_rectangle((x0 + 10, y + 108, x0 + 34, y + 168), radius=10, fill=gris)
+    d.arc((cx - 124, y + 110, cx + 20, y + 228), start=95, end=178, fill=neg, width=9)
+    d.ellipse((cx - 2, y + 206, cx + 26, y + 232), fill=neg)
+    return y + 430
+
+
+def tarjeta_recomiendame() -> bytes:
+    """Héctor 15-dic 23:42–23:45: la imagen para recomendar. Un chico de dibujo animado con audífonos (centro de
+    llamadas) y abajo «Recomiéndame». Es la misma para todos (no lleva datos de nadie) y no habla de besos ni
+    rosas: eso va aparte, por texto, al WhatsApp del cliente."""
+    lado = ANCHO
+    im = Image.new("RGB", (lado, lado), MORADO)
+    d = ImageDraw.Draw(im)
+    d.ellipse((lado // 2 - 250, 60, lado // 2 + 250, 560), fill=(140, 60, 160))    # el «foco» detrás
+    y = _operador(d, lado // 2, 90) + 40
+    y = _centrado(d, y, "Recomiéndame", _fuente(92), TURQUESA) + 22
+    _centrado(d, y, "Contesto tus llamadas cuando tú no puedes", _fuente(30, False), BLANCO)
+    buf = io.BytesIO()
+    im.save(buf, "PNG", optimize=True)
+    return buf.getvalue()

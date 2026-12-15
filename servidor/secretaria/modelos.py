@@ -56,6 +56,7 @@ class Ficha:
     nombre: str = ""            # "María Suárez"
     tratamiento: str = ""       # señor | señora | señorita | doctora | ingeniero... | "nombre" (solo el nombre)
     genero: str = "m"           # "m" | "f": doctor/doctora, ingeniero/ingeniera
+    asistente: str = "f"        # "f" | "m": su asistente es mujer u hombre (voz y textos; Héctor 23:41)
     movil: str = ""             # celular del profesional (para transferir)
     plan: str = PLAN_POR_DEFECTO
     productos: list[str] = field(default_factory=lambda: ["secretaria"])  # + "aduana"
@@ -109,7 +110,9 @@ class Ficha:
     pagado_hasta: str = ""      # AAAA-MM-DD: hasta cuándo cubre su último pago por Yape
     ultimo_cobro: str = ""      # AAAA-MM-DD del último aviso de pago (o de fin de prueba) enviado
     ultimo_pago: dict = field(default_factory=dict)   # {"monto": 75.9, "recarga": ""}: para la tarjeta de confirmación
-    vendedor: str = ""          # código del vendedor que lo afilió (comisiones.py)
+    vendedor: str = ""
+    referido_por: str = ""      # cliente_id de quien lo recomendó (referidos.py); sin vendedor
+    regalo_pendiente: dict = field(default_factory=dict)   # {"dia": AAAA-MM-DD, "amigo": "Rosa Díaz"}: beso/rosa virtual          # código del vendedor que lo afilió (comisiones.py)
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día

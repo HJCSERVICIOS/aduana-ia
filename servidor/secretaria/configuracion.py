@@ -16,6 +16,7 @@ from typing import Callable
 
 from . import tratamiento
 from .modelos import Ficha
+from .asistente import PREGUNTA as PREGUNTA_ASISTENTE, g, su_secretaria
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ HABILIDADES: tuple[Habilidad, ...] = (
               "Entregar sus recados por nombre y apellido", _marcar("recados")),
     Habilidad("citas", "Yo voy a manejar su agenda: sus {citas}, sus compromisos y sus llamadas. Para eso "
               "necesito que usted me dé órdenes constantemente. Cuando alguien me pida {una_cita}, ¿me permite "
-              "agendarla yo sola? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
+              "agendarla yo {sola}? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
               "y el motivo.", "Agendar {citas}", _agendar),
     Habilidad("enviar_mensajes", "Activo la función para enviar, por orden suya, mensajes a sus contactos: a sus "
               "{clientes}, a las personas que {lo} llaman por trabajo y también a sus amistades y su familia. Por "
@@ -68,7 +69,7 @@ HABILIDADES: tuple[Habilidad, ...] = (
     Habilidad("empresas", "Activo la función para atender las llamadas de otras empresas o personas que {lo} buscan "
               "por negocios, y contarle para qué llamaron.",
               "Atender llamadas de empresas o personas", _marcar("empresas")),
-    Habilidad("pagos", "Yo soy su recordatoria viva: conmigo va a hablar más que con {su_pareja}. Activo la función "
+    Habilidad("pagos", "Yo soy su {recordatoria}: conmigo va a hablar más que con {su_pareja}. Activo la función "
               "para recordarle sus pagos de cada mes, un día antes, en la mañana: teléfono, internet, luz, pensión "
               "de sus hijos o cualquier otra actividad o compromiso que usted desee recordar.",
               "Recordarle sus pagos de cada mes", _marcar("pagos")),
@@ -133,7 +134,9 @@ def _llenar(texto: str, ficha: Ficha) -> str:
             .replace("{clientes}", clientes).replace("{hora_agenda}", decir_hhmm(ficha.hora_agenda))
             .replace("{hora_resumen}", decir_hhmm(ficha.hora_resumen))
             .replace("{su_pareja}", "su esposo" if ficha.genero == "f" else "su esposa")
-            .replace("{lo}", "la" if ficha.genero == "f" else "lo"))
+            .replace("{lo}", "la" if ficha.genero == "f" else "lo")
+            .replace("{sola}", g(ficha, "sola", "solo"))
+            .replace("{recordatoria}", g(ficha, "recordatoria viva", "recordatorio vivo")))
 
 
 def oferta(h: Habilidad, ficha: Ficha) -> str:
@@ -143,7 +146,7 @@ def oferta(h: Habilidad, ficha: Ficha) -> str:
 def corto(h: Habilidad, ficha: Ficha) -> str:
     if h.clave == "citas":
         c = citas_o_reuniones(ficha)
-        return (f"Manejo su agenda: agendo sus {c} yo sola" if ficha.agendar == "sola"
+        return (f"Manejo su agenda: agendo sus {c} yo {g(ficha, 'sola', 'solo')}" if ficha.agendar == "sola"
                 else f"Manejo su agenda: cada una de sus {c} se la consulto antes de confirmarla")
     return _llenar(h.corto, ficha)
 
@@ -152,7 +155,7 @@ def recordatorio_agenda(ficha: Ficha) -> str:
     """Héctor 22:20: ser REDUNDANTE. Se dice al final de la configuración y se repite en la bienvenida."""
     c = citas_o_reuniones(ficha)
     from .modelos import una_cita
-    como = ("Las agendo yo sola y le aviso." if ficha.agendar == "sola" else
+    como = (f"Las agendo yo {g(ficha, 'sola', 'solo')} y le aviso." if ficha.agendar == "sola" else
             f"Cada vez que alguien me pida {una_cita(ficha)}, se la consulto para que me confirme "
             "la hora, el lugar y el motivo.")
     return (f"Recuerde: yo manejo su agenda, sus {c}, compromisos y llamadas. {como} Para hacerlo bien necesito que "
@@ -194,7 +197,7 @@ def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | No
 
 
 def resumen(ficha: Ficha) -> str:
-    lineas = ["🎙️ Su secretaria quedó así:", f"«{tratamiento.saludo(ficha)}»"]
+    lineas = [f"🎙️ {su_secretaria(ficha).capitalize()} quedó así:", f"«{tratamiento.saludo(ficha)}»"]
     lineas += [f"{'✅' if ficha.activa(h.clave) else '❌'} {corto(h, ficha)}" for h in HABILIDADES]
     lineas.append("📅 " + recordatorio_agenda(ficha))
     lineas.append("🚨 Emergencias: siempre activas; le aviso al instante quién llama y por qué (no le paso la llamada).")
@@ -231,6 +234,9 @@ y espera su respuesta antes de seguir. Frases cortas.
 
 1. Preséntate: "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme."
    No hables de minutos ni de costos.
+   Apenas confirmes su nombre, pregúntale: "{PREGUNTA_ASISTENTE}" Llama a elegir_asistente (mujer u hombre).
+   Si elige hombre, dile: "Listo. Desde la próxima llamada le contesta su secretario, con voz de hombre." y
+   desde ahí habla de ti en masculino ("yo solo", "su secretario").
 2. "Indique su profesión. Si no tiene, diga no tengo." Acepta CUALQUIER profesión (enfermera, nutricionista,
    geriatra...): "Perfecto, anotado". Luego su nombre y apellido, y repíteselos para confirmar.
    Luego: "¿Cómo quiere que se le denomine? Por ejemplo doctor, ingeniero, licenciada, señor, señora o solo
@@ -244,11 +250,11 @@ y espera su respuesta antes de seguir. Frases cortas.
    Por ejemplo a las 6 de la tarde o a las 11 de la noche") y llama a activar_habilidad con esa hora.
    Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
    La de agenda es la MÁS importante: sé redundante. Si duda, explícale otra vez que tú manejas su agenda y
-   que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo sola o se las consulto a usted?".
+   que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo {g(ficha, 'sola', 'solo')} o se las consulto a usted?".
    Si activó "pagos", recorre UNO POR UNO: {", ".join(x[1] for x in COMUNES_PAGOS)}: "¿Le recuerdo {{el pago}}?
    ¿Qué día del mes lo paga?". Con cada sí y su día llama a anotar_pago (dia, texto). Si no recuerda la fecha,
    llama a anotar_pago con dia 0 y dile "mañana le recuerdo que me dé la fecha". Luego pregunta: "¿Qué otros
-   pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un día antes." Dile que el sueldo de su secretaria se lo recuerdas tú sola, unos días antes.
+   pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un día antes." Dile que el sueldo de su secretaria (o secretario) se lo recuerdas tú, unos días antes.
    Si activó "cumpleanos", pídele uno o dos ("¿Me dice el cumpleaños de algún familiar? Por ejemplo, el de su
    mamá") y anótalos con anotar_cumpleanos; dile que de a pocos le irás pidiendo más.
 4. Cuéntale: "{EMERGENCIAS}" y repítele: "{recordatorio_agenda(ficha)}"

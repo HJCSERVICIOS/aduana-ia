@@ -37,6 +37,7 @@ from app.llamada import REINICIO_SIN_LLAMADAS_S
 from . import agenda, aviso_voz, configuracion, minutos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo
+from .asistente import voz_piper
 from .modelos import Ficha, LlamadaDia
 from .ordenes import TIPOS, Orden, aplicar, es_pase_directo_por_nombre
 from .prompts import contexto_inicial, instrucciones, instrucciones_jefe, recado_para_entregar
@@ -44,7 +45,7 @@ from .resumen import agenda_de_hoy, resumen_del_dia
 from .ruteo import es_el_jefe
 
 AVISO_ANTES_DEL_CORTE_S = 10
-VOZ_SECRETARIA = "Aoede"  # voz femenina, seria y cálida de Gemini Live (cambiable)
+VOZ_SECRETARIA = "Aoede"  # voz femenina por defecto; la masculina está en asistente.py (Héctor 23:41)
 
 
 class DetectorEmergencia(FrameProcessor):
@@ -224,7 +225,7 @@ class SesionSecretaria:
     async def avisar_al_instante(self, m: dict):
         """El mensaje le llega ya, en texto y (si lo pidió) en voz: sirve aunque esté en ruta sin señal."""
         texto = aviso_voz.guion(self.ficha, m, datetime.now(LIMA))
-        audio = await aviso_voz.sintetizar(texto) if self.ficha.aviso_voz else ""
+        audio = await aviso_voz.sintetizar(texto, voz_piper(self.ficha)) if self.ficha.aviso_voz else ""
         # "celular" es SIEMPRE a quién se le manda el WhatsApp (el profesional), como en los demás avisos;
         # el número de quien llamó va aparte, para que n8n no le escriba por error a quien llamó.
         datos = {k: v for k, v in m.items() if k != "celular"}
@@ -462,8 +463,10 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
     ]
 
 
-async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int):
-    conexion = SIPConnection(user="secretaria", domain=cfg.sip_dominio, password=cfg.sip_password,
+async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int, hombre: bool = False):
+    """hombre=True: ranura del «secretario» (voz masculina; Asterisk le manda los clientes que lo eligieron)."""
+    from .asistente import VOZ_GEMINI_HOMBRE, VOZ_GEMINI_MUJER
+    conexion = SIPConnection(user="secretario" if hombre else "secretaria", domain=cfg.sip_dominio, password=cfg.sip_password,
                              sip_port=cfg.secretaria_puerto_sip,
                              max_concurrent_calls=max(2, cfg.secretaria_ranuras))
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
@@ -472,8 +475,8 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int)
     llm = GeminiLiveLLMService(
         api_key=cfg.google_api_key,
         settings=GeminiLiveLLMService.Settings(
-            model=cfg.modelo_gemini, voice=VOZ_SECRETARIA, language=cfg.idioma,
-            system_instruction="Eres una secretaria virtual. Espera la ficha del cliente en mensajes [SISTEMA].",
+            model=cfg.modelo_gemini, voice=VOZ_GEMINI_HOMBRE if hombre else VOZ_GEMINI_MUJER, language=cfg.idioma,
+            system_instruction=("Eres un secretario virtual." if hombre else "Eres una secretaria virtual.") + " Espera la ficha del cliente en mensajes [SISTEMA].",
         ),
         inference_on_context_initialization=False,
     )

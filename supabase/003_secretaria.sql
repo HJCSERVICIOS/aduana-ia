@@ -37,13 +37,16 @@ create table if not exists public.secretaria_clientes (
   por_responder     jsonb not null default '[]'::jsonb,   -- preguntas de quien llamó que esperan la respuesta del jefe
   agendar           text not null default 'consultar' check (agendar in ('sola','consultar')),
   por_confirmar     jsonb not null default '[]'::jsonb,   -- citas/reuniones que esperan el OK del jefe
-  ultimo_insistir   text default '',
+  ultimo_insistir   text default '',                      -- última vez que le preguntó por sus pendientes
   pagos_mes         jsonb not null default '[]'::jsonb,   -- [{"dia":11,"texto":"pagar la pensión de sus hijos"}]
   respuestas_empresa jsonb not null default '{}'::jsonb,  -- {"BBVA":"córtales"} o lo que se les dice
-  ofrecer_pago      jsonb not null default '{}'::jsonb,
-  pagos_sin_fecha   jsonb not null default '[]'::jsonb,
+  ofrecer_pago      jsonb not null default '{}'::jsonb,   -- recordatorio mensual ofrecido, esperando su «sí»
+  pagos_sin_fecha   jsonb not null default '[]'::jsonb,   -- pagos que aceptó pero no recordaba la fecha
   cumpleanos        jsonb not null default '[]'::jsonb,   -- [{"nombre":"su mamá","dia":3,"mes":5}]
-  pidio_cumple      text default '',   -- pagos que aceptó pero no recordaba la fecha   -- recordatorio mensual ofrecido, esperando su «sí»                      -- última vez que le preguntó por sus pendientes
+  pidio_cumple      text default '',
+  referido_por      text default '',                      -- cliente_id de quien lo recomendó (sin vendedor)
+  regalo_pendiente  jsonb not null default '{}'::jsonb,   -- beso/rosa virtual por recomendar (se manda al día siguiente)
+  asistente         text not null default 'f' check (asistente in ('f','m')),  -- su asistente: mujer u hombre
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',
   habilidades       jsonb not null default '{}'::jsonb,  -- {"citas": false}: lo que el cliente apagó por voz

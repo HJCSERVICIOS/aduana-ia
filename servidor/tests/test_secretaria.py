@@ -1009,7 +1009,7 @@ def test_simulador_recorrido_completo():
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
-        for t in ("Ana", "Ríos", "sí", "soy ingeniero", "ingeniera", "sí", "todas",
+        for t in ("Ana", "Ríos", "sí", "mujer", "soy ingeniero", "ingeniera", "sí", "todas",
                   "María del Carmen tiene cita médica el jueves a las 10", "no, nada más"):
             r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
         assert r["terminada"]
@@ -1541,3 +1541,97 @@ def test_pagos_cumpleanos_empresas_y_calendario():
     assert "BEGIN:VCALENDAR" in ics and "RRULE:FREQ=MONTHLY;BYMONTHDAY=13" in ics and "RRULE:FREQ=YEARLY" in ics
     assert "Cumpleaños de su mamá" in ics and all(len(x.encode()) <= 75 for x in ics.split("\r\n"))
     assert "calendario" in wa("calendario")["respuesta"]
+
+
+def test_recomendar_a_un_amigo_que_se_registra_solo():
+    """Héctor 23:37–23:45: el cliente comparte su enlace; el amigo se registra solo (sin vendedor). Nada de minutos:
+    se le PROMETE su súper beso (o rosa) virtual y le llega al día siguiente, solo por texto. El mensaje para
+    reenviar va con la imagen «Recomiéndame»."""
+    from fastapi.testclient import TestClient
+    from secretaria import referidos, simulador
+    simulador._qr_de_ejemplo()
+    c = TestClient(simulador.crear_app())
+    c.post("/secretaria/fichas", json={"cliente_id": "cli-987654321", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
+                                       "rubro": "ingeniero", "tratamiento": "ingeniero", "movil": "987654321",
+                                       "dni": "41234567", "plan": "prueba"})
+    c.post("/simulador/whatsapp", json={"cliente_id": "cli-987654321", "texto": "recomendar"})
+    e = c.get("/simulador/estado").json()
+    aviso, msg = e["chats"]["987654321"][-2]["texto"], e["chats"]["987654321"][-1]["texto"]
+    assert "mañana le envío su súper beso virtual" in aviso and "minutos" not in aviso
+    assert "wa.me/51900000000" in msg and "beso" not in msg and e["chats"]["987654321"][-1]["imagen"]
+    from urllib.parse import unquote
+    pedido = unquote(msg.split("text=")[1].split()[0])
+    cod = referidos.leer_codigo(pedido)
+    assert cod and "Me recomendó Juan Guevara" in pedido
+    hablar = lambda t: c.post("/simulador/vendedor/whatsapp", json={"celular": "966000111", "texto": t})  # noqa: E731
+    hablar(pedido)
+    assert "escríbame su nombre y apellido" in c.get("/simulador/estado").json()["chats"]["966000111"][-1]["texto"]
+    hablar("María Rosa Díaz, ingeniero, 41234599")
+    e = c.get("/simulador/estado").json()
+    assert "Listo, Ingeniera María Rosa Díaz" in e["chats"]["966000111"][-1]["texto"] or \
+        "Listo, ingeniera María Rosa Díaz" in e["chats"]["966000111"][-1]["texto"]
+    nueva = next(x for x in e["clientes"] if x["id"] == "cli-966000111")
+    assert nueva
+    lib = c.app.state.secretaria["libreta"] if hasattr(c.app.state, "secretaria") else None
+    if lib:
+        f = correr(lib.ficha("cli-966000111"))
+        assert f.referido_por == "cli-987654321" and not f.vendedor and f.genero == "f"
+        juan = correr(lib.ficha("cli-987654321"))
+        assert juan.regalo_pendiente.get("amigo")
+    assert referidos.es_social("Pichanga con la promo a las 8") and not referidos.es_social("Llamar a Pedro Ruiz")
+
+
+def test_regalo_por_recomendar_llega_al_dia_siguiente_por_texto():
+    from secretaria import referidos, resumen
+    from secretaria.libreta import LibretaMemoria
+    class Av:
+        def __init__(self):
+            self.eventos = []
+
+        async def enviar(self, evento, datos):
+            self.eventos.append((evento, datos))
+    lib, av = LibretaMemoria(), Av()
+    f = Ficha(cliente_id="c-r", negocio="Ana Ruiz", profesional="la señora Ana Ruiz", nombre="Ana Ruiz", genero="f", movil="988777666", plan="vip_75")
+    hoy = datetime(2026, 12, 16, 9, 0, tzinfo=LIMA)
+    f.regalo_pendiente = {"dia": "2026-12-17", "amigo": "Rosa Díaz"}
+    correr(lib.guardar_ficha(f))
+    correr(resumen.revisar(lib, av, hoy, set()))
+    assert not [e for e in av.eventos if e[0] == "secretaria_regalo"]       # todavía no: es una promesa
+    correr(resumen.revisar(lib, av, hoy + timedelta(days=1), set()))
+    r = [e for e in av.eventos if e[0] == "secretaria_regalo"]
+    assert r and "súper rosa virtual" in r[0][1]["texto"] and "imagen" not in r[0][1]
+    assert "súper rosa virtual" in referidos.promesa(f)
+
+
+def test_asistente_hombre_o_mujer():
+    """Héctor 23:41: el cliente elige si su asistente es mujer u hombre (voz y textos en concordancia)."""
+    from secretaria import asistente, config_simulada as cs, referidos, tratamiento
+    f = Ficha(cliente_id="c-a", negocio="Pedro Pérez", profesional="el señor Pedro Pérez", plan="vip_75")
+    c = cs.empezar(f)
+    for t in ("Pedro Pérez", "sí"):
+        cs.responder(c, f, t)
+    assert "mujer u hombre" in c.dialogo[-1]["texto"]
+    cs.responder(c, f, "hombre, porque mi esposa es celosa")
+    assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "empresario" in c.dialogo[-1]["texto"]
+    assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
+    f.profesional = "el ingeniero Pedro Pérez"
+    assert "soy el asistente virtual del ingeniero" in tratamiento.saludo(f)
+    assert "mis amigos secretarios virtuales" in referidos.promesa(f) and "abrazo" in referidos.promesa(f)
+    assert asistente.leer("mujer") == "f" and asistente.leer("que sea varón") == "m" and asistente.leer("no sé") is None
+    from secretaria.prompts import instrucciones
+    p = instrucciones(f)
+    assert "Eres el secretario virtual" in p and "Eres un asistente virtual" in p
+
+
+def test_imagen_recomiendame_y_enlace_corto():
+    from secretaria import referidos
+    from secretaria.tarjeta_yape import tarjeta_recomiendame
+    assert tarjeta_recomiendame()[:4] == b"\x89PNG"
+    f = Ficha(cliente_id="c-z", negocio="Juan Guevara", profesional="Juan Guevara", nombre="Juan Guevara")
+    corto = referidos.enlace_corto(f, "https://aduana.paenchanchar.com/")
+    assert corto == "https://aduana.paenchanchar.com/secretaria/r/" + referidos.codigo(f)
+    assert "Me recomendó Juan" in __import__("urllib.parse").parse.unquote(referidos.destino(referidos.codigo(f), "Juan", "900000000"))
+    assert "referrer=ref%3D" in referidos.destino("RABCDE", "", "", "https://play.google.com/store/apps/details?id=x")
+    html = referidos.pagina_corta("https://wa.me/1", "https://x/img.png")
+    assert 'og:image" content="https://x/img.png"' in html and "refresh" in html
+    assert "asistente virtual" in referidos.mensaje_para_compartir(f, "900000000", "https://a.b")

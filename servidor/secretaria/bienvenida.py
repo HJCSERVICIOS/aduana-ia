@@ -40,12 +40,13 @@ def trato_y_nombre(ficha: Ficha) -> str:
 
 
 def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
+    from .asistente import g
     numero = numero or "(número por asignar)"
     p = PLANES[ficha.plan]
     prueba = f"Tiene {p['minutos']} minutos gratis por {p['dias']} días. " if p.get("prueba") else ""
-    texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy su secretaria personal. {prueba}"
+    texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy {g(ficha, 'su secretaria personal', 'su secretario personal')}. {prueba}"
              f"Para empezar:\n"
-             f"1️⃣ Guárdeme como «Mi Secretaria».\n"
+             f"1️⃣ Guárdeme como «{g(ficha, 'Mi Secretaria', 'Mi Secretario')}».\n"
              f"2️⃣ Marque {codigo_desvio(numero)} y llame: así, cuando usted no pueda contestar, contesto yo. "
              f"(Para quitarlo: ##004#)\n"
              f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.\n"

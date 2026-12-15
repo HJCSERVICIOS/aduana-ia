@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta
 
 from loguru import logger
 
+from .asistente import su_secretaria
 from . import cobro, minutos
 from .agenda import a_las as agenda_a_las, decir_dia
 from .aviso_voz import vocativo
@@ -65,6 +66,11 @@ async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
     items = [(_hora(c.inicio), f"🗓️ {_hora(c.inicio)} cita con {c.nombre}" + (f" — {c.motivo}" if c.motivo else ""))
              for c in citas] + [(t.hora or "99:99", _linea_tarea(t)) for t in tareas]
     lineas += [txt for _, txt in sorted(items, key=lambda x: x[0])] + pagos
+    from . import referidos   # reunión con amigos o familia: que me recomiende (Héctor 23:37)
+    social = next((t.texto for t in tareas if referidos.es_social(t.texto)), None) or next(
+        (c.motivo for c in citas if referidos.es_social(c.motivo)), None)
+    if social:
+        lineas.append(referidos.sugerencia_social(ficha, social))
     if any(t.hora for t in tareas):
         lineas.append("Le recuerdo cada cosa por aquí antes de la hora.")
     if recados:
@@ -295,7 +301,7 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
         # sin llamadas de coordinación: se pregunta con una plantilla pagada
         from .cobro import trato_tarjeta
         from .tarjeta_yape import mayuscula
-        texto = f"{mayuscula(trato_tarjeta(f))}, ¿necesita dar órdenes a su secretaria? Responda «sí» o «no»."
+        texto = f"{mayuscula(trato_tarjeta(f))}, ¿necesita dar órdenes a {su_secretaria(f)}? Responda «sí» o «no»."
         await avisos.enviar("secretaria_pregunta_ordenes", {"cliente_id": f.cliente_id, "texto": texto,
                                                             "botones": ["Sí", "No"]})
         await minutos.cobrar_lectura(libreta, f, texto, ahora, "pregunta «¿necesita dar órdenes?»",
@@ -356,6 +362,13 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
         await recordatorios(libreta, avisos, f, ahora)
         await tarjeta_ordenes(libreta, avisos, f, ahora, enviados)
         await llamadas_de_coordinacion(libreta, avisos, f, ahora, enviados)
+        if f.regalo_pendiente and f.regalo_pendiente.get("dia", "9") <= ahora.date().isoformat() \
+                and hhmm >= f.hora_agenda:   # el beso o la rosa virtual por recomendar (no se cobra: es nuestro)
+            from .referidos import texto_regalo
+            amigo = f.regalo_pendiente.get("amigo", "Su amigo")
+            f.regalo_pendiente = {}
+            await libreta.guardar_ficha(f)
+            await avisos.enviar("secretaria_regalo", {"cliente_id": f.cliente_id, "texto": texto_regalo(f, amigo)})
         from .respuestas import insistir
         await insistir(libreta, avisos, f, ahora)   # «¿cómo vamos?» / pendientes, nota de voz cada 1 h 30 en la ventana
         if hhmm == f.hora_agenda and cobro.toca_cobrar(f, ahora.date()):   # cobro por Yape con la agenda
@@ -388,7 +401,7 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
                 datos = {"cliente_id": f.cliente_id, "texto": texto, "botones": BOTONES}
                 if not ventana_abierta(f, ahora) and clase == "agenda" and hhmm in HORAS_TARJETA_ORDENES and not TIMBRAZO:
                     # la pregunta va dentro de la agenda: una sola plantilla en vez de dos
-                    datos["texto"] += "\n\n¿Necesita dar órdenes a su secretaria? Responda «sí» o «no»."
+                    datos["texto"] += f"\n\n¿Necesita dar órdenes a {su_secretaria(f)}? Responda «sí» o «no»."
                     datos["botones"] = ["Sí", "No"]
                 if clase == "resumen" and not ventana_abierta(f, ahora):
                     datos["botones"] = ["⏱️ Mis minutos", "🎙️ Dar órdenes"]   # sus minutos, gratis si toca

@@ -36,7 +36,8 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
         await lib.guardar_ficha(ficha)
         hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y")
         mins = PLANES[plan]["minutos"]
-        al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. Su secretaria personal queda activa "
+        activa = "Su secretario personal queda activo" if ficha.asistente == "m" else "Su secretaria personal queda activa"
+        al_doctor = (f"✅ {trato}, pago recibido: {minutos.soles(monto)}. {activa} "
                      f"30 días, hasta el {hasta}, con {mins} minutos para atender sus llamadas.")
     ficha.ultimo_pago = {"monto": monto, "recarga": recarga}
     await lib.guardar_ficha(ficha)

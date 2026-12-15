@@ -13,6 +13,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from . import asistente
 from . import configuracion, tratamiento
 from .modelos import Ficha, una_cita
 from .profesiones import PERFILES
@@ -223,7 +224,15 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             return c
         from .llamada_simulada import senor_o_senora
         ficha.genero = "f" if senor_o_senora(ficha.nombre) == "señora" else "m"
-        c.dice("secretaria", "Excelente. " + _ejemplos_profesion(ficha))
+        c.dice("secretaria", "Excelente. " + asistente.PREGUNTA)
+        c.paso = "asistente"
+        return c
+    if c.paso == "asistente":
+        quien = asistente.leer(texto)
+        if not quien:
+            c.dice("secretaria", "Disculpe, ¿mujer u hombre?")
+            return c
+        c.dice("secretaria", asistente.elegir(ficha, quien) + " " + _ejemplos_profesion(ficha))
         c.paso = "profesion"
         return c
     if c.paso == "trato":
@@ -266,7 +275,7 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             if r is None:
                 if h.clave == "citas":   # Héctor: ser redundante con la agenda
                     c.dice("secretaria", f"Se lo explico otra vez: yo manejo su agenda y necesito sus órdenes. "
-                                         f"Cuando alguien me pida {una_cita(ficha)}, ¿la agendo yo sola o se la "
+                                         f"Cuando alguien me pida {una_cita(ficha)}, ¿la agendo yo {asistente.g(ficha, 'sola', 'solo')} o se la "
                                          "consulto a usted primero?")
                     return c
                 c.dice("secretaria", f"Le explico: sirve para «{configuracion.corto(h, ficha).lower()}». "
@@ -365,7 +374,7 @@ def _responder_pago(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     dia = int(m.group(1)) if m and 1 <= int(m.group(1)) <= 31 else None
     if c.j >= len(COMUNES):                    # «otro pago»: texto libre con su día
         if _es_no_mas(texto) and not dia:
-            c.dice("secretaria", "Listo. Y el sueldo de su secretaria se lo recuerdo yo sola, unos días antes.")
+            c.dice("secretaria", f"Listo. Y el sueldo de {asistente.su_secretaria(ficha)} se lo recuerdo yo {asistente.g(ficha, 'sola', 'solo')}, unos días antes.")
             c.paso = "habilidad"
             c.i += 1
             if c.i < len(configuracion.HABILIDADES):

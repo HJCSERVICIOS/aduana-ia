@@ -203,6 +203,10 @@ async def principal():
         estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas)
         ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
                     for i in range(config.secretaria_ranuras)]
+        # Ranuras con voz de hombre para quienes eligieron «secretario» (Héctor 23:41)
+        from functools import partial
+        ranuras += [bucle_ranura(100 + i, estado["libreta"], avisos, partial(atender_secretaria, hombre=True))
+                    for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
         logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
     await asyncio.gather(servidor.serve(), *ranuras)
