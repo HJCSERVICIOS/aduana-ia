@@ -78,6 +78,14 @@ marca un pendiente como hecho.
 | `fichas_ejemplo.json` | Un cliente de prueba |
 | `../../supabase/003_secretaria.sql` | Tablas (solo el servidor las lee) |
 
+## Emergencias
+
+Si quien llama dice "emergencia" (o "urgencia", "no respira", "se desmayó", "accidente"...), la
+llamada pasa al celular del profesional en ese instante, sin pedir nombre, aunque el profesional
+haya elegido "no pasar llamadas". Dos seguros: el servidor busca las palabras en la transcripción
+(sin esperar a la IA) y la IA tiene orden de llamar a `emergencia` si entiende que lo es. "No es una
+emergencia" no cuenta. Se avisa además por WhatsApp (`secretaria_emergencia`).
+
 ## Recados por nombre y apellido
 
 La secretaria siempre pide nombre y apellido antes de atender. Un recado para "Juan García"

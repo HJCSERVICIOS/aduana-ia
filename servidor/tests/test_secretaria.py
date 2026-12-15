@@ -352,3 +352,51 @@ def test_programador_manda_una_sola_vez():
                    MARTES.replace(hour=7, minute=30, second=40), MARTES.replace(hour=20)):
         correr(revisar(lib, Avisos(), minuto, ya))
     assert enviados == ["secretaria_agenda", "secretaria_resumen"]
+
+
+# ---------- emergencias ----------
+
+def test_palabra_emergencia():
+    from secretaria.emergencia import es_emergencia
+
+    assert es_emergencia("Mire señorita, es una emergencia porque mi esposo...")
+    assert es_emergencia("URGENCIA, por favor") and es_emergencia("mi papá no respira")
+    assert es_emergencia("se desmayó en la calle")
+    assert not es_emergencia("no es una emergencia, solo quería una cita")
+    assert not es_emergencia("quiero agendar una cita") and not es_emergencia("")
+
+
+def test_emergencia_pasa_la_llamada_aunque_no_haya_dado_su_nombre():
+    from secretaria.llamada import SesionSecretaria
+
+    class Avisos:
+        def __init__(self):
+            self.eventos = []
+
+        async def enviar(self, evento, datos):
+            self.eventos.append(evento)
+
+    class Transporte:
+        def __init__(self):
+            self.refer = None
+
+        async def sip_refer(self, datos):
+            self.refer = datos
+            return None
+
+    import secretaria.llamada as ll
+    original = ll.asyncio.sleep
+
+    async def sin_espera(_s):
+        return None
+
+    s = SesionSecretaria(cfg=None, libreta=LibretaMemoria([ficha()]), avisos=Avisos())
+    s.ficha, s.numero, s.transport = ficha(movil="977725034", transferir="nadie"), "955000111", Transporte()
+    ll.asyncio.sleep = sin_espera
+    try:
+        correr(s.emergencia("es una emergencia, mi esposo"))
+        correr(s.emergencia("otra vez"))                      # no se transfiere dos veces
+    finally:
+        ll.asyncio.sleep = original
+    assert s.transport.refer["toEndPoint"] == "sip:profesional-abogado-1@127.0.0.1"
+    assert s.transferida and s.urgente and s.avisos.eventos == ["secretaria_emergencia"]

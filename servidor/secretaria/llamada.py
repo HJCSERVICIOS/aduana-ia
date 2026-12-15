@@ -17,8 +17,9 @@ from datetime import datetime
 
 from loguru import logger
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
-from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame
+from pipecat.frames.frames import EndFrame, Frame, LLMMessagesAppendFrame, TranscriptionFrame
 from pipecat.pipeline.pipeline import Pipeline
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
@@ -34,6 +35,7 @@ from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
 from . import agenda, minutos
+from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo
 from .modelos import Ficha, LlamadaDia
 from .ordenes import TIPOS, Orden, aplicar, es_pase_directo_por_nombre
@@ -43,6 +45,20 @@ from .ruteo import es_el_jefe
 
 AVISO_ANTES_DEL_CORTE_S = 10
 VOZ_SECRETARIA = "Aoede"  # voz femenina, seria y cálida de Gemini Live (cambiable)
+
+
+class DetectorEmergencia(FrameProcessor):
+    """Lee lo que dice quien llama (transcripción de Gemini) y dispara el desvío sin esperar a la IA."""
+
+    def __init__(self, sesion: "SesionSecretaria"):
+        super().__init__()
+        self.sesion = sesion
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and es_emergencia(frame.text):
+            self.sesion._tarea(self.sesion.emergencia(frame.text))
+        await self.push_frame(frame, direction)
 
 
 class SesionSecretaria:
@@ -61,6 +77,7 @@ class SesionSecretaria:
         self.nombre = ""        # quien llama, para el resumen diario
         self.urgente = False
         self.ordenes_jefe: list[str] = []
+        self.en_emergencia = False
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
@@ -193,6 +210,37 @@ class SesionSecretaria:
             self.transferida = False
             await self.decir_sistema("La transferencia falló. Discúlpate y toma el mensaje.")
 
+    # ---------- emergencias ----------
+    async def emergencia(self, motivo: str = ""):
+        """Desvío inmediato al profesional, sin nombre ni preguntas, aunque sus reglas digan 'nadie'."""
+        if self.en_emergencia or self.jefe or not self.ficha:
+            return
+        self.en_emergencia = self.urgente = True
+        self.mensajes.append({"nombre": self.nombre, "mensaje": f"EMERGENCIA: {motivo}", "urgente": True,
+                              "celular": self.numero})
+        await self.avisos.enviar("secretaria_emergencia", {"cliente_id": self.ficha.cliente_id,
+                                 "nombre": self.nombre, "numero": self.numero, "motivo": motivo})
+        if not self.ficha.movil:
+            await self.decir_sistema("EMERGENCIA y no hay celular para pasarla. Indica llamar ya al 106 (SAMU) "
+                                     "o 105 (Policía), di que avisaste al profesional y quédate en línea.")
+            return
+        await self.decir_sistema("EMERGENCIA: di solo 'Le comunico de inmediato, no cuelgue'. Ya estoy transfiriendo.")
+        await asyncio.sleep(1.5)
+        self.transferida = True
+        error = await self.transport.sip_refer({
+            "toEndPoint": f"sip:profesional-{self.ficha.cliente_id}@127.0.0.1",
+            "sipHeaders": {"X-Aduana-Origen": self.numero, "X-Aduana-Llamada": self.id, "X-Secretaria-Emergencia": "1"},
+        })
+        if error:
+            logger.error(f"[{self.id}] Falló el desvío de emergencia: {error}")
+            self.transferida = False
+            await self.decir_sistema("No se pudo pasar la llamada. Indica llamar al 106 (SAMU) o 105 (Policía) "
+                                     "y toma nombre y número: el profesional ya fue avisado.")
+
+    async def h_emergencia(self, p: FunctionCallParams):
+        await p.result_callback({"estado": "derivando al profesional"})
+        self._tarea(self.emergencia(p.arguments.get("motivo", "")))
+
     # ---------- modo jefe ----------
     async def h_clave(self, p: FunctionCallParams):
         self.jefe_verificado = self.jefe and clave_correcta(p.arguments.get("clave", ""), self.ficha.clave_jefe)
@@ -273,6 +321,8 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
                 "hora": {"type": "string", "description": "HH:MM"}, "clave": {"type": "string"}},
                 "required": ["tipo"]}}}, ["ordenes"], handler=s.h_ordenes),
         FunctionSchema("leer_mi_dia", "Solo con el jefe: su agenda y quién llamó hoy.", {}, [], handler=s.h_mi_dia),
+        FunctionSchema("emergencia", "Quien llama tiene una emergencia: pasa la llamada al profesional YA.",
+                       {"motivo": {"type": "string"}}, [], handler=s.h_emergencia),
         FunctionSchema("colgar", "Termina la llamada después de despedirte.", {}, [], handler=s.h_colgar),
     ]
 
@@ -294,7 +344,9 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int)
     )
     contexto = LLMContext(tools=_esquemas(sesion))
     agregadores = LLMContextAggregatorPair(contexto)
-    pipeline = Pipeline([transport.input(), agregadores.user(), llm, transport.output(), agregadores.assistant()])
+    # El detector va justo antes de la IA: ahí suben las transcripciones de lo que dice quien llama.
+    pipeline = Pipeline([transport.input(), agregadores.user(), DetectorEmergencia(sesion), llm,
+                         transport.output(), agregadores.assistant()])
     worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
     sesion.worker = worker
     atendida = asyncio.Event()

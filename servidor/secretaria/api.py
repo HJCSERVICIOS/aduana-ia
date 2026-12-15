@@ -173,9 +173,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):
-        """Para el dialplan: celular del profesional al que se transfiere."""
+        """Para el dialplan: celular del profesional al que se transfiere.
+
+        Las reglas de cuándo transferir las aplica la secretaria (llamada.py); aquí siempre se da
+        el celular para que una emergencia pase aunque el profesional haya elegido "nadie".
+        """
         solo_local(req)
         f = await libreta().ficha(cliente)
-        return f.movil if f and f.transferir != "nadie" else ""
+        return f.movil if f else ""
 
     return r

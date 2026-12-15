@@ -8,6 +8,7 @@ create table if not exists public.secretaria_clientes (
   cliente_id        text primary key,           -- mismo id de usuario que Aduana
   negocio           text not null,
   profesional       text not null,
+  saludo            text default '',
   rubro             text default '',
   movil             text default '',
   plan              text not null default 'vip_49',

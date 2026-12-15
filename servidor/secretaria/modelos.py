@@ -36,7 +36,10 @@ class Ficha:
     """Todo lo que la secretaria sabe del profesional al que atiende."""
     cliente_id: str             # el mismo id de usuario que usa Aduana (correlación)
     negocio: str                # "Estudio Jurídico Pérez"
-    profesional: str            # "el doctor Pérez"
+    profesional: str            # "el doctor Pérez" o solo "Pedro Pérez"
+    # Saludo exacto. Vacío = "Buenos días, le saluda la secretaria de <profesional>."
+    # Ej.: "Buenos días, soy la secretaria de Pedro Pérez." (sin decir "doctor")
+    saludo: str = ""
     rubro: str = ""             # abogado | medico | contador | empresario
     movil: str = ""             # celular del profesional (para transferir)
     plan: str = PLAN_POR_DEFECTO
