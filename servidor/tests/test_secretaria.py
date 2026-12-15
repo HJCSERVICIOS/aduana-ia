@@ -1099,3 +1099,34 @@ def test_ordenes_sin_ia_por_whatsapp():
     g = c.post("/simulador/llamada", json={"cliente_id": "a", "numero": "944", "nombre": "Carmen Suárez",
                                            "segundos": 40}).json()["guion"]
     assert any("la sentencia sale el jueves" in x for x in g)
+
+
+def test_aviso_yape_como_en_dark_kitchen():
+    """Notification Forwarder del celular de cobro: filtra lo que no es abono, saca nombre y código, no duplica."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from secretaria import yape
+    from secretaria.api import crear_router
+
+    a = yape.leer_aviso("Yape! Juan C. Guevara R. te envió un pago por S/ 75.90. El cód. de seguridad es: 482",
+                        LUNES_8AM)
+    assert a.monto == 75.90 and a.nombre == "Juan C. Guevara R" and a.codigo == "482"
+    b = yape.leer_aviso("Recibiste S/ 34.90 de Ana Ríos por Plin", LUNES_8AM)
+    assert b.monto == 34.90 and b.nombre.startswith("Ana Ríos")
+    for no in ("Rosa te pide S/ 20.00", "Yapeaste a Pedro S/ 10.00", "Promo: gana S/ 500 en el sorteo"):
+        assert yape.leer_aviso(no, LUNES_8AM) is None
+    # el código de seguridad manda sobre el nombre
+    cap = yape.Yapeo(75.90, "Otra Persona Cualquiera", fecha=LUNES_8AM, origen="captura", codigo="482")
+    assert yape.calza(cap, a) and not yape.calza(yape.Yapeo(75.90, "Juan Guevara", fecha=LUNES_8AM,
+                                                            origen="captura", codigo="111"), a)
+
+    lib = LibretaMemoria([])
+    app = FastAPI()
+    app.include_router(crear_router({"libreta": lib}, lambda t: None, lambda: None))
+    cli = TestClient(app)
+    cuerpo = {"title": "Yape", "text": "Juan Guevara te envió un pago por S/ 59.90", "package": "com.bcp.innovacxion.yapeapp",
+              "timestamp_ms": 1765800000000}
+    assert cli.post("/secretaria/yape/aviso?k=x", json=cuerpo).json()["monto"] == 59.90
+    assert cli.post("/secretaria/yape/aviso?k=x", json=cuerpo).json().get("repetido")       # reenviado 2 veces
+    assert cli.post("/secretaria/yape/aviso", json={"text": "Te pide S/ 5.00"}).json().get("ignorado")
+    assert len(lib.yapeos) == 1

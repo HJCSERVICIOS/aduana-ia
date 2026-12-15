@@ -117,13 +117,17 @@ Sin códigos para el doctor (la gente los olvida). 3 días antes de vencer y el 
 agenda, le llega a su celular la imagen del Yape de la empresa con su monto; por detrás se guarda un
 **cobro** con código interno, su celular y el monto. El doctor yapea y manda la **captura** por WhatsApp
 desde su mismo celular (`POST /secretaria/yape/captura?celular=...`, Gemini la lee). A la empresa le
-llega el **aviso de Yape** (`POST /secretaria/yape/aviso`). El bot cruza celular + monto + aviso (y el
+llega el **aviso de Yape** (`POST /secretaria/yape/aviso`), igual que en Dark Kitchen: el celular de cobro
+tiene la app "Notification Forwarder" apuntando a esa ruta (clave en `x-api-key`, `Bearer` o `?k=`; campos
+`title`/`text`/`package`/`timestamp_ms`; el mismo aviso reenviado dos veces se cuenta una). Se ignoran
+"te pide", "yapeaste a", promos y sorteos. Se guarda el monto, el nombre y el código de seguridad de 3
+dígitos; si la captura también lo trae, ese código es lo que manda en el cruce. El bot cruza celular + monto + aviso (y el
 nombre si no hay cobro pendiente): si calza, activa el mes o la recarga, le escribe al doctor "pago
 recibido" y a su vendedora ("Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90...").
 Lo que no calza queda en `secretaria_yape_por_revisar` para una persona. `POST /secretaria/pagos`
 sigue para confirmar a mano. Una sola prueba gratis por doctor (nombre + DNI). La imagen que recibe cada doctor
 se arma en el momento (`tarjeta_yape.py`, `GET /secretaria/cobro/{cliente}/tarjeta.png`): su nombre,
-"Tu Secretaria VIP requiere el pago de tu suscripción", "Yapea al" + número, el QR de la empresa
+"Tu Secretaria VIP requiere el pago de su sueldo", "Yapea al" + número, el QR de la empresa
 (dibujado nítido desde `SECRETARIA_YAPE_QR_TEXTO`) y el monto de su plan. Al confirmarse el pago le llega
 la tarjeta "¡Pago confirmado!" (`GET /secretaria/pago/{cliente}/confirmacion.png`: monto, hasta qué fecha
 y cuántos minutos; en recargas "¡Recarga confirmada!"). Las dos tarjetas saludan con el trato y el nombre

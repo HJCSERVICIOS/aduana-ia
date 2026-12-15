@@ -11,11 +11,16 @@ Igual que en las Dark Kitchen (el pollo):
      una persona lo confirme. Así nadie activa un mes con una captura falsa.
 
 Gemini Flash-Lite lee la captura (monto, nombre, número de operación). El aviso de Yape llega como texto.
-SUPUESTO: el formato exacto del aviso de Yape se ajusta con uno real (leer_aviso es tolerante).
+Cómo llega el aviso (igual que en Dark Kitchen, revisado el 15-dic): el celular de cobro de la empresa
+tiene la app "Notification Forwarder", que reenvía cada notificación de Yape/Plin a /secretaria/yape/aviso
+(título, texto, paquete, hora). Se descartan los avisos que no son dinero que entra (te pide, yapeaste a,
+promo...). La captura sola NO prueba nada: solo activa si calza con un aviso real (monto + código de
+seguridad o nombre).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid
@@ -39,6 +44,7 @@ class Yapeo:
     fecha: datetime | None = None
     origen: str = "aviso"    # aviso | captura
     usado: bool = False
+    codigo: str = ""         # código de seguridad de 3 dígitos que muestra Yape
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
 
 
@@ -54,25 +60,57 @@ def _numero(txt: str) -> float:
     return round(float(t), 2)
 
 
-def leer_aviso(texto: str, ahora: datetime) -> Yapeo | None:
-    """'Juan Guevara te envió un pago por S/ 75.90' / 'Te yapearon S/ 75.90 de Juan Guevara' → Yapeo."""
-    m = _MONTO.search(texto or "")
-    if not m:
+# Notificaciones que NO son plata que entra (igual que el filtro de Dark Kitchen).
+_NO_ES_ABONO = re.compile(r"solicit|te pide|enviaste|yapeaste a|pagaste|promo|sorteo|recarga", re.IGNORECASE)
+_DE_QUIEN = (re.compile(r"(?:^|[!¡.:]\s*)([A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ.*]*(?:\s+[\wÁÉÍÓÚÑáéíóúñ.*]+){0,5}?)\s+te\s+"
+                         r"(?:envi[oó]|yape[oó]|pline[oó]|transfiri[oó])", re.IGNORECASE),
+             re.compile(r"recibiste\b.*?\bde\s+([A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ.*]*(?:\s+[\wÁÉÍÓÚÑáéíóúñ.*]+){0,5})",
+                        re.IGNORECASE))
+_CODIGO = re.compile(r"c[oó]d(?:igo|\.)?\s*de\s+seguridad\D{0,20}(\d{3})\b", re.IGNORECASE)
+
+
+def id_de_aviso(paquete: str, titulo: str, texto: str, cuando: datetime) -> str:
+    """El mismo aviso reenviado dos veces da el mismo id: no se cuenta doble."""
+    base = f"{paquete}|{titulo}|{texto}|{cuando.replace(microsecond=0).isoformat()}"
+    return "av-" + hashlib.sha256(base.encode()).hexdigest()[:20]
+
+
+def leer_aviso(texto: str, ahora: datetime, id_evento: str = "") -> Yapeo | None:
+    """'Juan Guevara te envió un pago por S/ 75.90. El cód. de seguridad es: 123' → Yapeo.
+
+    None si no hay monto o si no es dinero que entra ('te pide', 'yapeaste a', promociones...)."""
+    texto = texto or ""
+    m = _MONTO.search(texto)
+    if not m or _NO_ES_ABONO.search(texto):
         return None
-    resto = (texto[:m.start()] + " " + texto[m.end():])
-    resto = re.sub(r"(?i)\b(yape|te|yapearon|yape[oó]|envi[oó]|un|pago|por|de|recibiste|el|la|\d+)\b", " ", resto)
-    nombre = " ".join(w for w in re.split(r"[\s:,.!¡]+", resto) if w and w[0].isalpha())
+    nombre = ""
+    for patron in _DE_QUIEN:
+        q = patron.search(texto)
+        if q:
+            nombre = q.group(1)
+            break
+    if not nombre:   # formato desconocido: lo que quede sin monto ni palabras de Yape
+        resto = (texto[:m.start()] + " " + texto[m.end():])
+        resto = re.sub(r"(?i)\b(yape|plin|te|yapearon|yape[oó]|envi[oó]|un|pago|por|de|recibiste|el|la|\d+)\b",
+                       " ", resto)
+        nombre = " ".join(w for w in re.split(r"[\s:,.!¡]+", resto) if w and w[0].isalpha())
+    nombre = re.sub(r"(?i)^(yape|plin)\W+", "", nombre.strip(" .!¡:"))
     op = re.search(r"(?i)operaci[oó]n\D*(\d{5,})", texto)
-    return Yapeo(_numero(m.group(1)), nombre.strip(), "", op.group(1) if op else "", ahora, "aviso")
+    cod = _CODIGO.search(texto)
+    y = Yapeo(_numero(m.group(1)), nombre.strip(), "", op.group(1) if op else "", ahora, "aviso",
+              codigo=cod.group(1) if cod else "")
+    if id_evento:
+        y.id = id_evento
+    return y
 
 
 ESQUEMA = {"type": "OBJECT", "properties": {
     "es_yape": {"type": "BOOLEAN"}, "monto": {"type": "NUMBER"}, "nombre_destino": {"type": "STRING"},
     "nombre_origen": {"type": "STRING"}, "celular": {"type": "STRING"}, "operacion": {"type": "STRING"},
-    "fecha": {"type": "STRING"}}, "required": ["es_yape"]}
+    "codigo_seguridad": {"type": "STRING"}, "fecha": {"type": "STRING"}}, "required": ["es_yape"]}
 INSTRUCCION = ("Es la captura de un pago por Yape (Perú). Devuelve JSON: es_yape (si es un comprobante de Yape "
                "o Plin), monto en soles, nombre_origen (quien pagó, si aparece), nombre_destino (a quién se "
-               "pagó), celular (dígitos que se vean), operacion (número de operación) y fecha. No inventes nada.")
+               "pagó), celular (dígitos que se vean), operacion (número de operación), codigo_seguridad (los 3 dígitos del código de seguridad, si se ven) y fecha. No inventes nada.")
 
 
 async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahora: datetime) -> Yapeo | None:
@@ -92,7 +130,7 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
     if not d.get("es_yape") or not d.get("monto"):
         return None
     return Yapeo(round(float(d["monto"]), 2), d.get("nombre_origen", ""), d.get("celular", ""),
-                 d.get("operacion", ""), ahora, "captura")
+                 d.get("operacion", ""), ahora, "captura", codigo=str(d.get("codigo_seguridad") or "")[:3])
 
 
 def que_pago(ficha: Ficha, monto: float) -> tuple[str, str] | None:
@@ -121,6 +159,8 @@ def calza(captura: Yapeo, aviso: Yapeo, por_monto: bool = False) -> bool:
         return False
     if captura.fecha and aviso.fecha and abs(captura.fecha - aviso.fecha) > VENTANA:
         return False
+    if captura.codigo and aviso.codigo:      # el código de seguridad de Yape manda
+        return captura.codigo == aviso.codigo
     if captura.operacion and aviso.operacion:
         return captura.operacion == aviso.operacion
     if captura.nombre and aviso.nombre and len(_palabras(captura.nombre) & _palabras(aviso.nombre)) >= 2:

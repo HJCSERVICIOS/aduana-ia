@@ -173,6 +173,7 @@ create table if not exists public.secretaria_yapeos (
   nombre      text default '',
   celular     text default '',
   operacion   text default '',
+  codigo      text default '',   -- código de seguridad de 3 dígitos de Yape
   fecha       timestamptz,
   usado       boolean not null default false
 );

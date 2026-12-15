@@ -261,8 +261,12 @@ class LibretaMemoria:
     async def cobro_reciente(self, cliente_id: str):
         return next((c for c in reversed(self.cobros) if c.cliente_id == cliente_id and not c.pagado), None)
 
-    async def guardar_yapeo(self, y):
+    async def guardar_yapeo(self, y) -> bool:
+        """False si ese aviso ya estaba (el reenviador a veces manda dos veces)."""
+        if any(x.id == y.id for x in self.yapeos):
+            return False
         self.yapeos.append(y)
+        return True
 
     async def yapeos_pendientes(self, origen: str) -> list:
         return [y for y in self.yapeos if y.origen == origen and not y.usado]
@@ -535,9 +539,11 @@ class LibretaSupabase:
     async def marcar_cobro_pagado(self, c):
         await self.c.patch(f"{self.base}/secretaria_cobros", params={"id": f"eq.{c.id}"}, json={"pagado": True})
 
-    async def guardar_yapeo(self, y):
+    async def guardar_yapeo(self, y) -> bool:
+        if await self._get("secretaria_yapeos", id=f"eq.{y.id}", select="id"):
+            return False
         d = {**asdict(y), "fecha": y.fecha.isoformat() if y.fecha else None}
-        await self._post("secretaria_yapeos", d)
+        return await self._post("secretaria_yapeos", d) is not None
 
     async def yapeos_pendientes(self, origen):
         from .yape import Yapeo

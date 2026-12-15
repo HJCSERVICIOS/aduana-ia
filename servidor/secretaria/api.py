@@ -64,7 +64,24 @@ class MensajeVendedor(BaseModel):
 
 
 class AvisoYape(BaseModel):
-    texto: str   # el aviso que le llega a la empresa: "te yapearon S/ 75.90 ... Juan Guevara"
+    """Lo que reenvía la app "Notification Forwarder" del celular de cobro (o n8n con 'texto')."""
+    model_config = {"extra": "ignore", "populate_by_name": True}
+    texto: str = ""   # "Juan Guevara te envió un pago por S/ 75.90"
+    title: str = ""
+    notification_title: str = ""
+    text: str = ""
+    notification_text: str = ""
+    bigText: str = ""
+    message: str = ""
+    package: str = ""
+    packageName: str = ""
+    timestamp_ms: int = 0
+    postTime: int = 0
+
+    def todo(self) -> tuple[str, str, str]:
+        titulo = self.notification_title or self.title
+        cuerpo = self.texto or self.notification_text or self.bigText or self.text or self.message
+        return titulo, cuerpo, self.package or self.packageName
 
 
 class Pago(BaseModel):
@@ -283,13 +300,27 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     # ---------- Yape conciliado solo (yape.py) ----------
     @r.post("/yape/aviso")
-    async def aviso_yape(a: AvisoYape, x_token: str | None = Header(default=None)):
-        """n8n reenvía el aviso de Yape que le llega a la empresa. Se guarda y se cruza con las capturas."""
-        autorizar(x_token)
-        y = yape.leer_aviso(a.texto, datetime.now(LIMA))
+    async def aviso_yape(a: AvisoYape, k: str = "", x_token: str | None = Header(default=None),
+                         x_api_key: str | None = Header(default=None), authorization: str | None = Header(default=None),
+                         x_notification_event_id: str | None = Header(default=None),
+                         x_notification_package: str | None = Header(default=None)):
+        """El celular de cobro de la empresa reenvía aquí cada aviso de Yape/Plin (Notification Forwarder,
+        como en Dark Kitchen). Se guarda una sola vez y se cruza con las capturas de los doctores."""
+        bearer = (authorization or "").removeprefix("Bearer ").strip() if authorization else ""
+        autorizar(x_token or x_api_key or bearer or k or None)
+        titulo, cuerpo, paquete = a.todo()
+        paquete = paquete or x_notification_package or ""
+        ms = a.timestamp_ms or a.postTime
+        cuando = datetime.fromtimestamp(ms / 1000, LIMA) if ms else datetime.now(LIMA)
+        texto = f"{titulo}. {cuerpo}" if titulo and titulo not in cuerpo else cuerpo
+        id_evento = ("av-" + re.sub(r"[^\w-]", "", x_notification_event_id)[:40]) if x_notification_event_id \
+            else yape.id_de_aviso(paquete, titulo, cuerpo, cuando)
+        y = yape.leer_aviso(texto, cuando, id_evento)
         if not y:
-            raise HTTPException(400, "No encontré el monto en el aviso")
-        await libreta().guardar_yapeo(y)
+            return {"ok": True, "ignorado": True}   # no es plata que entra (te pide, promo...) o no hay monto
+        lib = libreta()
+        if not await lib.guardar_yapeo(y):
+            return {"ok": True, "repetido": True}
         hechos = await _conciliar()
         return {"ok": True, "monto": y.monto, "nombre": y.nombre, "conciliados": hechos}
 
