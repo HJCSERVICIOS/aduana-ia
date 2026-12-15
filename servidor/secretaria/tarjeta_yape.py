@@ -43,8 +43,14 @@ def _centrado(d: ImageDraw.ImageDraw, y: int, texto: str, fuente, color, ancho_m
     return y + alto
 
 
+def mayuscula(trato_nombre: str) -> str:
+    """'doctor Carlos Concha' → 'Doctor Carlos Concha' (Héctor 15:46: el trato va con mayúscula)."""
+    return trato_nombre[:1].upper() + trato_nombre[1:]
+
+
 def _saludo(d: ImageDraw.ImageDraw, y: int, trato_nombre: str) -> int:
     """'¡Hola, ingeniero Juan Guevara!' en una línea; si es largo, '¡Hola,' arriba y el trato+nombre abajo."""
+    trato_nombre = mayuscula(trato_nombre)
     texto = f"¡Hola, {trato_nombre}!"
     if d.textlength(texto, font=_fuente(52)) <= ANCHO - 60:
         return _centrado(d, y, texto, _fuente(52), BLANCO)
@@ -153,7 +159,7 @@ def tarjeta_bienvenida(trato_nombre: str, femenino: bool, *, minutos: int, dias:
     d = ImageDraw.Draw(im)
     y = _pegar_avatar(im, 40, 250) + 22
     y = _centrado(d, y, "¡Bienvenida," if femenino else "¡Bienvenido,", _fuente(44), BLANCO) + 8
-    y = _centrado(d, y, f"{trato_nombre}!", _fuente(46), BLANCO) + 22
+    y = _centrado(d, y, f"{mayuscula(trato_nombre)}!", _fuente(46), BLANCO) + 22
     y = _centrado(d, y, "Ya tienes tu Secretaria VIP", _fuente(34), TURQUESA) + 12
     y = _centrado(d, y, f"Prueba gratis: {minutos} minutos por {dias} días", _fuente(28, False), BLANCO) + 30
     for i, (titulo, texto) in enumerate(pasos, 1):

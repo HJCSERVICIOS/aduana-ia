@@ -118,8 +118,10 @@ def confirmacion_png(ficha: Ficha, monto: float, recarga_min: int = 0, quedan_s:
     p = PLANES[ficha.plan]
     hasta = date.fromisoformat(ficha.pagado_hasta).strftime("%d/%m/%Y") if ficha.pagado_hasta else ""
     return tarjeta_confirmacion(nombre, monto, lineas=[
-        "Tu Secretaria VIP está activa", f"30 días, hasta el {hasta}",
-        f"Plan {nombre_plan(ficha.plan)} · {p['minutos']} minutos para tus llamadas"])
+        "Tu Secretaria VIP está activa",
+        f"30 días o hasta agotar los {p['minutos']} minutos",
+        f"para tus llamadas · Plan {nombre_plan(ficha.plan)}",
+        f"Tiempo de vigencia: 30 días, hasta el {hasta}"])
 
 
 def nuevo_cobro(ficha: Ficha, ahora: datetime, que: str = "") -> Cobro:
