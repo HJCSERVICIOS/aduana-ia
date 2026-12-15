@@ -233,11 +233,13 @@ A quien llama se le recuerda 106 / 116 / 105 si es una emergencia real.
 Si quien llamó dejó un mensaje con preguntas, la secretaria le escribe al jefe: "Doctor, lo llamó la
 señora María del Carmen García a las 16:47: «…». ¿Qué le respondo cuando vuelva a llamar?"
 (`secretaria_que_respondo`, 10 s; +40 s si va como plantilla). Lo que conteste (texto o voz) queda como
-recado para esa persona. Luego: «llámala» → `secretaria_devolver_llamada` (la central la llama de su
-parte; mostrar el número del doctor sería suplantarlo; ~60 s estimados) o «por WhatsApp» →
-`secretaria_aviso_whatsapp`: UN texto corto desde el WhatsApp de la empresa (plantilla de servicio,
+recado para esa persona y se le avisa AL TOQUE (Héctor 22:17), sin esperar a que vuelva a llamar:
+`secretaria_aviso_whatsapp` = UN texto corto desde el WhatsApp de la empresa (plantilla de servicio,
 40 s), sin audio, que termina con "comuníquese al teléfono o WhatsApp del doctor"; si responde, no se
-le contesta por ahí (`no_responder`). Código: `respuestas.py`.
+le contesta por ahí (`no_responder`). Si es cita o reunión y no dijo dónde, antes pregunta "indíqueme la
+dirección donde será la reunión" (en su consultorio u oficina usa la dirección de la ficha). Si dice
+«llámala y dile que…» → `secretaria_devolver_llamada` (la central la llama de su parte; mostrar el
+número del doctor sería suplantarlo; ~60 s estimados). Código: `respuestas.py`.
 
 ## Timbrazo y tarjeta de órdenes
 

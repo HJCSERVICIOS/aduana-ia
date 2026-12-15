@@ -464,7 +464,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
         from . import respuestas
         r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
-        if r_:   # «llámala / por WhatsApp / no»: cómo avisarle a quien llamó lo que el jefe respondió
+        if r_:   # la dirección de la cita que le pidió la secretaria: con eso le escribe a quien llamó
             return r_
         if m.texto.strip() == "👍 Todo bien":
             return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}

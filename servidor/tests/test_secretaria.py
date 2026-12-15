@@ -1275,22 +1275,27 @@ def test_que_le_respondo_y_aviso_por_whatsapp_o_llamada():
     app.include_router(crear_router({"libreta": lib, "avisos": Avisos()}, lambda t: None, lambda: None))
     c = TestClient(app)
     wa = lambda t: c.post("/secretaria/whatsapp", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
+    f.direccion = ""
     r = wa("Dígale que su cita de mañana a las 4 está confirmada, que venga 20 minutos antes")
-    assert "le diré: «Su cita de mañana a las 4 está confirmada" in r["respuesta"] and "📞 Llámala" in r["botones"]
-    assert [x.texto for x in correr(lib.recados("abogado-1")) if x.para_nombre == "María del Carmen García"]
-    r = wa("💬 Por WhatsApp")
-    e, d = eventos[-1]
+    assert r["respuesta"] == "Doctor, por favor, indíqueme la dirección donde será la cita."
+    r = wa("Avenida Las Margaritas 123, Miraflores")
+    e, d = eventos[-1]                     # se le escribe AL TOQUE (Héctor 22:17), sin esperar que llame
     assert e == "secretaria_aviso_whatsapp" and d["numero"] == "955555555" and "voz" not in d
     assert "secretaria virtual del doctor" in d["texto"] and "977 725 034" in d["texto"]
-    assert "responda" not in d["texto"].lower()
+    assert "Por favor, venga 20 minutos antes. Dirección: Avenida Las Margaritas 123, Miraflores." in d["texto"]
+    assert "responda" not in d["texto"].lower() and "Ya le escribí" in r["respuesta"]
+    assert [x.texto for x in correr(lib.recados("abogado-1")) if x.para_nombre == "María del Carmen García"]
     assert not lib.fichas["abogado-1"].por_responder
-    # otra pregunta, ahora por voz, y «llámala»
+    # arquitecto en su oficina: la dirección sale de la ficha
+    assert respuestas._lugar(ficha(rubro="arquitecto", direccion="Jr. Lampa 456"),
+                             "La reunión es mañana a las 2 en mi oficina") == "Jr. Lampa 456"
+    assert respuestas._lugar(ficha(rubro="arquitecto", direccion="Jr. Lampa 456"), "La reunión es mañana a las 2") is None
+    # otra pregunta, ahora por voz: «llámalo y dile que…» = la central lo llama
     correr(respuestas.anotar(lib, Avisos(), f, "Juan Ríos", "966666666", "¿Cuándo sale mi sentencia?", ahora))
     hablar = lambda t: c.post("/secretaria/ordenes-voz", json={"cliente_id": "abogado-1", "texto": t}).json()  # noqa: E731
-    r = hablar("Que sale el martes")
-    assert "Cuando llame el señor Juan Ríos le diré: «Sale el martes»" in r["respuesta"]
-    r = hablar("Llámalo")
+    r = hablar("Llámalo y dile que sale el martes")
     e, d = eventos[-1]
     assert e == "secretaria_devolver_llamada" and "Le llamo de parte del doctor" in d["dice"]
+    assert "Me indicó que le comunique: Sale el martes." in d["dice"]
     usados = correr(lib.segundos_usados("abogado-1"))
     assert usados >= respuestas.SEGUNDOS_DEVOLVER + 40              # todo se cobra

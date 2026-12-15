@@ -5,11 +5,12 @@ secretaria le escribe al jefe: "Doctor, lo llamó la señora María del Carmen G
 ¿Qué le respondo cuando vuelva a llamar? Deme esa orden, por favor."
 
 Lo que el jefe conteste (texto o voz) queda como RECADO para esa persona (se entrega por nombre y apellido,
-como todos). Luego ella pregunta si se lo avisa ya:
-- «llámala»: la secretaria la llama desde el número de la central ("Le llamo de parte del doctor…").
+como todos) y se le avisa AL TOQUE (Héctor 22:17), sin esperar a que vuelva a llamar. Si es una cita o
+reunión sin lugar, antes pregunta la dirección (la del consultorio u oficina sale de la ficha).
+- «Llámala y dile que…»: la secretaria la llama desde el número de la central ("Le llamo de parte del doctor…").
   Mostrar el número del doctor sería suplantarlo, y Android no deja que una app hable dentro de una llamada
   normal. Se descuenta como una llamada (~1 min estimado; la central registra lo real).
-- «WhatsApp»: UN texto corto (plantilla de servicio, 40 s) desde el WhatsApp de la empresa, que termina
+- Lo normal: UN texto corto (plantilla de servicio, 40 s) desde el WhatsApp de la empresa, que termina
   con "para cualquier consulta comuníquese al teléfono o WhatsApp del doctor". Sin audio y sin conversación
   (Héctor 22:15): si ella llama al doctor, la secretaria le responde por teléfono.
 - «no»: espera a que llame.
@@ -78,62 +79,90 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     return True
 
 
-def _decision(texto: str) -> str:
-    t = _llano(texto)
-    if re.match(r"(no|ahora no|cuando llame|espera|esperemos|nada)\b", t):
-        return "esperar"
-    if re.search(r"\bll[aá]m(a|ala|alo|ela|elo|e)\b|\bdevuelv|\bdevuel?ve", t):
-        return "llamar"
-    if re.search(r"whats|wasap|guasap|mensaje|escrib|mand(a|e)le|enviale|enviele|audio", t):
-        return "whatsapp"
-    if re.match(r"(si|claro|ok|dale|ya)\b", t):
-        return "cual"
-    return ""
+_LLAMALA = re.compile(r"(?i)^\s*ll[aá]m(ala|alo|ela|elo)\b[\s,]*(y\s+)?")
+_CITA = re.compile(r"(?i)\b(cita|reuni[oó]n|consulta|visita|ap[eé]rs[oó]nese|apersone|venga|vengan|pase por)\b")
+_LUGAR = re.compile(r"(?i)\b(av\.?|avenida|jr\.?|jir[oó]n|calle|ca\.|psje\.?|pasaje|mz\.?|manzana|lote|urb\.?|"
+                    r"urbanizaci[oó]n|cuadra|n[uú]mero|n[°º]|piso|dpto|departamento|centro comercial|cc\.?|"
+                    r"zoom|meet|virtual|por video|por tel[eé]fono)\b")
+_EN_MI_SITIO = re.compile(r"(?i)\b(mi|el|la|nuestra?)\s+(oficina|consultorio|estudio|cl[ií]nica|local|empresa)\b")
+_SIN_LUGAR = re.compile(r"(?i)^\s*(no hay|no tiene|sin direcci[oó]n|no hace falta|ninguna|da igual)\b")
+
+
+def _lugar(f: Ficha, dicho: str) -> str | None:
+    """Héctor 22:17: al confirmar una cita o reunión, SIEMPRE con dirección (quizá no conoce el sitio).
+    '' = ya está o no hace falta; texto = dirección a agregar; None = hay que preguntarla."""
+    if not _CITA.search(dicho) or _LUGAR.search(dicho):
+        return ""
+    if f.direccion and (_EN_MI_SITIO.search(dicho) or f.rubro not in ("ingeniero", "arquitecto", "empresario")):
+        return f.direccion       # en su consultorio u oficina: la dirección de su ficha
+    return None
+
+
+def _de_que(dicho: str) -> str:
+    return "la reunión" if re.search(r"(?i)reuni", dicho) else "la cita"
 
 
 async def responder(lib, avisos, f: Ficha, texto: str, ahora: datetime, libre: bool = True) -> dict | None:
     """El jefe contestó. Devuelve la respuesta de la secretaria, o None si esto no era para «¿qué le respondo?».
-    libre=False: solo atiende «llámala / por WhatsApp / no» (el texto libre lo decide quien llama después)."""
+
+    Héctor 22:17: en cuanto da la respuesta se le manda el WhatsApp a la persona (ya tenemos su número
+    porque llamó): no se espera a que vuelva a llamar. «Llámala y dile que…» = la central la llama.
+    libre=False: solo atiende la dirección que se le pidió (el texto libre puede ser otra orden)."""
     trato = vocativo(f)
-    hecho = next((x for x in f.por_responder if x.get("respuesta")), None)
-    if hecho:   # ya dio la respuesta: falta saber si se le avisa ya
-        que = _decision(texto)
-        if not que:
+    esperando = next((x for x in f.por_responder if x.get("falta_direccion")), None)
+    if esperando:
+        from .whatsapp import interpretar as comando
+        if comando(texto).tipo != "desconocida" or len(texto.strip()) < 3:
             return None
-        if que == "cual":
-            r = f"{trato}, ¿cómo le aviso a {la_persona(hecho['nombre'])}? Diga «llámala» o «por WhatsApp»."
-            return {"respuesta": r, "voz": r}
-        f.por_responder.remove(hecho)
-        await lib.guardar_ficha(f)
-        if que == "esperar":
-            r = f"Entendido. Se lo diré cuando llame {la_persona(hecho['nombre'])}."
-            return {"respuesta": r, "voz": r}
-        if not hecho.get("numero"):
-            r = f"{trato}, no tengo el número de {la_persona(hecho['nombre'])}. Se lo diré cuando vuelva a llamar."
-            return {"respuesta": r, "voz": r}
-        if que == "llamar":
-            return await devolver_llamada(lib, avisos, f, hecho, ahora)
-        return await avisar_por_whatsapp(lib, avisos, f, hecho, ahora)
+        lugar = "" if _SIN_LUGAR.search(texto) else " ".join(texto.split()).strip(" .")
+        lugar = re.sub(r"(?i)^(es\s+|ser[aá]\s+|queda\s+)?(en\s+)?(la\s+(?=av|calle|cuadra|urb|manzana)|"
+                       r"el\s+(?=jir|jr|pasaje|psje|centro|local))?", "", lugar)
+        esperando.pop("falta_direccion")
+        if lugar:
+            esperando["respuesta"] += f" Dirección: {lugar[:1].upper() + lugar[1:]}."
+        return await _avisar(lib, avisos, f, esperando, ahora)
     pendiente = next((x for x in f.por_responder if not x.get("respuesta")), None)
     if not pendiente or not libre:
         return None
+    texto = " ".join(texto.split())
+    llamar = bool(_LLAMALA.match(texto))
     dicho = re.sub(r"(?i)^\s*((d[ií]gale|dile|resp[oó]ndale|cont[eé]stale|com[uú]n[ií]quele|av[ií]sele|av[ií]sale)"
-                   r"(\s+(a\s+)?(ella|[eé]l))?\s+)?(que\s+)?", "", " ".join(texto.split())).strip()
+                   r"(\s+(a\s+)?(ella|[eé]l))?\s+)?(que\s+)?", "", _LLAMALA.sub("", texto)).strip()
     if len(dicho) < 3:
         return None
     dicho = dicho[:1].upper() + dicho[1:]
     # "…, que venga 20 minutos antes" → "… Por favor, venga 20 minutos antes" (así se le dice a ella)
     dicho = re.sub(r"(?i)[,.]?\s+y?\s*que\s+(venga|traiga|pase|recoja|llame|se apersone|ap[eé]rsonese|no olvide|"
                    r"confirme|est[eé])\b", lambda m: ". Por favor, " + m.group(1).lower(), dicho)
-    rec = await lib.crear_recado(Recado(id="", cliente_id=f.cliente_id, para_nombre=pendiente["nombre"],
-                                        texto=dicho[:500]))
-    pendiente["respuesta"], pendiente["recado_id"] = dicho, rec.id
+    dicho = dicho.rstrip() + ("" if dicho.rstrip().endswith((".", "!", "?")) else ".")
+    pendiente["respuesta"], pendiente["llamar"] = dicho, llamar
+    lugar = _lugar(f, dicho)
+    if lugar:
+        pendiente["respuesta"] += f" Dirección: {lugar}."
+    if lugar is None:
+        pendiente["falta_direccion"] = True
+        await lib.guardar_ficha(f)
+        r = f"{trato}, por favor, indíqueme la dirección donde será {_de_que(dicho)}."
+        await minutos.cobrar_lectura(lib, f, r, ahora, "pregunta de su secretaria")
+        return {"respuesta": r, "voz": r}
+    return await _avisar(lib, avisos, f, pendiente, ahora)
+
+
+async def _avisar(lib, avisos, f: Ficha, p: dict, ahora: datetime) -> dict:
+    """Queda como recado (si vuelve a llamar se lo repite) y se le avisa ya: WhatsApp o llamada."""
+    rec = await lib.crear_recado(Recado(id="", cliente_id=f.cliente_id, para_nombre=p["nombre"],
+                                        texto=p["respuesta"][:500]))
+    p["recado_id"] = rec.id
+    f.por_responder = [x for x in f.por_responder if x is not p]
     await lib.guardar_ficha(f)
-    r = (f"Listo, {vocativo(f, inicio=False)}. Cuando llame "
-         f"{la_persona(pendiente['nombre'])} le diré: «{dicho}». ¿Quiere que se lo avise ya? Diga «llámala» "
-         f"(la llamo de su parte), «por WhatsApp» (le mando un mensajito de texto) o «no» (espero a que llame).")
-    await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
-    return {"respuesta": r, "voz": r, "botones": ["📞 Llámala", "💬 Por WhatsApp", "No, que llame"]}
+    if not p.get("numero"):
+        r = (f"Listo, {vocativo(f, inicio=False)}. No tengo el número de {la_persona(p['nombre'])}: "
+             f"cuando vuelva a llamar le diré «{p['respuesta']}»")
+        await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
+        return {"respuesta": r, "voz": r}
+    if p.get("llamar"):
+        return await devolver_llamada(lib, avisos, f, p, ahora)
+    return await avisar_por_whatsapp(lib, avisos, f, p, ahora)
 
 
 async def devolver_llamada(lib, avisos, f: Ficha, p: dict, ahora: datetime) -> dict:
@@ -158,7 +187,6 @@ async def avisar_por_whatsapp(lib, avisos, f: Ficha, p: dict, ahora: datetime) -
     secretaria le responde por teléfono con lo ordenado (el recado sigue anotado)."""
     numero = _numero_publico(f)
     escrito = (f"{_saludo_hora(ahora)}. Le escribe la secretaria virtual {de_quien(f)}. {p['respuesta']}"
-               + ("" if p["respuesta"].rstrip().endswith((".", "!", "?")) else ".")
                + f" Para cualquier consulta, comuníquese al teléfono o WhatsApp {de_quien(f)}"
                + (f": {numero}." if numero else "."))
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP
@@ -167,6 +195,6 @@ async def avisar_por_whatsapp(lib, avisos, f: Ficha, p: dict, ahora: datetime) -
     await avisos.enviar("secretaria_aviso_whatsapp", {
         "cliente_id": f.cliente_id, "numero": p["numero"], "nombre": p["nombre"], "texto": escrito,
         "recado_id": p.get("recado_id", ""), "plantilla": True, "no_responder": True})
-    r = (f"Listo. Le escribí a {la_persona(p['nombre'])} por WhatsApp: «{escrito}» Si llama, le repito lo mismo "
-         "por teléfono.")
+    r = (f"Listo, {vocativo(f, inicio=False)}. Ya le escribí a {la_persona(p['nombre'])} por WhatsApp: «{escrito}» "
+         "Si vuelve a llamar, le repito lo mismo.")
     return {"respuesta": r, "voz": r}
