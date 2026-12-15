@@ -1009,12 +1009,13 @@ def test_simulador_recorrido_completo():
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
-        for t in ("soy ingeniera", "Ana", "Ríos", "sí", "ingeniera", "sí", "todas",
+        for t in ("Ana", "Ríos", "sí", "soy ingeniero", "ingeniera", "sí", "todas",
                   "María del Carmen tiene cita médica el jueves a las 10", "no, nada más"):
             r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
         assert r["terminada"]
         textos = " ".join(x["texto"] for x in r["dialogo"])
-        assert "Indique su profesión" in textos and "Anotado: Ana Ríos. ¿Es correcto?" in textos
+        assert "Anotado: Ana Ríos. ¿Es correcto?" in textos and "¿Es usted empresaria, comerciante, ingeniera" in textos
+        assert "Perfecto, anotado: ingeniera." in textos   # Héctor 23:34: el género lo da su nombre
         assert "¿Me dice su nombre" not in textos and "reuniones" in textos and "No le paso la llamada" in textos
         assert "María del Carmen tiene cita" in textos
         c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
@@ -1023,7 +1024,8 @@ def test_simulador_recorrido_completo():
         assert any("ingeniera Ana Ríos" in x for x in g) and any("sale el martes" in x for x in g)
         e = c.get("/simulador/estado").json()
         assert "944333222" not in e["chats"]                 # nunca se le escribe a quien llamó
-        assert e["clientes"][0]["usados"] == "1 min 15 s"     # la configuración no se cobró
+        # la configuración no se cobró; 75 s de llamada + 40 s del «recibí su mensaje» (activó todas)
+        assert e["clientes"][0]["usados"] == "1 min 55 s"
         c.post("/simulador/reloj", json={"dias": 7})
         e = c.get("/simulador/estado").json()
         textos = [m["texto"] for m in e["chats"]["987654321"]]
@@ -1448,7 +1450,9 @@ def test_amigo_por_la_pichanga_y_configuracion_afirmando():
     g = ficha(rubro="medico")
     guia = configuracion.instrucciones_configuracion(g)
     assert "Activo la función de cortar las llamadas grabadas y los robots" in guia
-    assert "atender a los bancos, seguros y empresas" in guia and "recordarle sus pagos de cada mes" in guia
+    assert "atender las llamadas de bancos" in guia and "atender las llamadas de seguros" in guia
+    assert "recordarle sus pagos de cada mes" in guia and "recordatoria viva: conmigo va a hablar más que con su esposa" in guia
+    assert "ni bien alguien deja un mensaje, yo pueda responderle" in guia and not g.activa("responder_al_toque")
     assert "a sus pacientes, a las personas que lo llaman por trabajo y también a sus amistades" in guia
     c = cs.Conversacion()
     c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("agenda_manana")

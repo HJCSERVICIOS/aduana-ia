@@ -218,10 +218,12 @@ async function llamar(){ const c = cliente(); if (!c) return alert('Registre un 
 async function avisoYape(){ const c = cliente(); await api('/simulador/yape/aviso', {monto:$('y_monto').value, nombre:$('y_nombre').value || (c && c.nombre)}); await cargar(); }
 async function captura(){ const c = cliente(); if (!c) return; await api('/simulador/yape/captura', {cliente_id:c.id, monto:$('y_monto').value, nombre:$('y_nombre').value}); await cargar(); }
 async function liquidar(codigo){ await api('/secretaria/vendedores/' + codigo + '/liquidar', {}); await cargar(); }
+// Héctor 23:34: «Activo» debe sonar ac-TÍ-vo. La tilde solo va en lo que se manda a la voz, no en lo escrito.
+function paraVoz(t){ return t.replace(/\bActivo\b/g, 'Actívo').replace(/\bactivo\b/g, 'actívo'); }
 function hablar(textos){
   if (!$('cfg_voz').checked || !window.speechSynthesis) return;
   const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach(t => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; speechSynthesis.speak(u); });
+  textos.forEach(t => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25; speechSynthesis.speak(u); });
 }
 function cfgPintar(d){ $('cfg_dialogo').innerHTML = d.map(x => `<div class="msg ${x.de==='cliente'?'cliente':'secretaria'}">${x.de==='cliente'?'👤':'🤖'} ${esc(x.texto)}</div>`).join(''); $('cfg_dialogo').scrollTop = 1e6; }
 async function cfgEmpezar(){ const c = cliente(); if (!c) return alert('Registre un cliente'); if (window.speechSynthesis) speechSynthesis.cancel();
@@ -332,7 +334,7 @@ function vozPintar(){ $('v_dialogo').innerHTML = VOZ.dialogo.map(x => x.de==='si
 function decir(textos, luego){
   if (!window.speechSynthesis || !textos.length) { if (luego) luego(); return; }
   const voces = speechSynthesis.getVoices(), voz = voces.find(v => /es[-_](PE|419|US|MX)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
-  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,'')); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25;
+  textos.forEach((t, i) => { const u = new SpeechSynthesisUtterance(paraVoz(t.replace(/[«»✅❌🚨📞💼⏸️*_]/g,''))); u.lang = voz ? voz.lang : 'es-PE'; if (voz) u.voice = voz; u.rate = 1.25;
     if (i === textos.length - 1 && luego) u.onend = luego; speechSynthesis.speak(u); });
 }
 function vozRecibir(r){ VOZ.dialogo = VOZ.dialogo.concat(r.nuevo.filter(x => x.de !== 'llama')); VOZ.viva = !r.terminada; if (r.id) VOZ.id = r.id; vozPintar();

@@ -53,24 +53,32 @@ HABILIDADES: tuple[Habilidad, ...] = (
               "agendarla yo sola? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
               "y el motivo.", "Agendar {citas}", _agendar),
     Habilidad("enviar_mensajes", "Activo la función para enviar, por orden suya, mensajes a sus contactos: a sus "
-              "{clientes}, a las personas que lo llaman por trabajo y también a sus amistades y su familia. Por "
-              "ejemplo, si un amigo lo llama para la pichanga de mañana, yo le pregunto a usted qué le digo y se lo "
+              "{clientes}, a las personas que {lo} llaman por trabajo y también a sus amistades y su familia. Por "
+              "ejemplo, si un amigo {lo} llama para la pichanga de mañana, yo le pregunto a usted qué le digo y se lo "
               "hago llegar.",
               "Enviar mensajes por orden suya a clientes, amistades y familia", _marcar("enviar_mensajes")),
     Habilidad("filtro", "Activo la función de cortar las llamadas grabadas y los robots de cobranza y de ventas, "
               "que solo le quitan tiempo.",
               "Cortar robots y llamadas grabadas", _marcar("filtro")),
-    Habilidad("empresas", "Activo la función de atender a los bancos, seguros y empresas que lo llamen: les "
-              "pregunto para qué llaman y se lo cuento en su resumen. Si la misma empresa llama varias veces, le "
-              "pregunto a usted qué les digo.",
-              "Atender bancos, seguros y empresas", _marcar("empresas")),
-    Habilidad("pagos", "Yo soy también su recordatoria. Activo la función para recordarle sus pagos de cada mes, "
-              "un día antes, en la mañana: teléfono, internet, luz, pensión de sus hijos y lo que "
-              "usted me diga.",
+    Habilidad("bancos", "Activo la función para atender las llamadas de bancos y financieras: les pregunto para qué "
+              "llaman y se lo cuento en su resumen. Si llaman varias veces, le pregunto a usted qué les digo.",
+              "Atender llamadas de bancos", _marcar("bancos")),
+    Habilidad("seguros", "Activo la función para atender las llamadas de seguros, de la misma manera.",
+              "Atender llamadas de seguros", _marcar("seguros")),
+    Habilidad("empresas", "Activo la función para atender las llamadas de otras empresas o personas que {lo} buscan "
+              "por negocios, y contarle para qué llamaron.",
+              "Atender llamadas de empresas o personas", _marcar("empresas")),
+    Habilidad("pagos", "Yo soy su recordatoria viva: conmigo va a hablar más que con {su_pareja}. Activo la función "
+              "para recordarle sus pagos de cada mes, un día antes, en la mañana: teléfono, internet, luz, pensión "
+              "de sus hijos o cualquier otra actividad o compromiso que usted desee recordar.",
               "Recordarle sus pagos de cada mes", _marcar("pagos")),
     Habilidad("cumpleanos", "Activo la función para recordarle los cumpleaños de sus familiares y amigos, un día "
               "antes y el mismo día. De a pocos le iré pidiendo las fechas.",
               "Recordarle cumpleaños de familia y amigos", _marcar("cumpleanos")),
+    Habilidad("responder_al_toque", "Activo la función para que, ni bien alguien deja un mensaje, yo pueda "
+              "responderle con una nota de voz mía o un mensaje escrito por WhatsApp. Si es no, solo le doy el "
+              "mensaje a usted para que me ordene qué debo responderle.",
+              "Responder al toque a quien deja un mensaje", _marcar("responder_al_toque")),
     Habilidad("aviso_inmediato", "Activo la función para mandarle por WhatsApp, apenas alguien deje un mensaje, "
               "una nota de voz mía con el mensaje. Si no, se lo doy en el resumen de la noche.",
               "Avisarle al instante, con nota de voz", _al_instante),
@@ -123,7 +131,9 @@ def _llenar(texto: str, ficha: Ficha) -> str:
     clientes = "pacientes" if ficha.rubro in ("medico", "psicologo", "odontologo") else "clientes"
     return (texto.replace("{citas}", citas_o_reuniones(ficha)).replace("{una_cita}", una_cita(ficha))
             .replace("{clientes}", clientes).replace("{hora_agenda}", decir_hhmm(ficha.hora_agenda))
-            .replace("{hora_resumen}", decir_hhmm(ficha.hora_resumen)))
+            .replace("{hora_resumen}", decir_hhmm(ficha.hora_resumen))
+            .replace("{su_pareja}", "su esposo" if ficha.genero == "f" else "su esposa")
+            .replace("{lo}", "la" if ficha.genero == "f" else "lo"))
 
 
 def oferta(h: Habilidad, ficha: Ficha) -> str:
@@ -141,8 +151,9 @@ def corto(h: Habilidad, ficha: Ficha) -> str:
 def recordatorio_agenda(ficha: Ficha) -> str:
     """Héctor 22:20: ser REDUNDANTE. Se dice al final de la configuración y se repite en la bienvenida."""
     c = citas_o_reuniones(ficha)
+    from .modelos import una_cita
     como = ("Las agendo yo sola y le aviso." if ficha.agendar == "sola" else
-            f"Cada vez que alguien me pida {c[:-1] if c.endswith('s') else c}, se la consulto para que me confirme "
+            f"Cada vez que alguien me pida {una_cita(ficha)}, se la consulto para que me confirme "
             "la hora, el lugar y el motivo.")
     return (f"Recuerde: yo manejo su agenda, sus {c}, compromisos y llamadas. {como} Para hacerlo bien necesito que "
             "me dé órdenes constantemente; durante el día le voy a preguntar por lo que esté pendiente, por nota de voz.")

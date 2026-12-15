@@ -20,6 +20,20 @@ EMPRESAS = ("BBVA", "BCP", "Interbank", "Scotiabank", "BanBif", "Banco Pichincha
             "Sanitas", "Claro", "Movistar", "Entel", "Bitel", "Win", "DirecTV", "Luz del Sur", "Enel", "Sedapal",
             "Cálidda", "Sunat", "Efectiva", "Crediscotia", "Financiera Oh", "Diners", "American Express")
 VECES_PARA_PREGUNTAR = 3
+SEGUROS = {"Rímac", "Pacífico", "Mapfre", "La Positiva", "Interseguro", "Sanitas"}
+OTRAS = {"Claro", "Movistar", "Entel", "Bitel", "Win", "DirecTV", "Luz del Sur", "Enel", "Sedapal", "Cálidda", "Sunat"}
+
+
+def rubro_empresa(empresa: str) -> str:
+    """'bancos' | 'seguros' | 'empresas': cada uno se activa aparte en la configuración (Héctor 23:34)."""
+    t = _llano(empresa)
+    if empresa in SEGUROS or re.search(r"seguro|asegurador", t):
+        return "seguros"
+    if empresa in OTRAS:
+        return "empresas"
+    if empresa in EMPRESAS or re.search(r"banco|caja|financiera", t):
+        return "bancos"
+    return "empresas"
 
 
 def _llano(t: str) -> str:

@@ -47,6 +47,10 @@ def instrucciones(f: Ficha) -> str:
              "   se las consulte, queda separada y se le avisa por WhatsApp cuando la confirme). Si piden un día u hora fuera del horario, o llaman fuera de\n"
              "   horario, ANÓTALO igual como mensaje con día y hora: el profesional decide.") if f.activa("citas") else (
              "NO agendas citas (el cliente lo apagó): toma el mensaje y di que le confirmarán la cita.")
+    apagados = [n for c, n in (("bancos", "bancos y financieras"), ("seguros", "seguros"),
+                               ("empresas", "otras empresas")) if not f.activa(c)]
+    no_atiende = (f"   {f.profesional} NO atiende llamadas de: {', '.join(apagados)}. Si llaman de ahí, dilo amable, "
+                  "despídete y cuelga sin tomar mensaje.") if apagados else ""
     empresas = "\n".join(
         (f"   Si llaman de {e}: di amable que {f.profesional} no atiende esa llamada, despídete y cuelga."
          if r == "córtales" else f"   Si llaman de {e}: diles «{r}».") for e, r in f.respuestas_empresa.items())
@@ -94,6 +98,7 @@ QUÉ PUEDES HACER:
    se la haces llegar y le respondes por WhatsApp.
    Bancos, seguros y empresas (BBVA, Rímac, Claro…): NO los cortes. Pregunta de qué empresa llaman y para qué,
    en pocas palabras, y toma el mensaje con tomar_mensaje (campo empresa). Sé breve: no más de un minuto.
+{no_atiende}
 {empresas}
 4. Pasar la llamada: {transferir} Usa transferir_al_profesional.
 {pase}

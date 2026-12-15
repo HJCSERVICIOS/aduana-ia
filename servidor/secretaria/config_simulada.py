@@ -129,9 +129,29 @@ class Conversacion:
 def empezar(ficha: Ficha) -> Conversacion:
     c = Conversacion()
     c.dice("secretaria", "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme.")
-    c.dice("secretaria", "Indique su profesión. Si no tiene, diga «no tengo».")
-    c.paso = "profesion"
+    c.dice("secretaria", "¿Cuál es su nombre y apellido?")
+    c.paso = "nombre"
     return c
+
+
+def _ejemplos_profesion(ficha: Ficha) -> str:
+    """Héctor 15-dic 23:34: con ejemplos y en el género de su nombre, para que no suene discriminatorio."""
+    if ficha.genero == "f":
+        return "¿Es usted empresaria, comerciante, ingeniera, arquitecta, médica, abogada, contadora…? O, si no, «ninguna»."
+    return "¿Es usted empresario, comerciante, ingeniero, arquitecto, médico, abogado, contador…? O, si no, «ninguna»."
+
+
+def _femenino_libre(p: str) -> str:
+    """'enfermero' → 'enfermera', 'profesor' → 'profesora'; 'comerciante', 'dentista' quedan igual."""
+    palabras = p.split()
+    if not palabras:
+        return p
+    w = palabras[0]
+    if w.endswith("o"):
+        w = w[:-1] + "a"
+    elif w.endswith("or"):
+        w += "a"
+    return " ".join([w] + palabras[1:])
 
 
 def _ofrecer(c: Conversacion, ficha: Ficha):
@@ -159,15 +179,18 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     if c.paso == "profesion":
         p = leer_profesion_libre(texto)
         if not p:
-            c.dice("secretaria", "Disculpe, no le entendí. Dígame su profesión, o «no tengo».")
+            c.dice("secretaria", "Disculpe, no le entendí. " + _ejemplos_profesion(ficha))
             return c
-        clave, gen, nombre_prof = p
-        configuracion.elegir_trato(ficha, profesion=clave, genero=gen or None)
+        clave, _, nombre_prof = p
+        # el género lo da su nombre (María → ingeniera), no la palabra que dijo
+        if ficha.genero == "f":
+            nombre_prof = _FEMENINO.get(clave, "") if clave != "otro" else _femenino_libre(nombre_prof)
+        elif clave != "otro":
+            nombre_prof = PROFESIONES.get(clave, nombre_prof)
+        configuracion.elegir_trato(ficha, profesion=clave, genero=ficha.genero)
         ficha.profesion = nombre_prof
-        c.dice("secretaria", (f"Perfecto, anotado: {nombre_prof}." if nombre_prof else "Perfecto, anotado: sin profesión.")
-               + " ¿Cuál es su nombre?")
-        c.paso = "nombre"
-        return c
+        c.dice("secretaria", f"Perfecto, anotado: {nombre_prof}." if nombre_prof else "Perfecto, anotado.")
+        return _preguntar_trato(c, ficha)
     if c.paso == "nombre":
         nombre = leer_nombre(texto)
         if not nombre:
@@ -198,7 +221,11 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.dice("secretaria", "Disculpe. Dígame su nombre y apellido otra vez, por favor.")
             c.paso = "nombre"
             return c
-        return _preguntar_trato(c, ficha)
+        from .llamada_simulada import senor_o_senora
+        ficha.genero = "f" if senor_o_senora(ficha.nombre) == "señora" else "m"
+        c.dice("secretaria", "Excelente. " + _ejemplos_profesion(ficha))
+        c.paso = "profesion"
+        return c
     if c.paso == "trato":
         elegido = leer_trato(texto, ficha) or texto
         try:
@@ -397,7 +424,11 @@ def _confirmar_nombre(c: Conversacion, ficha: Ficha) -> Conversacion:
 
 
 def _preguntar_trato(c: Conversacion, ficha: Ficha) -> Conversacion:
-    c.dice("secretaria", "¿Cómo quiere que se le denomine? Por ejemplo: doctor, ingeniero, licenciada, señor, "
-                         "señora, o solo su nombre.")
+    titulo = (ficha.profesion + ", ") if ficha.profesion and len(ficha.profesion.split()) == 1 else ""
+    if ficha.genero == "f":
+        ej = f"{titulo}doctora, licenciada, señora, señorita"
+    else:
+        ej = f"{titulo}doctor, licenciado, señor"
+    c.dice("secretaria", f"¿Cómo quiere que se le denomine? Por ejemplo: {ej}, o solo su nombre.")
     c.paso = "trato"
     return c

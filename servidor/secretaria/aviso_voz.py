@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime
@@ -67,7 +68,9 @@ async def sintetizar(texto: str) -> str:
     try:
         p = await asyncio.create_subprocess_exec("piper", "--model", VOZ_PIPER, "--output_file", base + ".wav",
                                                  stdin=asyncio.subprocess.PIPE)
-        await asyncio.wait_for(p.communicate(texto.encode()), timeout=30)
+        # «Activo la función…»: la tilde solo para la voz, para que suene ac-TÍ-vo (lo escrito va sin tilde)
+        para_voz = re.sub(r"\b([Aa])ctivo\b", r"\1ctívo", texto)
+        await asyncio.wait_for(p.communicate(para_voz.encode()), timeout=30)
         f = await asyncio.create_subprocess_exec("ffmpeg", "-y", "-loglevel", "error", "-i", base + ".wav",
                                                  "-c:a", "libopus", "-b:a", "24k", base + ".ogg")
         await asyncio.wait_for(f.wait(), timeout=30)

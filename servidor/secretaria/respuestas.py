@@ -81,6 +81,7 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     empresa = pagos_mes.empresa_de(f"{nombre} {mensaje}")
     if empresa:
         return await _anotar_empresa(lib, avisos, f, empresa, numero, mensaje, ahora)
+    await acuse(lib, avisos, f, nombre, numero, ahora)
     if not tiene_pregunta(mensaje):
         oferta = ofrecer_recordatorio(f, mensaje, nombre)   # "los 12 la pensión de los chicos" → ¿le recuerdo el 11?
         if not oferta:
@@ -104,6 +105,23 @@ async def anotar(lib, avisos, f: Ficha, nombre: str, numero: str, mensaje: str, 
     return True
 
 
+async def acuse(lib, avisos, f: Ficha, nombre: str, numero: str, ahora: datetime) -> bool:
+    """Función «responder al toque» (Héctor 23:34; apagada hasta que diga sí): a quien dejó un mensaje le llega
+    al instante "recibí su mensaje y ya se lo pasé". Va escrito: el primer mensaje a un número que no nos
+    escribió tiene que ser plantilla, y las plantillas no llevan audio. Se cobra como plantilla (40 s)."""
+    if not numero or not f.activa("responder_al_toque") or not f.activa("enviar_mensajes"):
+        return False
+    from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP
+    quien = (f.profesional or f.nombre).removeprefix("el ").removeprefix("la ")
+    texto = (f"{_saludo_hora(ahora)}, {la_persona(nombre)}. Le escribe la secretaria virtual {de_quien(f)}: recibí su "
+             f"mensaje y ya se lo pasé a {quien}. Apenas me indique, le respondo.")
+    await minutos.cobrar_lectura(lib, f, texto, ahora, f"WhatsApp a {nombre} (recibí su mensaje)",
+                                 SEGUNDOS_PLANTILLA_WHATSAPP)
+    await avisos.enviar("secretaria_aviso_whatsapp", {"cliente_id": f.cliente_id, "numero": numero, "nombre": nombre,
+                                                      "texto": texto, "plantilla": True, "no_responder": True})
+    return True
+
+
 async def _mandar_pregunta(lib, avisos, f: Ficha, nombre: str, numero: str, texto: str, ahora: datetime):
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP, ventana_abierta
     extra = 0 if ventana_abierta(f, ahora) else SEGUNDOS_PLANTILLA_WHATSAPP
@@ -120,7 +138,7 @@ async def _anotar_empresa(lib, avisos, f: Ficha, empresa: str, numero: str, mens
     se le pregunta qué decirles («córtales» o, por ejemplo, «que pago el 14 de cada mes»)."""
     from datetime import timedelta
     from . import pagos_mes
-    if not f.activa("empresas") or empresa in f.respuestas_empresa or \
+    if not f.activa(pagos_mes.rubro_empresa(empresa)) or empresa in f.respuestas_empresa or \
             any(x.get("empresa") and x["nombre"] == empresa for x in f.por_responder):
         return False
     veces = sum(1 for x in await lib.llamadas_desde(f.cliente_id, ahora - timedelta(days=30))

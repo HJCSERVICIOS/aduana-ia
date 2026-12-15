@@ -128,7 +128,8 @@ class Ficha:
         return ahora >= datetime.fromisoformat(self.prueba_desde) + timedelta(days=p["dias"])
 
     def activa(self, habilidad: str) -> bool:
-        return self.habilidades.get(habilidad, True)
+        # lo que cuesta mensajes a terceros sin que él lo pida queda apagado hasta que diga sí
+        return self.habilidades.get(habilidad, habilidad not in APAGADAS_POR_DEFECTO)
 
     def tiene(self, producto: str) -> bool:
         return producto in self.productos
@@ -161,6 +162,9 @@ class Cita:
     telefono: str = ""
     motivo: str = ""
     id: str = ""
+
+
+APAGADAS_POR_DEFECTO = {"responder_al_toque"}
 
 
 def una_cita(ficha: "Ficha") -> str:
