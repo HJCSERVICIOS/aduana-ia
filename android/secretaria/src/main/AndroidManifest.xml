@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Para instalar sus propias actualizaciones (ya que no estamos en Play Store) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- allowBackup=false: los datos de pacientes no se copian a backups ni a otro celular.
+         networkSecurityConfig: solo HTTPS y solo certificados del sistema. -->
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/sin_respaldo"
+        android:networkSecurityConfig="@xml/red_segura"
+        android:usesCleartextTraffic="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Secretaria">
+
+        <activity
+            android:name=".EntrarActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".InicioActivity" android:exported="false" />
+
+        <!-- Recibe el resultado del instalador de actualizaciones -->
+        <receiver android:name=".Actualizador$Resultado" android:exported="false" />
+    </application>
+</manifest>

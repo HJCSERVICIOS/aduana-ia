@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descargar Secretaria VIP</title>
+<meta property="og:title" content="Secretaria VIP: descargue su app">
+<meta property="og:description" content="Descarga segura desde nuestra página oficial.">
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f6f3ee; color: #222; }
+  main { max-width: 520px; margin: 0 auto; padding: 24px 18px 40px; }
+  h1 { font-size: 1.5rem; margin: 0 0 6px; }
+  .boton { display: block; text-align: center; background: #1e6b52; color: #fff; text-decoration: none;
+           font-size: 1.25rem; font-weight: 700; padding: 18px; border-radius: 14px; margin: 20px 0; }
+  ol { padding-left: 1.2rem; line-height: 1.55; }
+  li { margin-bottom: 10px; }
+  .aviso { background: #fff7e0; border-left: 4px solid #e0a526; padding: 10px 12px; border-radius: 8px; }
+  .huella { font-family: ui-monospace, monospace; font-size: .75rem; word-break: break-all; color: #555; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Secretaria VIP</h1>
+  <p>Su secretaria virtual en el celular. Versión <b id="version">…</b></p>
+
+  <a class="boton" href="secretaria-vip.apk">Descargar la app</a>
+
+  <h2>Cómo instalarla (una sola vez)</h2>
+  <ol>
+    <li>Toque <b>Descargar la app</b>. Si el celular pregunta, toque <b>Descargar de todas formas</b>.</li>
+    <li>Cuando termine, toque <b>Abrir</b>.</li>
+    <li>Si dice <i>«Por tu seguridad, no puedes instalar apps desconocidas»</i>, toque <b>Configuración</b>
+        y active <b>Permitir de esta fuente</b>. Luego vuelva con la flecha de atrás.</li>
+    <li>Toque <b>Instalar</b>. Si aparece Play Protect, toque <b>Más detalles</b> y luego <b>Instalar de todas formas</b>.</li>
+    <li>Abra la app, escriba su celular y el código de 6 números que le llega por WhatsApp. Listo.</li>
+  </ol>
+
+  <p class="aviso">Descárguela <b>solo desde esta página</b>. Si alguien le manda el archivo directamente por
+  WhatsApp, no lo abra: podría estar alterado. Nunca le pediremos su código por llamada ni por mensaje.</p>
+
+  <p class="huella">Huella de nuestra firma (SHA-256):<br><span id="firma">…</span></p>
+</main>
+<script>
+  fetch("version").then(r => r.ok ? r.json() : null).then(v => {
+    if (!v) return;
+    document.getElementById("version").textContent = v.version_nombre || "";
+    document.getElementById("firma").textContent = v.firma_sha256 || "";
+  }).catch(() => {});
+</script>
+</body>
+</html>

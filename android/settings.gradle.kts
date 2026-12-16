@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "AduanaIA"
 include(":app")
+include(":secretaria")   // Secretaria VIP: APK fuera de Play Store (docs/seguridad-apk.md)

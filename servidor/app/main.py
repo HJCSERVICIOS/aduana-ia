@@ -30,6 +30,7 @@ from .portero import Medicion, armar_escena, contador_troleos, decidir, para_pla
 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
+from secretaria.api_app import crear_router as router_app
 from secretaria.libreta import crear_libreta
 from secretaria.modelos import LlamadaDia
 from secretaria.resumen import programador as programador_secretaria
@@ -172,6 +173,7 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
 
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
+api.include_router(router_app(estado))
 
 
 async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una_llamada):
