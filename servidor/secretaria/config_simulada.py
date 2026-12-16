@@ -216,6 +216,7 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         c.dice("secretaria", "Disculpe, lo corrijo. " + pregunta)
         return c
     pregunta = next((d["texto"] for d in reversed(c.dialogo) if d["de"] == "secretaria"), "")
+    pregunta = pregunta.removeprefix("Disculpe, lo corrijo. ")
     c.historial.append((c.paso, c.i, c.j, list(c.bloques), copy.deepcopy(vars(ficha)), pregunta))
     return _responder(c, ficha, texto)
 

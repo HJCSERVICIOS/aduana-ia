@@ -1733,3 +1733,5 @@ def test_se_equivoco_vuelve_a_la_pregunta_anterior():
     assert c.dialogo[-1]["texto"].startswith("Disculpe, lo corrijo. ¿Cuál es su especialidad?") and f.especialidad == ""
     cs.responder(c, f, "de sistemas")
     assert f.especialidad == "de sistemas" and c.paso == "trato"
+    cs.responder(c, f, "me equivoqué")                 # la frase que usará Héctor
+    assert c.dialogo[-1]["texto"].startswith("Disculpe, lo corrijo. ¿Cuál es su especialidad?")
