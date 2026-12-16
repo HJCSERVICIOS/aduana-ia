@@ -84,5 +84,11 @@ class Config:
     # Cuando exista la app: enlace de Play Store; el enlace «Recomiéndame» llevará ahí (Héctor 23:42)
     secretaria_url_descarga: str = os.getenv("SECRETARIA_URL_DESCARGA", "")
 
+    # App de Secretaria VIP fuera de Play Store (docs/seguridad-apk.md).
+    # Carpeta con secretaria-vip.apk y version.json (los deja herramientas/publicar_apk.sh).
+    descargas_dir: str = os.getenv("DESCARGAS_DIR", "descargas")
+    # Secreto del servidor para guardar los códigos de WhatsApp solo como huella (32+ caracteres).
+    app_pimienta: str = os.getenv("APP_PIMIENTA", "")
+
 
 config = Config()

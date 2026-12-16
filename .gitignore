@@ -11,3 +11,8 @@ android/local.properties
 logs/
 servidor/buzon/
 servidor/privado/
+servidor/descargas/
+android/secretaria/build/
+android/keystore.properties
+*.jks
+*.keystore
