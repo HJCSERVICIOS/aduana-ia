@@ -1,0 +1,832 @@
+"""Rutas HTTP de la Secretaria VIP (se suman a la API de Aduana, mismo puerto 8080).
+
+- /secretaria/whatsapp : n8n reenvía aquí lo que el profesional escribe por WhatsApp.
+- /secretaria/recados  : la app o un panel crean, listan y borran recados.
+- /secretaria/fichas   : alta y cambios de la ficha del cliente (lo usa el vendedor).
+- /secretaria/movil    : solo Asterisk (local), para transferir al profesional.
+"""
+
+from __future__ import annotations
+
+import re
+
+from dataclasses import asdict
+from datetime import datetime
+
+from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel
+
+from app.almacen import normalizar
+from app.config import config
+
+from . import asistente, aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
+from .pagos import aplicar_pago
+from .libreta import LIMA, mismo_nombre, nombre_completo
+from .ordenes import aplicar
+from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
+from .modelos import PLANES, RECARGAS, Ficha, Recado
+from .whatsapp import interpretar
+
+MAX_TEXTO = 500
+MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
+TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
+
+
+class NuevoRecado(BaseModel):
+    cliente_id: str
+    para_nombre: str
+    texto: str
+    para_numero: str = ""
+    clave: str = ""
+    vence: datetime | None = None
+
+class Mensaje(BaseModel):
+    cliente_id: str
+    texto: str
+
+
+class Recarga(BaseModel):
+    cliente_id: str
+    paquete: str
+
+
+class NuevoVendedor(BaseModel):
+    codigo: str
+    nombre: str
+    celular: str = ""
+    trato: str = ""
+
+
+class OrdenVoz(BaseModel):
+    cliente_id: str
+    texto: str   # la nota de voz del jefe ya pasada a texto
+
+
+class MensajeVendedor(BaseModel):
+    celular: str
+    texto: str
+
+
+class AvisoYape(BaseModel):
+    """Lo que reenvía la app "Notification Forwarder" del celular de cobro (o n8n con 'texto')."""
+    model_config = {"extra": "ignore", "populate_by_name": True}
+    texto: str = ""   # "Juan Guevara te envió un pago por S/ 75.90"
+    title: str = ""
+    notification_title: str = ""
+    text: str = ""
+    notification_text: str = ""
+    bigText: str = ""
+    message: str = ""
+    package: str = ""
+    packageName: str = ""
+    timestamp_ms: int = 0
+    postTime: int = 0
+
+    def todo(self) -> tuple[str, str, str]:
+        titulo = self.notification_title or self.title
+        cuerpo = self.texto or self.notification_text or self.bigText or self.text or self.message
+        return titulo, cuerpo, self.package or self.packageName
+
+
+class Pago(BaseModel):
+    cliente_id: str = ""  # si no se sabe, se busca por el celular del Yape o el nombre
+    yape_celular: str = ""
+    yape_nombre: str = ""
+    monto: float          # lo que pagó por Yape, con IGV
+    plan: str = ""        # su plan VIP, o vacío si es una recarga
+    recarga: str = ""     # "30" | "60"
+    operacion: str = ""   # número de operación de Yape (para no contar dos veces el mismo pago)
+
+
+class _SinAvisos:
+    async def enviar(self, evento: str, datos: dict):
+        pass
+
+
+def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
+    """estado["libreta"] la pone main.py al arrancar."""
+    r = APIRouter(prefix="/secretaria")
+
+    def libreta():
+        if estado.get("libreta") is None:
+            raise HTTPException(503, "Secretaria apagada")
+        return estado["libreta"]
+
+    def avisos():
+        return estado.get("avisos") or _SinAvisos()
+
+    async def ficha_o_404(cliente_id: str) -> Ficha:
+        f = await libreta().ficha(cliente_id)
+        if not f:
+            raise HTTPException(404, "Cliente sin ficha de Secretaria")
+        return f
+
+    @r.post("/recados")
+    async def crear(c: NuevoRecado, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        await ficha_o_404(c.cliente_id)
+        if len(c.texto) > MAX_TEXTO:
+            raise HTTPException(400, f"Recado de máximo {MAX_TEXTO} letras")
+        rec = await libreta().crear_recado(Recado(id="", **c.model_dump()))
+        return {"ok": True, "id": rec.id}
+
+    @r.get("/recados")
+    async def listar(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        return [asdict(x) for x in await libreta().recados(cliente_id)]
+
+    @r.delete("/recados/{recado_id}")
+    async def borrar(recado_id: str, cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        if not await libreta().borrar_recado(cliente_id, recado_id):
+            raise HTTPException(404, "No existe")
+        return {"ok": True}
+
+    @r.post("/fichas")
+    async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
+        """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
+        autorizar(x_token)
+        await _registrar(f)
+        return {"ok": True}
+
+    async def _registrar(f: dict) -> Ficha:
+        f = {"profesional": "", **f}
+        try:
+            ficha = Ficha(**{k: v for k, v in f.items() if k in Ficha.__dataclass_fields__})
+            if ficha.nombre:
+                tratamiento.aplicar(ficha, tratamiento=ficha.tratamiento or "nombre", profesion=ficha.rubro)
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"Ficha incompleta o trato inválido: {e}")
+        if not ficha.profesional:
+            raise HTTPException(400, "Falta el nombre del cliente")
+        if ficha.plan not in PLANES:
+            raise HTTPException(400, f"Plan desconocido. Opciones: {list(PLANES)}")
+        if ficha.vendedor:   # el código que le dio su vendedor (visitador médico, etc.)
+            try:
+                ficha.vendedor = comisiones.codigo_valido(ficha.vendedor)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            v = await libreta().vendedor(ficha.vendedor)
+            if not v or not v.activo:
+                raise HTTPException(400, "Ese código de vendedor no existe")
+        if PLANES[ficha.plan].get("prueba"):
+            # Una sola prueba gratis por doctor: nombre + DNI (Héctor 15-dic 8:31).
+            ficha.dni = "".join(c for c in ficha.dni if c.isdigit())
+            if len(ficha.dni) != 8 or not ficha.nombre:
+                raise HTTPException(400, "Para la prueba gratis hacen falta nombre y DNI (8 números)")
+            otro = await libreta().ficha_por_dni(ficha.dni)
+            if otro and otro.cliente_id != ficha.cliente_id:
+                raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
+            if not ficha.prueba_desde:
+                ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
+        nueva = await libreta().ficha(ficha.cliente_id) is None
+        await libreta().guardar_ficha(ficha)
+        if nueva:   # la primera imagen que recibe: su secretaria y los 3 pasos para empezar
+            await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
+                ficha, config.secretaria_numero or "", aviso_voz.vocativo(ficha, inicio=False)))
+        return ficha
+
+    @r.post("/vendedor/whatsapp")
+    async def whatsapp_vendedor(m: MensajeVendedor, x_token: str | None = Header(default=None)):
+        """n8n reenvía lo que un VENDEDOR escribe desde su celular: «alta ...», «mi cuenta», «ayuda»."""
+        autorizar(x_token)
+        from . import vendedor_whatsapp as vw
+        cel = normalizar(m.celular)
+        v = next((x for x in await libreta().todos_los_vendedores() if x.activo and normalizar(x.celular) == cel), None)
+        if not v:
+            return {"respuesta": "Este celular no está registrado como vendedor de Secretaria VIP."}
+        t = m.texto.strip()
+        bajo = t.lower()
+        if re.match(r"^(alta|registrar|registro)\b", bajo):
+            a = vw.leer_alta(t)
+            if isinstance(a, str):
+                return {"respuesta": a}
+            if await libreta().ficha("cli-" + a.celular):
+                return {"respuesta": f"El celular {a.celular} ya tiene Secretaria VIP. Si es otro cliente, revise el número."}
+            try:
+                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo))
+            except HTTPException as e:
+                return {"respuesta": f"No pude registrarlo: {e.detail}"}
+            fin = cobro.fin_prueba(ficha)
+            return {"respuesta": f"✅ Listo, registré a {cobro.trato_tarjeta(ficha)} con su prueba gratis hasta el "
+                                 f"{fin.strftime('%d/%m') if fin else '—'}. Ya le llegó la bienvenida a su WhatsApp "
+                                 f"({ficha.movil}). Pídale que active el desvío y que escriba «configurar»."}
+        if "cuenta" in bajo:
+            c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
+            filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
+            return {"respuesta": comisiones.texto_cuenta(c) + "\n\n" + comisiones.texto_estado_clientes(filas)}
+        if re.search(r"clientes|cobrar|deben|pagos", bajo):
+            filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
+            return {"respuesta": comisiones.texto_estado_clientes(filas)}
+        return {"respuesta": vw.AYUDA}
+
+    @r.post("/nuevo/whatsapp")
+    async def whatsapp_nuevo(m: MensajeVendedor, x_token: str | None = Header(default=None)):
+        """n8n manda aquí lo que escribe un número que no es cliente ni vendedor: el amigo recomendado que
+        se registra solo (Héctor 23:37), sin vendedor. «Me la recomendó Juan (R1A2B3)» → pide sus datos →
+        «Ana Ríos, arquitecta, 41234567» → prueba gratis y bienvenida."""
+        autorizar(x_token)
+        from . import referidos
+        from . import vendedor_whatsapp as vw
+        cel = normalizar(m.celular)[-9:]
+        if await libreta().ficha("cli-" + cel):
+            return {"respuesta": "Este celular ya tiene Secretaria VIP. Escríbale a su secretaria desde aquí mismo."}
+        espera = estado.setdefault("_nuevos", {})
+        cod = referidos.leer_codigo(m.texto)
+        if cod:
+            espera[cel] = cod
+        datos = re.sub(r"(?i)^.*?\)\.?", "", m.texto) if cod else m.texto
+        a = vw.leer_alta(f"alta {datos} {cel}")
+        if isinstance(a, str):
+            return {"respuesta": "¡Hola! Soy Secretaria VIP 😊. Para darle su semana de prueba gratis, escríbame su "
+                                 "nombre y apellido, su profesión (o «ninguna») y su DNI. Ejemplo: «Ana Ríos, "
+                                 "arquitecta, 41234567»."}
+        quien = None
+        if espera.get(cel):
+            quien = next((f for f in await libreta().todas_las_fichas() if referidos.codigo(f) == espera[cel]), None)
+        datos_ficha = vw.ficha_de_alta(a, "")
+        datos_ficha["referido_por"] = quien.cliente_id if quien else ""
+        try:
+            ficha = await _registrar(datos_ficha)
+        except HTTPException as e:
+            return {"respuesta": f"No pude registrarlo: {e.detail}"}
+        espera.pop(cel, None)
+        if quien:   # mañana le llega su beso o su rosa virtual (Héctor 23:39)
+            from datetime import timedelta
+            quien.regalo_pendiente = {"dia": (datetime.now(LIMA).date() + timedelta(days=1)).isoformat(),
+                                      "amigo": ficha.nombre}
+            await libreta().guardar_ficha(quien)
+        fin = cobro.fin_prueba(ficha)
+        return {"respuesta": f"✅ Listo, {cobro.trato_tarjeta(ficha)}: su prueba gratis va hasta el "
+                             f"{fin.strftime('%d/%m') if fin else '—'}. En un momento le llega mi bienvenida."}
+
+    @r.get("/bienvenida/{cliente_id}.png")
+    async def tarjeta_bienvenida(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        return Response(bienvenida.tarjeta_png(ficha, config.secretaria_numero or ""), media_type="image/png")
+
+    @r.get("/recomiendame.png")
+    async def imagen_recomiendame():
+        """Pública: la misma imagen neutra para todos (sin datos de nadie). WhatsApp la usa en la vista previa."""
+        from .tarjeta_yape import tarjeta_recomiendame
+        return Response(tarjeta_recomiendame(), media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+    @r.get("/r/{cod}")
+    async def enlace_recomendacion(cod: str):
+        """Pública: el enlace corto que reenvía el cliente. Hoy lleva al WhatsApp de la empresa con su código;
+        con SECRETARIA_URL_DESCARGA (la app en Play Store) lleva a la descarga."""
+        from fastapi.responses import HTMLResponse
+        from . import referidos
+        cod = referidos.leer_codigo(cod)
+        if not cod:
+            raise HTTPException(404)
+        quien = next((f for f in await libreta().todas_las_fichas() if referidos.codigo(f) == cod), None)
+        nombre = (quien.nombre or quien.negocio).split()[0] if quien else ""   # solo el nombre de pila
+        ir = referidos.destino(cod, nombre, config.secretaria_whatsapp, config.secretaria_url_descarga)
+        img = f"{config.secretaria_url_publica.rstrip('/')}/secretaria/recomiendame.png"
+        return HTMLResponse(referidos.pagina_corta(ir, img))
+
+    @r.get("/ordenes/{cliente_id}/tarjeta.png")
+    async def tarjeta_ordenes(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La tarjetita «Darle órdenes a su secretaria» con el trato del cliente."""
+        from .tarjeta_yape import tarjeta_ordenes as armar
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        return Response(armar(cobro.trato_tarjeta(ficha)), media_type="image/png")
+
+    @r.get("/minutos")
+    async def ver_minutos(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        s = await minutos.saldo(libreta(), await ficha_o_404(cliente_id))
+        return {"usados_min": s.usados_s // 60, "plan_min": s.plan_s // 60, "quedan_min": s.queda_s // 60}
+
+    # ---------- vendedores y pagos ----------
+    @r.post("/vendedores")
+    async def crear_vendedor(v: NuevoVendedor, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        try:
+            codigo = comisiones.codigo_valido(v.codigo)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if await libreta().vendedor(codigo):
+            raise HTTPException(409, "Ese código ya existe")
+        await libreta().guardar_vendedor(comisiones.Vendedor(codigo, v.nombre.strip(), v.celular, trato=v.trato))
+        return {"ok": True, "codigo": codigo}
+
+    @r.get("/vendedores/{codigo}/cuenta")
+    async def cuenta_vendedor(codigo: str, mes: str | None = None, x_token: str | None = Header(default=None)):
+        """Lo que ve el vendedor: sus doctores, planes y comisiones. Nunca llamadas ni recados."""
+        autorizar(x_token)
+        v = await libreta().vendedor(comisiones.codigo_valido(codigo))
+        if not v:
+            raise HTTPException(404, "No existe ese vendedor")
+        c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, mes or datetime.now(LIMA).strftime("%Y-%m"))
+        return {**c, "texto": comisiones.texto_cuenta(c)}
+
+    @r.post("/pagos")
+    async def pago_confirmado(pg: Pago, x_token: str | None = Header(default=None)):
+        """Quien revisa el Yape de la empresa confirma el pago: activa el plan o la recarga y calcula comisiones."""
+        autorizar(x_token)
+        if pg.recarga and pg.recarga not in RECARGAS:
+            raise HTTPException(400, f"Recarga desconocida. Hay: {list(RECARGAS)}")
+        if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
+            raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
+        lib = libreta()
+        if not pg.cliente_id:   # ¿quién pagó? por celular o por nombre y apellido
+            hallados = cobro.identificar(await lib.todas_las_fichas(), celular=pg.yape_celular, nombre=pg.yape_nombre)
+            if len(hallados) != 1:
+                raise HTTPException(409 if hallados else 404, {
+                    "error": "Hay varios doctores que calzan; elija uno" if hallados else "No encontré a ese doctor",
+                    "candidatos": [{"cliente_id": f.cliente_id, "nombre": f.nombre, "negocio": f.negocio}
+                                   for f in hallados]})
+            pg.cliente_id = hallados[0].cliente_id
+        ficha = await ficha_o_404(pg.cliente_id)
+        if pg.operacion and await lib.pago_existe(pg.operacion):
+            raise HTTPException(409, "Ese pago de Yape ya se registró")
+        return await aplicar_pago(lib, avisos(), ficha, plan=pg.plan, recarga=pg.recarga, monto=pg.monto,
+                                  operacion=pg.operacion, ahora=datetime.now(LIMA))
+
+    @r.get("/cobro/{cliente_id}/tarjeta.png")
+    async def tarjeta_cobro(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La imagen del Yape con el nombre y el monto de este doctor (n8n la manda por WhatsApp)."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        pedido = await libreta().cobro_reciente(cliente_id)   # lo último que se le pidió (plan o recarga)
+        if not pedido and PLANES[ficha.plan].get("prueba"):
+            raise HTTPException(400, "Está en prueba gratis y aún no eligió plan: no hay nada que cobrar")
+        try:
+            png = cobro.tarjeta_png(ficha, pedido)
+        except FileNotFoundError as e:
+            raise HTTPException(503, str(e))
+        return Response(png, media_type="image/png")
+
+    @r.get("/pago/{cliente_id}/confirmacion.png")
+    async def tarjeta_confirmacion(cliente_id: str, x_token: str | None = Header(default=None)):
+        """La imagen de 'pago confirmado' del último pago de este doctor."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        up = ficha.ultimo_pago or {}
+        if not up.get("monto"):
+            raise HTTPException(404, "Este doctor aún no tiene pagos")
+        rec = up.get("recarga") or ""
+        quedan = (await minutos.saldo(libreta(), ficha)).queda_s if rec else 0
+        png = cobro.confirmacion_png(ficha, float(up["monto"]), RECARGAS[rec]["minutos"] if rec in RECARGAS else 0,
+                                     quedan)
+        return Response(png, media_type="image/png")
+
+    # ---------- Yape conciliado solo (yape.py) ----------
+    @r.post("/yape/aviso")
+    async def aviso_yape(a: AvisoYape, k: str = "", x_token: str | None = Header(default=None),
+                         x_api_key: str | None = Header(default=None), authorization: str | None = Header(default=None),
+                         x_notification_event_id: str | None = Header(default=None),
+                         x_notification_package: str | None = Header(default=None)):
+        """El celular de cobro de la empresa reenvía aquí cada aviso de Yape/Plin (Notification Forwarder,
+        como en Dark Kitchen). Se guarda una sola vez y se cruza con las capturas de los doctores."""
+        bearer = (authorization or "").removeprefix("Bearer ").strip() if authorization else ""
+        autorizar(x_token or x_api_key or bearer or k or None)
+        titulo, cuerpo, paquete = a.todo()
+        paquete = paquete or x_notification_package or ""
+        ms = a.timestamp_ms or a.postTime
+        cuando = datetime.fromtimestamp(ms / 1000, LIMA) if ms else datetime.now(LIMA)
+        texto = f"{titulo}. {cuerpo}" if titulo and titulo not in cuerpo else cuerpo
+        id_evento = ("av-" + re.sub(r"[^\w-]", "", x_notification_event_id)[:40]) if x_notification_event_id \
+            else yape.id_de_aviso(paquete, titulo, cuerpo, cuando)
+        y = yape.leer_aviso(texto, cuando, id_evento)
+        if not y:
+            return {"ok": True, "ignorado": True}   # no es plata que entra (te pide, promo...) o no hay monto
+        lib = libreta()
+        if not await lib.guardar_yapeo(y):
+            return {"ok": True, "repetido": True}
+        hechos = await _conciliar()
+        return {"ok": True, "monto": y.monto, "nombre": y.nombre, "conciliados": hechos}
+
+    @r.post("/yape/captura")
+    async def captura_yape(req: Request, celular: str, x_token: str | None = Header(default=None)):
+        """n8n manda la captura que el doctor envió por WhatsApp (cuerpo = imagen) y el celular que la mandó."""
+        autorizar(x_token)
+        tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
+        if tipo not in ("image/jpeg", "image/png", "image/webp"):
+            raise HTTPException(415, "Mande la captura como imagen")
+        imagen = await req.body()
+        if not imagen or len(imagen) > MAX_AUDIO:
+            raise HTTPException(413, "Imagen vacía o muy grande")
+        lib = libreta()
+        hallados = cobro.identificar(await lib.todas_las_fichas(), celular=normalizar(celular))
+        if len(hallados) != 1:
+            return {"respuesta": "Recibí su captura. No encuentro su celular entre nuestros clientes; "
+                                 "una persona la revisará y le escribirá."}
+        if not config.google_api_key:
+            raise HTTPException(503, "Falta GOOGLE_API_KEY para leer la captura")
+        y = await yape.leer_captura(config.google_api_key, imagen, tipo, voz.MODELO_TEXTO, datetime.now(LIMA))
+        if not y:
+            return {"respuesta": "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"}
+        y.celular = normalizar(celular)
+        await lib.guardar_yapeo(y)
+        hechos = await _conciliar()
+        if hechos:
+            return {"respuesta": hechos[0]["al_doctor"]}
+        return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
+
+    async def _conciliar() -> list[dict]:
+        """Cruza cada captura pendiente con un aviso de Yape. Lo que calza se activa solo; lo demás espera."""
+        lib, hechos = libreta(), []
+        avisos_yape = await lib.yapeos_pendientes("aviso")
+        for cap in await lib.yapeos_pendientes("captura"):
+            hallados = cobro.identificar(await lib.todas_las_fichas(), celular=cap.celular)
+            if len(hallados) != 1:
+                continue
+            ficha = hallados[0]
+            # El cobro que le mandamos (código interno + monto, ligado a su celular) dice qué compró.
+            pedido = await lib.cobro_pendiente(ficha.cliente_id, cap.monto)
+            aviso = next((a for a in avisos_yape if yape.calza(cap, a, por_monto=bool(pedido))), None)
+            compra = cobro.concepto(pedido) if pedido else yape.que_pago(ficha, cap.monto)
+            if not aviso:
+                continue
+            operacion = cap.operacion or aviso.operacion or aviso.id
+            # Con cobro pendiente basta celular + monto + aviso; sin él, también debe calzar el nombre.
+            if not compra or (not pedido and not yape.nombre_calza(ficha, aviso)) or await lib.pago_existe(operacion):
+                # paga otra persona o el monto no es de un plan: lo confirma una persona
+                await avisos().enviar("secretaria_yape_por_revisar", {
+                    "cliente_id": ficha.cliente_id, "monto": cap.monto, "nombre_yape": aviso.nombre,
+                    "doctor": ficha.nombre})
+                cap.usado = aviso.usado = True
+                await lib.marcar_yapeo_usado(cap)
+                await lib.marcar_yapeo_usado(aviso)
+                continue
+            cap.usado = aviso.usado = True
+            await lib.marcar_yapeo_usado(cap)
+            await lib.marcar_yapeo_usado(aviso)
+            if pedido:
+                await lib.marcar_cobro_pagado(pedido)
+            tipo, cual = compra
+            hechos.append(await aplicar_pago(lib, avisos(), ficha, plan=cual if tipo == "plan" else "",
+                                             recarga=cual if tipo == "recarga" else "", monto=cap.monto,
+                                             operacion=operacion, ahora=datetime.now(LIMA)))
+        return hechos
+
+    estado["conciliar"] = _conciliar   # el simulador lo usa tras una captura escrita a mano
+
+    @r.get("/vendedores/{codigo}/por-pagar")
+    async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
+        """Lo que ya toca pagarle por Yape al vendedor (bonos de hace 7 días, residuales de hace 15)."""
+        autorizar(x_token)
+        movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
+                                    datetime.now(LIMA).date())
+        return {"total": round(sum(m.monto for m in movs), 2), "ids": [m.id for m in movs]}
+
+    @r.post("/vendedores/{codigo}/liquidar")
+    async def liquidar(codigo: str, x_token: str | None = Header(default=None)):
+        """Después de pagarle por Yape: marca como pagado todo lo que ya le tocaba."""
+        autorizar(x_token)
+        codigo = comisiones.codigo_valido(codigo)
+        n, total = await libreta().marcar_comisiones_pagadas(codigo, datetime.now(LIMA).date())
+        v = await libreta().vendedor(codigo)
+        if n and v:
+            from .pagos import nombre_vendedor
+            await avisos().enviar("secretaria_comision_pagada", {
+                "codigo": codigo, "celular": v.celular,
+                "texto": f"💸 {nombre_vendedor(v)}, le acabamos de yapear {minutos.soles(total)} por {n} comisión(es) "
+                         f"de la Secretaria VIP. ¡Gracias por su trabajo!"})
+        return {"ok": True, "movimientos": n, "total": total}
+
+    @r.post("/recargas")
+    async def acreditar_recarga(rc: Recarga, x_token: str | None = Header(default=None)):
+        """Lo llama el panel (o n8n) cuando el pago de la recarga se confirmó."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(rc.cliente_id)
+        try:
+            s = await minutos.recargar(libreta(), ficha, rc.paquete)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        r = RECARGAS[rc.paquete]
+        await avisos().enviar("secretaria_recarga_hecha", {
+            "cliente_id": ficha.cliente_id,
+            "texto": f"✅ Se sumaron {r['minutos']} min. Ahora le quedan {minutos.decir_tiempo(s.queda_s)} este mes."})
+        return {"ok": True, "quedan_min": s.queda_s // 60, "plan_min": s.plan_s // 60}
+
+    @r.post("/whatsapp")
+    async def whatsapp(m: Mensaje, x_token: str | None = Header(default=None)):
+        """Devuelve el texto que n8n contesta al profesional por WhatsApp."""
+        autorizar(x_token)
+        lib = libreta()
+        ficha = await ficha_o_404(m.cliente_id)
+        ahora = datetime.now(LIMA)
+        ficha.ultimo_mensaje = ahora.isoformat()     # nos escribió: 24 h en las que WhatsApp no cobra
+        # Respondió al timbrazo: cualquier saludo ("hola", "buenos días") abre la conversación.
+        hoy_timbre = ficha.timbrazo[:10] == ahora.date().isoformat()
+        respondio_timbrazo = hoy_timbre and bool(re.match(
+            r"(hola|al[oó]|buen[oa]s?|buen d[ií]a|s[ií]|ok|aqu[ií]|dime|d[ií]game|qu[eé] pas)", m.texto.strip().lower()))
+        ficha.timbrazo = ""      # ya escribió: no hace falta el segundo timbrazo
+        await lib.guardar_ficha(ficha)
+        if respondio_timbrazo:   # le dimos el timbrazo y escribió: ahora le pedimos su agenda, ya gratis
+            from .resumen import agenda_de_hoy, enviar_tarjeta_ordenes
+            await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
+            pedido = (f"{aviso_voz.vocativo(ficha)}, buenos días. Por favor, dígame su agenda de hoy: sus "
+                      "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
+            agenda_txt = await agenda_de_hoy(lib, ficha, ahora.date()) if ficha.activa("agenda_manana") else ""
+            return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
+        from . import respuestas
+        r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
+        if r_:   # la dirección de la cita que le pidió la secretaria: con eso le escribe a quien llamó
+            return r_
+        if re.fullmatch(r"(mi )?(calendario|agenda en (mi )?calendario|google calendar)[.!?]*", m.texto.strip().lower()):
+            from . import calendario
+            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token)
+            return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
+                                 f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
+                                 "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo."}
+        if re.fullmatch(r"(recomendar|recomendarte|recomendarla|recomi[eé]ndame|compartir|compartirte|referir|"
+                        r"quiero recomendarte|invitar a un amigo)[.!?]*", m.texto.strip().lower()):
+            from . import referidos
+            url = config.secretaria_url_publica
+            # dos mensajes: el aviso para él/ella y, aparte, el que reenvía (imagen neutra + enlace corto)
+            return {"respuesta": referidos.respuesta_compartir(ficha, aviso_voz.vocativo(ficha, inicio=False),
+                                                               config.secretaria_whatsapp, url),
+                    "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
+                                 "imagen": "/secretaria/recomiendame.png"}}
+        if ficha.cambio_pendiente:   # contesta a «cambia la regla de…» (aunque sea un «sí» o un «no»)
+            from . import cambios
+            dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
+            await lib.guardar_ficha(ficha)
+            if dicho:
+                return {"respuesta": dicho}
+        if m.texto.strip() == "👍 Todo bien":
+            return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}
+        if m.texto.strip() == "⏱️ Mis minutos":
+            m.texto = "minutos"
+        if re.fullmatch(r"(s[ií]|si+|sí por favor|si por favor|ok|claro|dale|🎙️ dar órdenes)[.!]*", m.texto.strip().lower()):
+            from .resumen import enviar_tarjeta_ordenes
+            await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
+            return {"respuesta": "", "ya_enviado": True}
+        if re.fullmatch(r"(no+|no gracias|ahora no|nada)[.!]*", m.texto.strip().lower()):
+            ficha.ordenes_no = ahora.date().isoformat()
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": "Entendido. Si me necesita, aquí estoy."}
+        from . import consultas   # «resumen de las llamadas de la mañana», «¿llamó el señor Ernesto García?»
+        dicho = await consultas.responder(lib, ficha, m.texto[:MAX_TEXTO], ahora)
+        if dicho:
+            return {"respuesta": dicho}
+        from . import cambios   # «cambia la regla de los bancos», «borra el recordatorio del gimnasio», vacaciones
+        dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
+        o = interpretar(m.texto[:MAX_TEXTO + 100])
+        if o.tipo == "recado":
+            rec = await lib.crear_recado(Recado(id="", cliente_id=ficha.cliente_id, **o.datos))
+            extra = " Le pediré la clave." if rec.clave else ""
+            if not nombre_completo(rec.para_nombre):
+                extra += " ⚠️ Dígame también su apellido: identifico a quien llama por nombre y apellido."
+            return {"respuesta": f"✅ Anotado. Cuando llame {rec.para_nombre} le diré: «{rec.texto}».{extra}"}
+        if o.tipo == "aviso":
+            ficha.aviso_del_dia = o.datos["texto"]
+            ficha.aviso_desde, ficha.aviso_hasta = datetime.now(LIMA).isoformat(), ""
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": f"✅ Aviso para todos hoy: «{ficha.aviso_del_dia}»"}
+        if o.tipo == "aviso_borrar":
+            ficha.aviso_del_dia = ficha.aviso_desde = ficha.aviso_hasta = ""
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": "✅ Aviso borrado"}
+        if o.tipo == "listar":
+            pend = await lib.recados(ficha.cliente_id)
+            if not pend:
+                return {"respuesta": "No tiene recados pendientes."}
+            return {"respuesta": "Recados pendientes:\n" + "\n".join(f"• {x.para_nombre}: {x.texto}" for x in pend)}
+        if o.tipo == "borrar":
+            borrados = [x for x in await lib.recados(ficha.cliente_id) if mismo_nombre(x.para_nombre, o.datos["para_nombre"])]
+            for x in borrados:
+                await lib.borrar_recado(ficha.cliente_id, x.id)
+            return {"respuesta": f"🗑️ Borré {len(borrados)} recado(s)."}
+        if o.tipo == "minutos":
+            hoy = await lib.llamadas_del_dia(ficha.cliente_id, datetime.now(LIMA).date())
+            texto = await cuenta_de_minutos(lib, ficha, hoy)
+            desglose = await minutos.desglose_del_mes(lib, ficha)
+            return {"respuesta": texto + ("\nEn este período los usó así:\n" + "\n".join(desglose) if desglose else "")}
+        if o.tipo == "recargar":
+            paquete = o.datos.get("paquete")
+            if paquete not in RECARGAS:
+                opciones = "\n".join(f"• recargar {k}: {r['minutos']} min por {minutos.soles(r['precio'])}"
+                                      for k, r in RECARGAS.items())
+                return {"respuesta": "¿Cuántos minutos quiere recargar?\n" + opciones}
+            return await _pedir(ficha, "recarga_" + paquete)
+        if o.tipo == "subir_plan":
+            sig = minutos.plan_siguiente(ficha)
+            if not sig:
+                return {"respuesta": "Ya tiene el plan más grande. Si necesita más, escriba «recargar 60»."}
+            return await _pedir(ficha, sig[0])
+        if o.tipo == "elegir_plan":
+            return await _pedir(ficha, o.datos["plan"])
+        if o.tipo == "pagar":    # «pagar», «yape», «qr»: el QR de su plan; en prueba, que elija uno
+            if ficha.plan in PLANES and not PLANES[ficha.plan].get("prueba"):
+                return await _pedir(ficha, ficha.plan)
+            opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
+                                  for k, p in PLANES.items() if k.startswith("vip_"))
+            return {"respuesta": "¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
+                                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}"}
+        if o.tipo == "trato":
+            try:
+                tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
+                                    nombre=o.datos.get("nombre"), profesion=o.datos.get("profesion"))
+            except ValueError as e:
+                return {"respuesta": f"No entendí. {e}. Ejemplo: «llámame señorita»."}
+            await lib.guardar_ficha(ficha)
+            return await _saludo_para_escuchar(ficha, "✅ Listo. Desde ahora contesto así:")
+        if o.tipo == "configurar":
+            ficha.configurada = False   # su próxima llamada entra en modo configuración
+            await lib.guardar_ficha(ficha)
+            await avisos().enviar("secretaria_configurar_pedida", {"cliente_id": ficha.cliente_id})
+            numero = config.secretaria_numero or "número de su secretaria"
+            app = f"\nO descargue la app y toque «Configura tu secretaria»: {config.secretaria_app_url}" \
+                if config.secretaria_app_url else ""
+            return {"respuesta": f"🎙️ Vamos a configurar su secretaria conversando. Llámela desde este celular al "
+                                 f"{numero}: ella le cuenta lo que sabe hacer y usted le dice sí o no a cada cosa. "
+                                 f"Son unos 5 minutos.{app}"}
+        if o.tipo == "escuchar_saludo":
+            return await _saludo_para_escuchar(ficha, "Así contesto sus llamadas:")
+        if o.tipo == "hecho":
+            n = await lib.marcar_tareas_hechas(ficha.cliente_id, o.datos["nombre"])
+            return {"respuesta": f"✅ Marqué {n} pendiente(s) como hechos." if n else "No encontré ese pendiente."}
+        if o.tipo in ("resumen", "agenda"):
+            armar = resumen_del_dia if o.tipo == "resumen" else agenda_de_hoy
+            return {"respuesta": await armar(lib, ficha, datetime.now(LIMA).date())}
+        # ¿Es la respuesta a «¿qué le respondo a la señora X?»? (solo si no es otra orden conocida)
+        from .ordenes_simples import interpretar as sin_ia
+        if not sin_ia(m.texto, ahora):
+            r_ = await respuestas.responder(lib, avisos(), ficha, m.texto[:MAX_TEXTO], ahora)
+            if r_:
+                return r_
+        # Texto libre: lo entiende Gemini, igual que una nota de voz.
+        return await _ordenes_con_ia(ficha, texto=m.texto[:2000])
+
+    async def _pedir(ficha: Ficha, que: str) -> dict:
+        """Plan, recarga o subir de plan: se crea el cobro interno (monto ligado a su celular) y le llega
+        su tarjeta de Yape con ESE monto. Cuando manda la captura, se cruza con el aviso y se activa solo."""
+        c = cobro.nuevo_cobro(ficha, datetime.now(LIMA), que)
+        await libreta().guardar_cobro(c)
+        datos = cobro.mensaje_pedido(ficha, c, aviso_voz.vocativo(ficha))
+        await avisos().enviar("secretaria_cobro", datos)
+        return {"respuesta": datos["texto"], "imagen": datos["imagen"]}
+
+    async def _saludo_para_escuchar(ficha: Ficha, intro: str) -> dict:
+        """Texto + nota de voz del saludo, para que el cliente lo escuche en su celular y lo corrija."""
+        texto = tratamiento.saludo(ficha) + " ¿Me dice su nombre, por favor?"
+        return {"respuesta": f"{intro}\n«{texto}»\nPara cambiarlo: «llámame señor / señora / señorita / "
+                             f"por mi nombre» o «mi nombre: ...». Opciones: {', '.join(tratamiento.opciones(ficha))}.",
+                "audio": await aviso_voz.sintetizar(texto, asistente.voz_piper(ficha))}
+
+    async def _ordenes_con_ia(ficha: Ficha, texto: str = "", audio: bytes = b"", tipo_audio: str = "") -> dict:
+        if texto and not audio:   # las órdenes de siempre se entienden sin IA (gratis, al instante)
+            from .ordenes_simples import interpretar as sin_ia
+            simples = sin_ia(texto, datetime.now(LIMA))
+            if simples:
+                hechas = await aplicar(libreta(), ficha, simples, avisos=avisos())
+                return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
+        if not config.google_api_key:
+            raise HTTPException(503, "Falta GOOGLE_API_KEY para entender órdenes libres")
+        ordenes = await voz.interpretar(config.google_api_key, ficha, datetime.now(LIMA),
+                                        texto=texto, audio=audio, tipo_audio=tipo_audio or "audio/ogg")
+        if not ordenes:
+            return {"respuesta": "No entendí ninguna orden. Ejemplo: «Si me llama Carmen Suárez dile que la "
+                                 "sentencia está para el jueves; yo la llamo el viernes»."}
+        hechas = await aplicar(libreta(), ficha, ordenes, avisos=avisos())
+        return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
+
+    async def _nombres_conocidos(lib, ficha: Ficha) -> list[str]:
+        """Sus contactos: agenda de contactos, pases directos, recados y quienes llamaron en 90 días."""
+        from datetime import timedelta
+        nombres = list(ficha.contactos) + [p.get("nombre", "") for p in ficha.pase_directo]
+        nombres += [x.para_nombre for x in await lib.recados(ficha.cliente_id)]
+        nombres += [x.nombre for x in await lib.llamadas_desde(ficha.cliente_id, datetime.now(LIMA) - timedelta(days=90))
+                    if x.nombre and x.nombre != "usted"]
+        vistos, salida = set(), []
+        for n in nombres:
+            clave = " ".join(n.lower().split())
+            if n and nombre_completo(n) and clave not in vistos:
+                vistos.add(clave)
+                salida.append(" ".join(n.split()))
+        return salida
+
+    @r.post("/ordenes-voz")
+    async def ordenes_voz(o: OrdenVoz, x_token: str | None = Header(default=None)):
+        """El jefe le habla a su secretaria (botón o tarjeta «Darle órdenes»). Ella entiende, pregunta el
+        apellido si falta o si hay varios con ese nombre, y le LEE todo lo que anotó (Héctor 15-dic: para
+        que no diga después que no funciona). Esa lectura descuenta minutos."""
+        from .ordenes import Orden
+        from .ordenes_simples import interpretar as sin_ia
+        autorizar(x_token)
+        lib = libreta()
+        ficha = await ficha_o_404(o.cliente_id)
+        ahora = datetime.now(LIMA)
+        trato = aviso_voz.vocativo(ficha)
+        texto = " ".join((o.texto or "").split())[:MAX_TEXTO]
+        esperando = estado.setdefault("_falta_apellido", {})
+        pend = esperando.pop(ficha.cliente_id, None)
+        if pend:
+            ordenes, corto = pend
+            dicho = re.sub(r"(?i)^(es|se llama|su apellido es|el apellido es|apellido)\s+", "", texto).strip(" .")
+            completo = dicho if mismo_nombre(dicho, corto) and nombre_completo(dicho) else f"{corto} {dicho}".strip()
+            completo = " ".join(w[:1].upper() + w[1:] for w in completo.split())
+            for x in ordenes:
+                if x.nombre == corto:
+                    x.nombre = completo
+        else:
+            from . import cambios, consultas, respuestas
+            dicho = await consultas.responder(lib, ficha, texto, ahora)
+            if dicho:     # pregunta por sus llamadas: se la lee (y se cobra la lectura)
+                voz_ = re.sub(r"[📋•✅❌📝❗]\s*", "", dicho).replace("\n", " ")
+                await minutos.cobrar_lectura(lib, ficha, voz_, ahora, "lectura de sus llamadas")
+                return {"respuesta": dicho, "voz": voz_}
+            dicho = cambios.responder(ficha, texto, ahora.date())
+            if dicho:     # cambio al instante, dicho por voz
+                await lib.guardar_ficha(ficha)
+                voz_ = re.sub(r"[✅❌🗑️🌴]\s*", "", dicho.split("\n")[0])
+                await minutos.cobrar_lectura(lib, ficha, voz_, ahora, "lectura de sus órdenes")
+                return {"respuesta": dicho, "voz": voz_}
+            ordenes = sin_ia(texto, ahora)
+            r_ = await respuestas.responder(lib, avisos(), ficha, texto, ahora, libre=not ordenes)
+            if r_:   # respondió a «¿qué le respondo a la señora X?» o eligió cómo avisarle
+                return r_
+            if not ordenes and config.google_api_key:
+                ordenes = await voz.interpretar(config.google_api_key, ficha, ahora, texto=texto)
+            if not ordenes:
+                pregunta = (f"{trato}, no le entendí bien. Por ejemplo: «dile a la señora Juana Pérez que venga mañana "
+                            "a las 4», «me va a llamar mi hermana Pepita García» o «recuérdame llamar a Pedro Ruiz a las 3».")
+                return {"respuesta": pregunta, "voz": pregunta}
+        conocidos = await _nombres_conocidos(lib, ficha)
+        for x in ordenes:
+            if not isinstance(x, Orden) or not x.nombre or nombre_completo(x.nombre):
+                continue
+            iguales = [n for n in conocidos if mismo_nombre(n, x.nombre)]
+            if len(iguales) == 1:
+                x.nombre = iguales[0]
+                continue
+            esperando[ficha.cliente_id] = (ordenes, x.nombre)
+            pregunta = f"{trato}, ¿cuál es el apellido de {x.nombre}?"
+            if len(iguales) > 1:
+                pregunta += (f" En sus contactos tiene {len(iguales)} personas llamadas {x.nombre}: "
+                             + ", ".join(iguales[:5]) + ".")
+            await minutos.cobrar_lectura(lib, ficha, pregunta, ahora, "pregunta de su secretaria")
+            return {"respuesta": pregunta, "voz": pregunta}
+        hechas = await aplicar(lib, ficha, ordenes, ahora, avisos=avisos())
+        lectura = (f"{trato}, esto es lo que entendí y dejé anotado:\n" + "\n".join(f"• {h}" for h in hechas)
+                   + "\nSi algo está mal, dígamelo y lo corrijo.")
+        _, avisar, seg = await minutos.cobrar_lectura(lib, ficha, lectura, ahora)
+        estado.setdefault("_ultima_orden", {})[ficha.cliente_id] = ahora
+        if avisar:
+            s = await minutos.saldo(lib, ficha)
+            await avisos().enviar("secretaria_minutos", {
+                "cliente_id": ficha.cliente_id, "minutos_quedan": s.queda_s // 60,
+                "texto": await minutos.mensaje_minutos_bajos(lib, ficha, s, aviso_voz.vocativo(ficha))})
+        return {"respuesta": lectura, "voz": lectura, "segundos": seg}
+
+    @r.post("/nota-voz")
+    async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):
+        """n8n descarga la nota de voz de WhatsApp y la manda aquí tal cual (cuerpo = audio)."""
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
+        if tipo not in TIPOS_AUDIO:
+            raise HTTPException(415, f"Audio no soportado: {tipo}")
+        audio = await req.body()
+        if not audio or len(audio) > MAX_AUDIO:
+            raise HTTPException(413, "Nota de voz vacía o muy larga (máx. ~3 min)")
+        return await _ordenes_con_ia(ficha, audio=audio, tipo_audio=tipo)
+
+    @r.get("/resumen")
+    async def resumen(cliente_id: str, x_token: str | None = Header(default=None)):
+        autorizar(x_token)
+        ficha = await ficha_o_404(cliente_id)
+        hoy = datetime.now(LIMA).date()
+        return {"agenda": await agenda_de_hoy(libreta(), ficha, hoy),
+                "resumen": await resumen_del_dia(libreta(), ficha, hoy)}
+
+    @r.get("/calendario/{cliente_id}.ics")
+    async def calendario_ics(cliente_id: str, k: str = ""):
+        """Calendario de solo lectura para Google Calendar / iPhone. La clave va en el enlace (no el API_TOKEN)."""
+        import hmac as _hmac
+        from datetime import timedelta
+        from . import calendario
+        if not _hmac.compare_digest(k, calendario.clave(cliente_id, config.api_token)):
+            raise HTTPException(404, "No existe")
+        ficha = await ficha_o_404(cliente_id)
+        lib = libreta()
+        ahora = datetime.now(LIMA)
+        citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))
+        tareas = await lib.tareas_entre(cliente_id, ahora.date() - timedelta(days=7), ahora.date() + timedelta(days=120))
+        return Response(calendario.armar(ficha, citas, tareas, ahora.date()), media_type="text/calendar; charset=utf-8")
+
+    @r.get("/movil", response_class=PlainTextResponse)
+    async def movil(req: Request, cliente: str):
+        """Para el dialplan: celular del profesional al que se transfiere.
+
+        Las reglas de cuándo transferir las aplica la secretaria (llamada.py); aquí siempre se da
+        el celular para que una emergencia pase aunque el profesional haya elegido "nadie".
+        """
+        solo_local(req)
+        f = await libreta().ficha(cliente)
+        return f.movil if f else ""
+
+    return r
