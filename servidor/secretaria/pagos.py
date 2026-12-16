@@ -13,12 +13,18 @@ def nombre_vendedor(v) -> str:
     return f"{v.trato.capitalize()} {v.nombre}".strip() if v.trato else v.nombre
 
 
+class PagoRepetido(Exception):
+    """Ese n.º de operación ya estaba registrado: no se activa ni se paga comisión otra vez."""
+
+
 async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: str = "", monto: float,
                        operacion: str = "", ahora: datetime) -> dict:
     previos = await lib.pagos_vip(ficha.cliente_id)
     plan_base = ficha.plan if recarga else plan
     movs = comisiones.calcular(ficha, plan_base, monto, previos, ahora, recarga=bool(recarga))
-    await lib.registrar_pago(ficha.cliente_id, "recarga_" + recarga if recarga else plan, monto, ahora, movs, operacion)
+    if await lib.registrar_pago(ficha.cliente_id, "recarga_" + recarga if recarga else plan, monto, ahora, movs,
+                                operacion) is False:
+        raise PagoRepetido(operacion)
     from .aviso_voz import vocativo
     from .modelos import PLANES, RECARGAS
     trato = vocativo(ficha)

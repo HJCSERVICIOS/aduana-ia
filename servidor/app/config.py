@@ -89,6 +89,8 @@ class Config:
     descargas_dir: str = os.getenv("DESCARGAS_DIR", "descargas")
     # Secreto del servidor para guardar los códigos de WhatsApp solo como huella (32+ caracteres).
     app_pimienta: str = os.getenv("APP_PIMIENTA", "")
+    # Clave SOLO para el celular de cobro (Notification Forwarder → /secretaria/yape/aviso).
+    yape_token: str = os.getenv("YAPE_TOKEN", "")
 
 
 config = Config()

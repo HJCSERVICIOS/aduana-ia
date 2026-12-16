@@ -240,11 +240,14 @@ class LibretaMemoria:
     async def pago_existe(self, operacion: str) -> bool:
         return any(p[4] == operacion for p in self.pagos)
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion=""):
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+        if operacion and any(p[4] == operacion for p in self.pagos):
+            return False
         self.pagos.append((cliente_id, plan, monto, fecha, operacion))
         for m in movimientos:
             m.id = m.id or uuid.uuid4().hex[:10]
         self.movimientos += movimientos
+        return True
 
     async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
         from .comisiones import por_pagar
@@ -516,13 +519,17 @@ class LibretaSupabase:
     async def pago_existe(self, operacion):
         return bool(await self._get("secretaria_pagos", operacion=f"eq.{operacion}"))
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion=""):
-        await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
-                                              "fecha": fecha.isoformat(), "operacion": operacion or None})
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+        # «operacion» es UNIQUE en la base: si dos pedidos llegan a la vez, el segundo falla aquí
+        # y no se pagan comisiones ni se activa nada dos veces.
+        if await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
+                                                 "fecha": fecha.isoformat(), "operacion": operacion or None}) is None:
+            return False
         for m in movimientos:
             d = {**asdict(m), "fecha": m.fecha.isoformat(), "pagar_desde": m.pagar_desde.isoformat()}
             d.pop("id", None)
             await self._post("secretaria_comisiones", d)
+        return True
 
     async def marcar_comisiones_pagadas(self, codigo, hoy):
         from .comisiones import por_pagar
