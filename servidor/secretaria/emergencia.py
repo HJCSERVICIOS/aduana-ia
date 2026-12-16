@@ -4,11 +4,12 @@ Antes la palabra "emergencia" desviaba la llamada al celular del profesional. H�
 si los cobradores descubren esa brecha, todos dirán "emergencia" y el profesional contestará
 creyendo que es real. Ahora:
   - Siempre está activo (no se puede apagar).
-  - Se busca un PAQUETE de palabras, general y según la profesión (abogado: detención, embargo;
-    ingeniero: se cae el edificio, derrumbe; médico: no respira...). Nadie tiene que decir la
-    palabra "emergencia": "mi hijo tuvo un accidente" o "mi perro se cayó" también cuentan.
-  - La secretaria NO pasa la llamada: le manda al profesional, al instante, un WhatsApp de alerta
-    con quién llama y qué dijo. Él decide si devuelve la llamada.
+  - Solo 5 palabras graves (Héctor 16-dic): detención, accidente, hospital, ambulancia, falla en obra.
+    "Emergencia" o "urgente" solos NO cuentan: es lo primero que diría un cobrador.
+  - La secretaria NO pasa la llamada: le hace sonar un TIMBRE al celular del profesional y le manda
+    un WhatsApp con el número, el nombre de quien llama y cuál es la emergencia. Si quiere, él la
+    devuelve; si no, queda registrada (Héctor 16-dic 03:56). Fuera de la ventana de 24 h el WhatsApp
+    es plantilla pagada: descuenta 40 s.
 
 Dos seguros: sin IA (las palabras sobre la transcripción) y con IA (la secretaria tiene orden de
 llamar a `emergencia` cuando lo entienda aunque no use ninguna de estas palabras).
@@ -19,30 +20,17 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Para todos.
+# Héctor 16-dic 03:56: SOLO palabras graves, pocas, para que los cobradores no puedan usarlas para asustar
+# (se quitaron "notificación judicial", "multas", "cierre de mes", "delivery", "embargo"…). Para todos los rubros:
+# detención, accidente, hospital, ambulancia y falla en obra.
 GENERALES = (
-    "emergencia", "urgencia", "urgentisimo", "es urgente", "es grave", "se esta muriendo", "se muere",
-    "no respira", "se desmayo", "infarto", "accidente", "accidentado", "esta sangrando", "convulsion",
-    "lo atropellaron", "la atropellaron", "atropello", "se cayo", "se cae", "se ha caido", "herido",
-    "herida grave", "lo llevaron al hospital", "la llevaron al hospital", "esta en el hospital",
-    "esta en la clinica", "incendio", "se quema", "fuga de gas", "robo", "asalto", "nos asaltaron",
-    "lo detuvieron", "la detuvieron", "detenido", "detenida", "detencion", "esta preso", "esta presa",
+    "detencion", "detenido", "detenida", "lo detuvieron", "la detuvieron", "lo han detenido", "la han detenido",
+    "accidente", "accidentado", "accidentada",
+    "hospital", "lo llevaron al hospital", "la llevaron al hospital", "esta en el hospital",
+    "ambulancia",
+    "falla en obra", "falla en la obra", "falla de la obra",
 )
-# Además, según la profesión (clave de profesiones.PERFILES).
-POR_RUBRO = {
-    "medico": ("dolor fuerte", "fiebre alta", "reaccion al medicamento", "sangrado", "no puede respirar",
-               "se pone morado", "perdio el conocimiento"),
-    "odontologo": ("dolor fuerte", "hinchazon", "se rompio el diente", "sangrado"),
-    "psicologo": ("crisis", "hacerse dano", "quitarse la vida", "suicid"),
-    "abogado": ("comisaria", "embargo", "desalojo", "allanamiento", "orden de captura", "lo estan llevando",
-                "la estan llevando", "plazo vence hoy", "audiencia es hoy"),
-    "contador": ("fiscalizacion", "cuenta embargada", "embargo", "vence hoy", "clausura"),
-    "ingeniero": ("se cae el edificio", "se esta cayendo", "derrumbe", "se derrumbo", "rajadura", "colapso",
-                  "accidente en obra", "maquina parada", "obra paralizada", "cortocircuito"),
-    "arquitecto": ("se cae el edificio", "se esta cayendo", "derrumbe", "se derrumbo", "rajadura", "colapso",
-                   "problema en obra", "obra paralizada"),
-    "empresario": ("se cae el pedido", "clausura", "nos clausuraron", "embargo"),
-}
+POR_RUBRO: dict[str, tuple[str, ...]] = {}   # ya no hay paquetes por rubro (decisión de Héctor)
 # "No es una emergencia" no cuenta.
 NEGACION = re.compile(r"\bno\s+(es\s+)?(una\s+|nada\s+de\s+)?(emergencia|urgencia|urgente|grave)\b")
 
@@ -61,3 +49,15 @@ def es_emergencia(texto: str, rubro: str = "") -> bool:
     if not t or NEGACION.search(t):
         return False
     return any(re.search(rf"\b{p}", t) for p in palabras(rubro))
+
+
+async def alertar(libreta, avisos, f, nombre: str, numero: str, motivo: str, ahora) -> None:
+    """Timbre al celular + WhatsApp con número, nombre y emergencia. Nunca se pasa la llamada."""
+    from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP, ventana_abierta
+    await avisos.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "celular": f.movil,
+                                                  "nombre": nombre, "numero": numero, "motivo": motivo,
+                                                  "timbrar": True})
+    if libreta is not None and ahora is not None and not ventana_abierta(f, ahora):
+        from .minutos import cobrar_lectura
+        await cobrar_lectura(libreta, f, motivo, ahora, "aviso de emergencia (mensaje pagado de WhatsApp)",
+                             SEGUNDOS_PLANTILLA_WHATSAPP)

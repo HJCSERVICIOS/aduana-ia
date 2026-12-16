@@ -182,7 +182,7 @@ def test_portero_api_manda_a_la_secretaria():
     from app import main
     from app.config import config
 
-    lib = LibretaMemoria([ficha(cliente_id=config.titular_id)])
+    lib = LibretaMemoria([ficha(cliente_id=config.titular_id, habilidades={"horario": False})])
     main.estado["libreta"] = lib
     try:
         cli = TestClient(main.api)
@@ -377,9 +377,11 @@ def test_programador_manda_una_sola_vez():
 def test_palabra_emergencia():
     from secretaria.emergencia import es_emergencia
 
-    assert es_emergencia("Mire señorita, es una emergencia porque mi esposo...")
-    assert es_emergencia("URGENCIA, por favor") and es_emergencia("mi papá no respira")
-    assert es_emergencia("se desmayó en la calle")
+    # Héctor 16-dic: solo detención, accidente, hospital, ambulancia y falla en obra
+    assert es_emergencia("mi esposo tuvo un accidente") and es_emergencia("está en el hospital")
+    assert es_emergencia("llamamos a la ambulancia") and es_emergencia("hay una falla en la obra")
+    assert not es_emergencia("Mire señorita, es una emergencia, es urgente")      # lo diría un cobrador
+    assert not es_emergencia("le llegó una notificación judicial") and not es_emergencia("tiene multas")
     assert not es_emergencia("no es una emergencia, solo quería una cita")
     assert not es_emergencia("quiero agendar una cita") and not es_emergencia("")
 
@@ -404,14 +406,11 @@ def test_emergencia_avisa_pero_no_pasa_la_llamada():
 
     s = SesionSecretaria(cfg=None, libreta=LibretaMemoria([ficha()]), avisos=Avisos())
     s.ficha, s.numero, s.transport = ficha(movil="977725034"), "955000111", Transporte()
-    correr(s.emergencia("es una emergencia, mi esposo"))
+    correr(s.emergencia("mi esposo tuvo un accidente"))
     correr(s.emergencia("otra vez"))                      # una sola alerta
     assert s.transport.refer is None and not getattr(s, "transferida", False)
     assert s.urgente and s.avisos.eventos == ["secretaria_emergencia"]
-    # paquete de palabras según la profesión, sin decir "emergencia"
-    assert es_emergencia("oiga, se está cayendo el edificio", "ingeniero")
-    assert es_emergencia("a mi hijo lo detuvieron anoche", "abogado") and es_emergencia("mi perro se cayó")
-    assert es_emergencia("hay una orden de captura", "abogado") and not es_emergencia("hay una orden de captura", "medico")
+    assert es_emergencia("a mi hijo lo detuvieron anoche", "abogado") and not es_emergencia("mi perro se cayó")
 
 
 # ---------- perfiles por profesión y aviso de voz ----------
@@ -660,7 +659,7 @@ def test_configurar_por_voz():
     assert saludo == "Buenos días, soy la asistente virtual de la doctora María Suárez."
     assert configuracion.activar(f, "citas", False) == \
         "✅ Manejo su agenda: cada una de sus citas se la consulto antes de confirmarla"   # Héctor 22:20
-    assert f.agendar == "consultar" and "necesito que usted me dé órdenes" in \
+    assert f.agendar == "consultar" and "que yo se la consulte antes" in \
         configuracion.oferta(configuracion.POR_CLAVE["citas"], f)
     configuracion.activar(f, "aviso_inmediato", True)
     assert f.modo_aviso == "inmediato" and f.aviso_voz
@@ -670,9 +669,9 @@ def test_configurar_por_voz():
     assert f.activa("citas") and f.activa("recordatorios")      # lo no preguntado queda activo
     assert "«dile»" in instrucciones(f)
     texto = configuracion.resumen(f)
-    assert "doctora María Suárez" in texto and "se la consulto antes de confirmarla" in texto and "yo manejo su agenda" in texto and "Emergencias" in texto
+    assert "doctora María Suárez" in texto and "se la consulto antes de confirmarla" in texto and "yo gestiono su agenda" in texto and "Emergencias" in texto
     guia = configuracion.instrucciones_configuracion(f)
-    assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿Está de acuerdo?" in guia and "Puedo " not in guia
+    assert all(h.clave in guia for h in configuracion.HABILIDADES) and "¿Está de acuerdo?" in guia and "¿Puedo " not in guia
     assert interpretar("configurar").tipo == "configurar"
 
 
@@ -1009,14 +1008,18 @@ def test_simulador_recorrido_completo():
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
-        for t in ("Ana", "Ríos", "sí", "mujer", "soy ingeniero", "ingeniera", "sí", "todas",
+        for t in ("Ana", "Ríos", "sí", "femenina", "soy ingeniero", "no tengo", "ingeniera", "sí", "todas",
+                  "de a pocos", "sí", "no", "sí", "después",
                   "María del Carmen tiene cita médica el jueves a las 10", "no, nada más"):
             r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
         assert r["terminada"]
         textos = " ".join(x["texto"] for x in r["dialogo"])
-        assert "Anotado: Ana Ríos. ¿Es correcto?" in textos and "¿Es usted empresaria, comerciante, ingeniera" in textos
+        assert "Señora Ana Ríos, ¿es correcto su nombre?" in textos and "profesión libre" in textos
         assert "Perfecto, anotado: ingeniera." in textos   # Héctor 23:34: el género lo da su nombre
+        assert "¿Cuál es su especialidad?" in textos and "voz masculina o voz femenina" in textos
         assert "¿Me dice su nombre" not in textos and "reuniones" in textos and "No le paso la llamada" in textos
+        assert "de 8 de la mañana a 6 de la tarde" in textos and "control total" in textos and "confidencialidad" in textos
+        assert "¿Algo más o damos por terminada la configuración?" in textos
         assert "María del Carmen tiene cita" in textos
         c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
         g = c.post("/simulador/llamada", json={"cliente_id": "cli-1", "numero": "944333222", "nombre": "Carmen Suárez",
@@ -1169,9 +1172,11 @@ def test_simulador_llamada_con_voz_turno_a_turno():
     # emergencia en cualquier momento
     r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "955000111"}).json()
     hablar("Rosa Díaz")
-    em = hablar("es una emergencia, mi esposo está mal")
+    em = hablar("mi esposo tuvo un accidente, está en el hospital")
     assert not em["terminada"] and any("Le aviso ahora mismo" in x["texto"] for x in em["nuevo"])   # no se pasa
-    assert any("POSIBLE EMERGENCIA" in m["texto"] for m in c.get("/simulador/estado").json()["chats"]["987654321"])
+    chat = c.get("/simulador/estado").json()["chats"]["987654321"]
+    assert any("EMERGENCIA. Llama: Rosa Díaz, número 955000111" in m["texto"] for m in chat)
+    assert any("timbre de emergencia" in m["texto"] for m in chat)
     hablar("no, gracias")
     # el jefe da órdenes por voz
     r = c.post("/simulador/conversa", json={"cliente_id": "cli-1", "numero": "987654321"}).json()
@@ -1449,18 +1454,16 @@ def test_amigo_por_la_pichanga_y_configuracion_afirmando():
     # configuración: afirma, y si no quiere la agenda a las 9 se le ofrece otra hora
     g = ficha(rubro="medico")
     guia = configuracion.instrucciones_configuracion(g)
-    assert "Activo la función de cortar las llamadas grabadas y los robots" in guia
-    assert "atender las llamadas de bancos" in guia and "atender las llamadas de seguros" in guia
-    assert "recordarle sus pagos de cada mes" in guia and "recordatoria viva: conmigo va a hablar más que con su esposa" in guia
-    assert "ni bien alguien deja un mensaje, yo pueda responderle" in guia and not g.activa("responder_al_toque")
-    assert "a sus pacientes, a las personas que lo llaman por trabajo y también a sus amistades" in guia
+    assert "puedo bloquear las llamadas de bots de cobranza" in guia and "bancos y financieras" in guia
+    assert "compañías de seguros" in guia and "recordatoria viva: conmigo va a hablar más que con su esposa" in guia
+    assert "responderle de inmediato por WhatsApp" in guia and not g.activa("responder_al_toque")
+    assert "horario laboral (de 8 AM a 6 PM)" in guia and "control total" in guia and "confidencialidad" in guia
     c = cs.Conversacion()
-    c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("agenda_manana")
-    cs.responder(c, g, "no")
-    assert "¿A qué hora prefiere" in c.dialogo[-1]["texto"]
-    cs.responder(c, g, "a las 7 de la noche")
-    assert g.hora_agenda == "19:00" and g.activa("agenda_manana") and "7 de la noche" in c.dialogo[-2]["texto"]
-    assert c.dialogo[-1]["texto"].startswith("Activo la función para mandarle cada noche")
+    c.paso, c.i = "habilidad", [h.clave for h in configuracion.PASO3].index("agenda_manana")
+    cs.responder(c, g, "a las 7")
+    assert g.hora_agenda == "07:00" and g.activa("agenda_manana") and "7 de la mañana" in c.dialogo[-2]["texto"]
+    cs.responder(c, g, "a las 11 de la noche")
+    assert g.hora_resumen == "23:00"
     # filtro apagado: el vendedor lo atiende la secretaria (no se cuelga)
     g.habilidades["filtro"] = False
     assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "secretaria"
@@ -1512,25 +1515,46 @@ def test_pagos_cumpleanos_empresas_y_calendario():
     assert pagos_mes.lineas_de_hoy(f.pagos_mes, date(2027, 1, 11)) == ["💳 Hoy toca pasar la pensión de sus hijos."]
     from secretaria import cumpleanos
     assert cumpleanos.lineas_de_hoy(f.cumpleanos, date(2027, 5, 2)) == ["🎂 Mañana es el cumpleaños de su mamá."]
-    # configuración de pagos: sí/no uno por uno; sin fecha → mañana se la pido
+    # configuración de recordatorios (guion 16-dic): ahora o de a pocos → triaje → bloques
+    from secretaria import recordatorios
     g = ficha(rubro="medico")
     c = cs.Conversacion()
-    c.paso, c.i = "habilidad", [h.clave for h in configuracion.HABILIDADES].index("pagos")
-    cs.responder(c, g, "sí")
-    assert "¿Le recuerdo el pago de su teléfono celular?" in c.dialogo[-1]["texto"]
-    cs.responder(c, g, "sí, el 20")
-    cs.responder(c, g, "sí")
-    cs.responder(c, g, "no me acuerdo")
-    assert "mañana le recuerdo que me dé la fecha del pago del internet" in c.dialogo[-2]["texto"]
-    for _ in range(6):
-        cs.responder(c, g, "no")
-    assert "¿Qué otros pagos desea que le recuerde" in c.dialogo[-1]["texto"]
-    cs.responder(c, g, "el gimnasio el 5")
-    cs.responder(c, g, "no")
-    assert {"dia": 20, "texto": "pagar su teléfono"} in g.pagos_mes and any(p["dia"] == 5 for p in g.pagos_mes)
-    assert g.pagos_sin_fecha == ["internet"]
-    assert "Me falta la fecha de pago de: el pago del internet de su casa" in pagos_mes.pedir_fechas(g)
-    assert pagos_mes.completar_fecha(g, "el internet lo pago el 8") and not g.pagos_sin_fecha
+    c.paso = "pagos_modo"
+    cs.responder(c, g, "ahora")
+    assert "vehículo propio" in c.dialogo[-1]["texto"]
+    for t in ("sí", "no", "no"):
+        cs.responder(c, g, t)
+    assert c.dialogo[-1]["texto"].startswith("Hablemos de su casa")
+    cs.responder(c, g, "la luz el 18, el agua el 20, el gas no tengo y el internet no me acuerdo")
+    assert "la luz, el 18 de cada mes" in c.dialogo[-2]["texto"] and "pensión de alimentos?" in c.dialogo[-1]["texto"]
+    cs.responder(c, g, "el gimnasio el 5")             # de otro bloque: igual se anota
+    assert any(p.get("clave") == "gimnasio" for p in g.pagos_mes) and "internet" in g.pagos_sin_fecha
+    cs.responder(c, g, "el SOAT vence el 3 de marzo")  # anual
+    assert {"clave": "soat", "dia": 3, "texto": recordatorios.POR_CLAVE["soat"].hacer, "cada": 12, "mes": 3} in g.pagos_mes
+    assert recordatorios.lineas_de_hoy(g.pagos_mes, date(2027, 3, 2))[0].startswith("💳 Mañana 3 de marzo toca")
+    assert "Me falta la fecha de: " in recordatorios.falta_fecha(g)
+    assert recordatorios.completar_fecha(g, "el internet lo pago el 8") and "internet" not in g.pagos_sin_fecha
+    # de a pocos: un bloque cada mañana; la respuesta por WhatsApp lo anota
+    h = ficha(rubro="medico", modo_recordatorios="pocos", bloques_pendientes=["casa", "salud"])
+    assert "Hablemos de su casa" in recordatorios.pregunta_de_hoy(h, date(2027, 1, 4))
+    assert "Mañana seguimos" in recordatorios.responder_bloque(h, "la luz el 12")
+    # cambios al instante (Héctor 04:08): «cambia la regla de los bancos», «borra el recordatorio del gimnasio»
+    from secretaria import cambios
+    assert "bancos y financieras" in cambios.responder(g, "Cambia la regla de los bancos", date(2027, 1, 4))
+    assert "Listo: las corto." in cambios.responder(g, "córtalas", date(2027, 1, 4)) and not g.activa("bancos")
+    assert "Listo: les pregunto" in cambios.responder(g, "cambia la regla de los bancos: que les preguntes el motivo",
+                                                      date(2027, 1, 4))
+    assert "borré" in cambios.responder(g, "Borra el recordatorio del gimnasio", date(2027, 1, 4))
+    assert not any(p.get("clave") == "gimnasio" for p in g.pagos_mes) and "gimnasio" in g.recordatorios_no_aplica
+    assert cambios.responder(g, "borra el recado de Carmen", date(2027, 1, 4)) is None
+    assert "de 9 de la mañana a 7 de la noche" in cambios.responder(g, "cambia mi horario de 9 a 7", date(2027, 1, 4))
+    cambios.responder(g, "Estoy de vacaciones hasta el 15 de enero", date(2027, 1, 4))
+    assert g.vacaciones_hasta == "2027-01-15" and g.no_disponible(datetime(2027, 1, 10, 11, tzinfo=LIMA)) == "vacaciones"
+    assert g.no_disponible(datetime(2027, 1, 16, 11, tzinfo=LIMA)) == ""
+    assert g.no_disponible(datetime(2027, 1, 16, 20, tzinfo=LIMA)) == "fuera_de_horario"
+    assert "Bienvenid" in cambios.responder(g, "ya volví", date(2027, 1, 12)) and not g.vacaciones_hasta
+    ics_g = calendario.armar(g, [], [], date(2027, 1, 4))
+    assert "DTSTART;VALUE=DATE:20270303" in ics_g and "RRULE:FREQ=YEARLY" in ics_g     # SOAT: una vez al año
     # calendario .ics con clave
     url = calendario.enlace("https://x.pe", "abogado-1", "")
     assert "/secretaria/calendario/abogado-1.ics?k=" in url
@@ -1610,9 +1634,9 @@ def test_asistente_hombre_o_mujer():
     c = cs.empezar(f)
     for t in ("Pedro Pérez", "sí"):
         cs.responder(c, f, t)
-    assert "mujer u hombre" in c.dialogo[-1]["texto"]
+    assert "voz masculina o voz femenina" in c.dialogo[-1]["texto"]
     cs.responder(c, f, "hombre, porque mi esposa es celosa")
-    assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "empresario" in c.dialogo[-1]["texto"]
+    assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "profesión libre" in c.dialogo[-1]["texto"]
     assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
     f.profesional = "el ingeniero Pedro Pérez"
     assert "soy el asistente virtual del ingeniero" in tratamiento.saludo(f)
@@ -1635,3 +1659,33 @@ def test_imagen_recomiendame_y_enlace_corto():
     html = referidos.pagina_corta("https://wa.me/1", "https://x/img.png")
     assert 'og:image" content="https://x/img.png"' in html and "refresh" in html
     assert "asistente virtual" in referidos.mensaje_para_compartir(f, "900000000", "https://a.b")
+
+
+def test_fuera_de_horario_va_al_buzon_y_toma_el_recado():
+    """Héctor 16-dic 04:08–04:09: 8 AM a 6 PM; fuera de horario o de vacaciones → buzón que toma el recado y lo
+    agenda igual; las emergencias siguen (timbre + WhatsApp)."""
+    from fastapi.testclient import TestClient
+    from secretaria import simulador
+    simulador._qr_de_ejemplo()
+    c = TestClient(simulador.crear_app())
+    c.post("/secretaria/fichas", json={"cliente_id": "h", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+                                       "tratamiento": "doctor", "movil": "911111111", "dni": "11111112", "plan": "prueba"})
+    g = c.post("/simulador/llamada", json={"cliente_id": "h", "numero": "944", "nombre": "Carmen Suárez", "hora": "20:00",
+                                           "mensaje": "que me llame mañana"}).json()["guion"]
+    assert "FUERA DE HORARIO" in g[0] and "no está disponible" in g[1] and any("Recado anotado" in x for x in g)
+    g = c.post("/simulador/llamada", json={"cliente_id": "h", "numero": "945", "nombre": "Rosa Díaz", "hora": "21:00",
+                                           "mensaje": "a mi hijo lo llevaron al hospital"}).json()["guion"]
+    assert any("EMERGENCIA" in x for x in g)
+    g = c.post("/simulador/llamada", json={"cliente_id": "h", "numero": "944", "nombre": "Carmen Suárez", "hora": "10:00",
+                                           "mensaje": "hola"}).json()["guion"]
+    assert not any("BUZÓN" in x for x in g)
+    r = c.post("/secretaria/whatsapp", json={"cliente_id": "h", "texto": "Estoy de vacaciones"}).json()
+    assert "Que descanse" in r["respuesta"]
+    g = c.post("/simulador/llamada", json={"cliente_id": "h", "numero": "944", "nombre": "Carmen Suárez", "hora": "10:00",
+                                           "mensaje": "hola"}).json()["guion"]
+    assert "DE VACACIONES" in g[0]
+    assert "Bienvenido" in c.post("/secretaria/whatsapp", json={"cliente_id": "h", "texto": "ya volví"}).json()["respuesta"]
+    r = c.post("/secretaria/whatsapp", json={"cliente_id": "h", "texto": "cambia la regla de los seguros"}).json()
+    assert "compañías de seguros" in r["respuesta"]
+    r = c.post("/secretaria/whatsapp", json={"cliente_id": "h", "texto": "no"}).json()
+    assert "Listo" in r["respuesta"]

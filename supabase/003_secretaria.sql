@@ -47,6 +47,18 @@ create table if not exists public.secretaria_clientes (
   referido_por      text default '',                      -- cliente_id de quien lo recomendó (sin vendedor)
   regalo_pendiente  jsonb not null default '{}'::jsonb,   -- beso/rosa virtual por recomendar (se manda al día siguiente)
   asistente         text not null default 'f' check (asistente in ('f','m')),  -- su asistente: mujer u hombre
+  especialidad      text default '',
+  recados_whatsapp  boolean not null default false,
+  robots            text not null default 'colgar' check (robots in ('colgar','buzon')),
+  aviso_minutos     jsonb not null default '{}'::jsonb,
+  perfil            jsonb not null default '{}'::jsonb,   -- triaje: vehiculo, hijos, independiente
+  modo_recordatorios text default '',
+  bloques_pendientes jsonb not null default '[]'::jsonb,
+  bloque_preguntado jsonb not null default '{}'::jsonb,
+  recordatorios_no_aplica jsonb not null default '[]'::jsonb,
+  horario_atencion text not null default '08:00-18:00',   -- fuera de horario o de vacaciones → buzón
+  vacaciones_hasta text not null default '',               -- '' | 'si' | AAAA-MM-DD
+  cambio_pendiente text not null default '',
   contactos         jsonb not null default '{}'::jsonb,   -- {"Carmen Suárez":"9..."}
   clave_jefe        text default '',
   habilidades       jsonb not null default '{}'::jsonb,  -- {"citas": false}: lo que el cliente apagó por voz

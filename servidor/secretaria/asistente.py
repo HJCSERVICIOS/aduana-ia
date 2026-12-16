@@ -20,8 +20,8 @@ VOZ_GEMINI_HOMBRE = os.getenv("SECRETARIA_VOZ_GEMINI_HOMBRE", "Charon")
 VOZ_PIPER_MUJER = os.getenv("SECRETARIA_VOZ_PIPER", "/srv/voces/es_MX-claude-high.onnx")
 VOZ_PIPER_HOMBRE = os.getenv("SECRETARIA_VOZ_PIPER_HOMBRE", "/srv/voces/es_MX-ald-medium.onnx")
 
-PREGUNTA = ("Una pregunta importante: ¿prefiere que su asistente sea mujer u hombre? Hay quienes prefieren oír "
-            "una voz masculina, y otros una femenina.")
+# Guion aprobado (Héctor 16-dic 01:30): solo esto, nada más.
+PREGUNTA = "¿Prefiere que su asistente tenga voz masculina o voz femenina?"
 
 
 def es_hombre(f: Ficha) -> bool:
@@ -79,5 +79,5 @@ def elegir(f: Ficha, quien: str) -> str:
     """Guarda la elección y devuelve lo que dice el asistente (ya con su voz nueva)."""
     f.asistente = "m" if quien == "m" else "f"
     if f.asistente == "m":
-        return "Listo. Desde ahora le habla su secretario, con voz de hombre."
-    return "Listo. Seré su secretaria, con voz de mujer."
+        return "Listo. Desde ahora le habla su secretario."
+    return "Listo."

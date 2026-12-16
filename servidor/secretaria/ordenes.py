@@ -111,7 +111,8 @@ async def _pendiente(libreta, ficha: Ficha, o: Orden, numero: str, ahora: dateti
             + (" (una hora antes)." if t.tipo == "ir" else "."))
 
 
-async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime | None = None) -> list[str]:
+async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime | None = None,
+                  avisos=None) -> list[str]:
     """Ejecuta las órdenes y devuelve una confirmación por cada una (se lee o se manda por WhatsApp)."""
     ahora = ahora or datetime.now(LIMA)
     hoy = ahora.date()
@@ -125,6 +126,12 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             extra = " Le pediré la clave." if r.clave else ""
             if not nombre_completo(o.nombre):
                 extra += " ⚠️ Dígame también su apellido: identifico a quien llama por nombre y apellido."
+            if avisos is not None and ficha.recados_whatsapp and numero and not r.clave:
+                # guion 16-dic: eligió «mándeselo por WhatsApp ahora mismo» (plantilla, 40 s)
+                from .respuestas import avisar_por_whatsapp
+                await avisar_por_whatsapp(libreta, avisos, ficha, {"nombre": o.nombre, "numero": numero,
+                                                                   "respuesta": o.texto, "recado_id": r.id}, ahora)
+                extra += " Ya se lo envié por WhatsApp; si llama, se lo repito."
             hechas.append(f"Recado para {o.nombre}: «{o.texto}».{extra}")
         elif o.tipo in PENDIENTES and o.texto:
             hechas.append(await _pendiente(libreta, ficha, o, numero, ahora))

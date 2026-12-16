@@ -501,12 +501,17 @@ async def _pagos(lib, f: Ficha, texto: str, ahora: datetime) -> dict | None:
         r = f"Listo, {vocativo(f, inicio=False)}. {hecho[2:]}."
         await minutos.cobrar_lectura(lib, f, r, ahora, "lectura de sus órdenes")
         return {"respuesta": r, "voz": r}
+    from . import recordatorios as rec
+    hecho = rec.responder_bloque(f, texto)        # respuesta a la pregunta de la mañana (de a pocos)
+    if hecho:
+        await lib.guardar_ficha(f)
+        await minutos.cobrar_lectura(lib, f, hecho, ahora, "lectura de sus órdenes")
+        return {"respuesta": hecho, "voz": hecho}
     orden = pagos_mes.leer_orden(texto)
-    hecho = None
     if orden:
         hecho = configuracion.anotar_pago(f, orden[0], orden[1], solo=True)
     else:
-        hecho = pagos_mes.completar_fecha(f, texto)
+        hecho = rec.completar_fecha(f, texto) or pagos_mes.completar_fecha(f, texto)
     if not hecho:
         return None
     await lib.guardar_ficha(f)

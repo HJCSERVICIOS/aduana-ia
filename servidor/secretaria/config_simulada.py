@@ -13,7 +13,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import asistente
+from . import asistente, guion, recordatorios
 from . import configuracion, tratamiento
 from .modelos import Ficha, una_cita
 from .profesiones import PERFILES
@@ -52,7 +52,7 @@ def si_o_no(texto: str) -> bool | None:
 def leer_profesion(texto: str) -> tuple[str, str] | None:
     """'soy médica' → ('medico', 'f'); 'ninguna' → ('otro', '')."""
     t = _llano(texto)
-    if re.search(r"\b(ninguna|ninguno|no tengo|sin profesion)\b", t):
+    if re.search(r"\b(ninguna|ninguno|no tengo|sin profesion|profesion libre|libre)\b", t):
         return "otro", ""
     for clave, (masc, fem) in _FORMAS.items():
         if re.search(rf"\b{fem}s?\b", t):
@@ -87,7 +87,7 @@ def leer_nombre(texto: str) -> str:
                     for w in re.sub(r"[.,;!¿?¡]", " ", t).split())
 
 
-_NO_TENGO = re.compile(r"\b(no tengo|ninguna|ninguno|sin profesion|no)\b")
+_NO_TENGO = re.compile(r"\b(no tengo|ninguna|ninguno|sin profesion|no|profesion libre|libre)\b")
 
 
 def leer_profesion_libre(texto: str) -> tuple[str, str, str] | None:
@@ -114,14 +114,14 @@ def leer_profesion_libre(texto: str) -> tuple[str, str, str] | None:
 
 @dataclass
 class Conversacion:
-    """Estado de una llamada de configuración simulada."""
+    """Estado de una llamada de configuración simulada (guion aprobado por Héctor, 16-dic 03:58)."""
     paso: str = "inicio"
-    i: int = 0                                  # habilidad que se está ofreciendo
+    i: int = 0                                  # función del paso 3 que se está ofreciendo
     dialogo: list[dict] = field(default_factory=list)
     terminada: bool = False
     orden: str = ""                             # indicación del jefe que el simulador debe ejecutar
-    j: int = 0                                  # pago que se está preguntando
-    pago_si: bool = False                       # dijo que sí, falta el día
+    j: int = 0                                  # pregunta del triaje / bloque que se está preguntando
+    bloques: list[str] = field(default_factory=list)
 
     def dice(self, quien: str, texto: str):
         self.dialogo.append({"de": quien, "texto": texto})
@@ -133,13 +133,6 @@ def empezar(ficha: Ficha) -> Conversacion:
     c.dice("secretaria", "¿Cuál es su nombre y apellido?")
     c.paso = "nombre"
     return c
-
-
-def _ejemplos_profesion(ficha: Ficha) -> str:
-    """Héctor 15-dic 23:34: con ejemplos y en el género de su nombre, para que no suene discriminatorio."""
-    if ficha.genero == "f":
-        return "¿Es usted empresaria, comerciante, ingeniera, arquitecta, médica, abogada, contadora…? O, si no, «ninguna»."
-    return "¿Es usted empresario, comerciante, ingeniero, arquitecto, médico, abogado, contador…? O, si no, «ninguna»."
 
 
 def _femenino_libre(p: str) -> str:
@@ -155,44 +148,60 @@ def _femenino_libre(p: str) -> str:
     return " ".join([w] + palabras[1:])
 
 
+# Si no entendió la respuesta a una función, vuelve a preguntar corto (Héctor: rápido, que no se aburra)
+REPREGUNTA = {
+    "horario": "¿Le dejo el horario de 8 de la mañana a 6 de la tarde, o me dice otro? Por ejemplo: «de 7 a 7».",
+    "recados": "¿Activamos esta función, sí o no?",
+    "citas": "Se lo explico otra vez: yo manejo su agenda y necesito sus órdenes. Cuando alguien me pida {una}, "
+             "¿la reservo yo o se la consulto a usted primero?",
+    "enviar_mensajes": "¿Está de acuerdo, sí o no?",
+    "filtro": "¿Las cuelgo automáticamente o las mando al buzón de voz?",
+    "bancos": "¿Les pregunto el motivo para su resumen, o las corto?",
+    "seguros": "¿Les aplico la misma regla que a los bancos?",
+    "empresas": "¿Le parece bien, sí o no?",
+    "responder_al_toque": "¿Les respondo de inmediato o espero sus instrucciones?",
+    "aviso_inmediato": "¿Le mando un audio al instante, o todo junto en el resumen de la noche?",
+    "recordatorios": "¿Le parece bien así, o prefiere otros tiempos? Por ejemplo, 15 minutos antes.",
+    "agenda_manana": "¿A qué hora se la mando? Por ejemplo, a las 7, a las 8 o a las 9.",
+    "resumen_noche": "¿A qué hora se lo mando? Por ejemplo, a las 6, a las 8 o a las 11 de la noche.",
+}
+
+
 def _ofrecer(c: Conversacion, ficha: Ficha):
-    h = configuracion.HABILIDADES[c.i]
-    pregunta = "" if h.clave == "citas" else " ¿Está de acuerdo?"
-    c.dice("secretaria", f"{configuracion.oferta(h, ficha)}{pregunta}")
+    c.dice("secretaria", configuracion.oferta(configuracion.PASO3[c.i], ficha))
 
 
 def _es_no_mas(texto: str) -> bool:
     t = _llano(texto)
     return si_o_no(texto) is False or bool(re.fullmatch(r"(nada|nada mas|eso es todo|es todo|ninguna|listo|"
-                                                        r"no gracias|nada gracias|ya esta|chau|adios)( gracias)?", t))
+                                                        r"no gracias|nada gracias|ya esta|chau|adios|terminemos|"
+                                                        r"damos por terminada|terminada|ya terminamos)( gracias)?", t))
 
 
 def _terminar(c: Conversacion, ficha: Ficha):
-    c.dice("secretaria", configuracion.resumen(ficha).replace("🎙️ ", ""))
-    c.dice("secretaria", "También se lo mando por WhatsApp. ¡Gracias, que tenga buen día!")
+    c.dice("secretaria", configuracion.CONTROL + " " + configuracion.privacidad(ficha))
+    c.dice("secretaria", "Perfecto. Le acabo de enviar un resumen de toda esta configuración a su WhatsApp. ¡Su "
+                         f"asistente virtual está {asistente.g(ficha, 'lista', 'listo')}! Que tenga un excelente día.")
     c.paso, c.terminada = "fin", True
+
+
+def _siguiente_funcion(c: Conversacion, ficha: Ficha) -> Conversacion:
+    c.i += 1
+    c.paso = "habilidad"
+    if c.i < len(configuracion.PASO3):
+        _ofrecer(c, ficha)
+        return c
+    c.dice("secretaria", configuracion.oferta(configuracion.POR_CLAVE["pagos"], ficha))
+    c.paso = "pagos_modo"
+    return c
 
 
 def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     """Avanza un paso con lo que respondió el cliente. Devuelve la misma conversación con lo nuevo."""
     c.dice("cliente", texto)
     c.orden = ""
-    if c.paso == "profesion":
-        p = leer_profesion_libre(texto)
-        if not p:
-            c.dice("secretaria", "Disculpe, no le entendí. " + _ejemplos_profesion(ficha))
-            return c
-        clave, _, nombre_prof = p
-        # el género lo da su nombre (María → ingeniera), no la palabra que dijo
-        if ficha.genero == "f":
-            nombre_prof = _FEMENINO.get(clave, "") if clave != "otro" else _femenino_libre(nombre_prof)
-        elif clave != "otro":
-            nombre_prof = PROFESIONES.get(clave, nombre_prof)
-        configuracion.elegir_trato(ficha, profesion=clave, genero=ficha.genero)
-        ficha.profesion = nombre_prof
-        c.dice("secretaria", f"Perfecto, anotado: {nombre_prof}." if nombre_prof else "Perfecto, anotado.")
-        return _preguntar_trato(c, ficha)
-    if c.paso == "nombre":
+    paso = c.paso
+    if paso == "nombre":
         nombre = leer_nombre(texto)
         if not nombre:
             c.dice("secretaria", "¿Me repite su nombre, por favor?")
@@ -203,14 +212,14 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         c.dice("secretaria", "¿Y su apellido?")
         c.paso = "apellido"
         return c
-    if c.paso == "apellido":
+    if paso == "apellido":
         apellido = leer_nombre(texto)
         if not apellido:
             c.dice("secretaria", "¿Me repite su apellido, por favor?")
             return c
         ficha.nombre = f"{ficha.nombre} {apellido}".strip()
         return _confirmar_nombre(c, ficha)
-    if c.paso == "confirmar_nombre":
+    if paso == "confirmar_nombre":
         r = si_o_no(texto)
         if r is None and len(leer_nombre(texto).split()) >= 2:   # en vez de "no", dijo el nombre bien
             ficha.nombre = leer_nombre(texto)
@@ -222,20 +231,49 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             c.dice("secretaria", "Disculpe. Dígame su nombre y apellido otra vez, por favor.")
             c.paso = "nombre"
             return c
-        from .llamada_simulada import senor_o_senora
-        ficha.genero = "f" if senor_o_senora(ficha.nombre) == "señora" else "m"
         c.dice("secretaria", "Excelente. " + asistente.PREGUNTA)
-        c.paso = "asistente"
+        c.paso = "voz"
         return c
-    if c.paso == "asistente":
+    if paso == "voz":
         quien = asistente.leer(texto)
         if not quien:
-            c.dice("secretaria", "Disculpe, ¿mujer u hombre?")
+            c.dice("secretaria", "Disculpe, ¿voz masculina o voz femenina?")
             return c
-        c.dice("secretaria", asistente.elegir(ficha, quien) + " " + _ejemplos_profesion(ficha))
+        c.dice("secretaria", asistente.elegir(ficha, quien) + " " + guion.pregunta_profesion(ficha))
         c.paso = "profesion"
         return c
-    if c.paso == "trato":
+    if paso == "profesion":
+        p = leer_profesion_libre(texto)
+        if not p:
+            c.dice("secretaria", "Disculpe, no le entendí. ¿A qué se dedica? Por ejemplo: médico, abogado, "
+                                 "comerciante, contador, o profesión libre.")
+            return c
+        clave, _, nombre_prof = p
+        # el género lo da su nombre (María → ingeniera), no la palabra que dijo
+        if ficha.genero == "f":
+            nombre_prof = _FEMENINO.get(clave, "") if clave != "otro" else _femenino_libre(nombre_prof)
+        elif clave != "otro":
+            nombre_prof = PROFESIONES.get(clave, nombre_prof)
+        configuracion.elegir_trato(ficha, profesion=clave, genero=ficha.genero)
+        ficha.profesion = nombre_prof
+        ficha.especialidad = ""
+        c.dice("secretaria", f"Perfecto, anotado: {nombre_prof}." if nombre_prof else "Perfecto, anotado.")
+        pregunta = guion.pregunta_especialidad(ficha)
+        if pregunta:
+            c.dice("secretaria", pregunta)
+            c.paso = "especialidad"
+            return c
+        return _preguntar_trato(c, ficha)
+    if paso == "especialidad":
+        e = guion.leer_especialidad(texto)
+        if e is None:
+            c.dice("secretaria", guion.pregunta_especialidad(ficha))
+            return c
+        ficha.especialidad = e
+        c.dice("secretaria", f"Perfecto: {ficha.profesion or ''} {e}.".replace("  ", " ").replace(": .", ".")
+               if e else "No se preocupe, lo dejamos así.")
+        return _preguntar_trato(c, ficha)
+    if paso == "trato":
         elegido = leer_trato(texto, ficha) or texto
         try:
             saludo = configuracion.elegir_trato(ficha, tratamiento_elegido=elegido, nombre=ficha.nombre)
@@ -246,7 +284,7 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         c.dice("secretaria", f"Así voy a contestar sus llamadas: «{saludo}» ¿Le parece bien?")
         c.paso = "aprobar_saludo"
         return c
-    if c.paso == "aprobar_saludo":
+    if paso == "aprobar_saludo":
         r = si_o_no(texto)
         if r is None:
             c.dice("secretaria", "¿Le parece bien así, sí o no?")
@@ -259,55 +297,106 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         c.paso, c.i = "habilidad", 0
         _ofrecer(c, ficha)
         return c
-    if c.paso == "habilidad":
-        if "todas" in _llano(texto):
-            for h in configuracion.HABILIDADES[c.i:]:
+    if paso == "habilidad":
+        if re.search(r"\btodas\b", _llano(texto)):
+            for h in configuracion.PASO3[c.i:]:
                 configuracion.activar(ficha, h.clave, True)
-            c.i = len(configuracion.HABILIDADES)
-            c.dice("secretaria", "Listo, activé todas.")
-        else:
-            h = configuracion.HABILIDADES[c.i]
-            r = si_o_no(texto)
-            if h.clave == "citas":
-                t = _llano(texto)
-                r = (True if re.search(r"\b(sola|usted misma|tu misma|agendala|agendelas|agendalas)\b", t)
-                     else False if re.search(r"\b(consult|preguntame|pregunteme|avisame|aviseme)", t) else r)
-            if r is None:
-                if h.clave == "citas":   # Héctor: ser redundante con la agenda
-                    c.dice("secretaria", f"Se lo explico otra vez: yo manejo su agenda y necesito sus órdenes. "
-                                         f"Cuando alguien me pida {una_cita(ficha)}, ¿la agendo yo {asistente.g(ficha, 'sola', 'solo')} o se la "
-                                         "consulto a usted primero?")
-                    return c
-                c.dice("secretaria", f"Le explico: sirve para «{configuracion.corto(h, ficha).lower()}». "
-                                     "¿Está de acuerdo, sí o no?")
-                return c
-            if r is False and h.clave in configuracion.CON_HORA:   # Héctor 22:45: ofrecer otro horario
-                c.dice("secretaria", "¿A qué hora prefiere que se lo mande? Por ejemplo, a las 6 de la tarde o a las "
-                                     "11 de la noche. Si no lo quiere, diga «ninguna».")
-                c.paso = "hora"
-                return c
-            configuracion.activar(ficha, h.clave, r)
-            if h.clave == "cumpleanos" and r:
-                c.dice("secretaria", "Perfecto. ¿Me dice el cumpleaños de algún familiar o amigo? Por ejemplo: «mi "
-                                     "mamá, el 3 de mayo». Si prefiere después, diga «después».")
-                c.paso = "cumple"
-                return c
-            if h.clave == "pagos" and r:     # Héctor 22:50: uno por uno, sí/no y qué día
-                c.dice("secretaria", "Perfecto. Le voy a preguntar por sus pagos, uno por uno.")
-                c.paso, c.j = "pagos", 0
-                return _preguntar_pago(c)
-            if h.clave == "citas":
-                c.dice("secretaria", "Perfecto: las agendo yo y le aviso." if r else
-                       "Entendido: antes de confirmar cada una se la consulto, para que me diga la hora, el lugar "
-                       "y el motivo.")
-            else:
-                c.dice("secretaria", "Activada." if r else "Entendido, no la activo.")
-            c.i += 1
-        if c.i < len(configuracion.HABILIDADES):
-            _ofrecer(c, ficha)
+            c.i = len(configuracion.PASO3) - 1
+            c.dice("secretaria", "Listo, activé todas. Atiendo sus llamadas de " + configuracion.decir_horario(ficha)
+                   + "; fuera de ese horario, o si me dice que está de vacaciones, los mando al buzón y le tomo el "
+                     "recado, menos las emergencias.")
+            return _siguiente_funcion(c, ficha)
+        h = configuracion.PASO3[c.i]
+        dicho = configuracion.responder(ficha, h.clave, texto)
+        if dicho is None:
+            c.dice("secretaria", REPREGUNTA.get(h.clave, "¿Está de acuerdo, sí o no?").replace("{una}", una_cita(ficha)))
             return c
-        return _cerrar_habilidades(c, ficha)
-    if c.paso == "cumple":
+        if h.clave == "recados" and ficha.activa("recados"):
+            c.dice("secretaria", f"{dicho} ¿Quiere que le envíe ese tipo de avisos por WhatsApp ahora mismo o "
+                                 f"prefiere que se lo diga cuando la persona llame?")
+            c.paso = "recados_modo"
+            return c
+        c.dice("secretaria", dicho)
+        return _siguiente_funcion(c, ficha)
+    if paso == "recados_modo":
+        t = _llano(texto)
+        if re.search(r"whatsapp|ahora|inmediat|mande|envie|de una|al toque", t):
+            ficha.recados_whatsapp = True
+            c.dice("secretaria", "Perfecto: se los envío de inmediato por WhatsApp.")
+        elif re.search(r"llame|espere|cuando|telefono|por telefono", t):
+            ficha.recados_whatsapp = False
+            c.dice("secretaria", "Perfecto: se los doy cuando llamen.")
+        else:
+            c.dice("secretaria", "¿Por WhatsApp ahora mismo, o cuando la persona llame?")
+            return c
+        return _siguiente_funcion(c, ficha)
+    if paso == "pagos_modo":
+        t = _llano(texto)
+        if re.search(r"poco|cada manana|de a 3|de a tres|despues|otro dia|mas adelante|mananas", t):
+            ficha.modo_recordatorios = "pocos"
+        elif re.search(r"ahora|ya|de una|configuremos|uno por uno|si\b", t):
+            ficha.modo_recordatorios = "ahora"
+        elif si_o_no(texto) is False:
+            ficha.habilidades["pagos"] = False
+            c.dice("secretaria", "Entendido, no le recuerdo pagos.")
+            return _cumple(c, ficha)
+        else:
+            c.dice("secretaria", "¿Los configuramos ahora mismo, o se los voy preguntando cada mañana?")
+            return c
+        ficha.habilidades["pagos"] = True
+        c.paso, c.j = "triaje", 0
+        c.dice("secretaria", recordatorios.TRIAJE[0][1])
+        return c
+    if paso == "triaje":
+        r = si_o_no(texto)
+        t = _llano(texto)
+        if r is None:
+            r = True if re.search(r"\b(tengo|trabajo|soy|tenemos|independiente|empresa)\b", t) else None
+        if r is None:
+            c.dice("secretaria", "¿Sí o no?")
+            return c
+        ficha.perfil[recordatorios.TRIAJE[c.j][0]] = r
+        c.j += 1
+        if c.j < len(recordatorios.TRIAJE):
+            c.dice("secretaria", recordatorios.TRIAJE[c.j][1])
+            return c
+        bloques = recordatorios.bloques_que_aplican(ficha)
+        if ficha.modo_recordatorios == "pocos":
+            ficha.bloques_pendientes = bloques
+            c.dice("secretaria", "Perfecto: cada mañana, junto con su agenda, le pregunto unos pocos hasta completar "
+                                 "la lista.")
+            return _cumple(c, ficha)
+        c.bloques, c.j = bloques, 0
+        if not bloques:
+            return _cumple(c, ficha)
+        c.paso = "bloque"
+        c.dice("secretaria", recordatorios.pregunta_del_bloque(bloques[0], ficha))
+        return c
+    if paso == "bloque":
+        b = c.bloques[c.j]
+        candidatos = recordatorios.items_del_bloque(b, ficha)
+        r = recordatorios.leer_respuesta(texto, candidatos)
+        if not r:      # dijo un pago de otro bloque («el alquiler el 5»): igual se anota
+            otros = [i for i in recordatorios.ITEMS if recordatorios.aplica(i, ficha)
+                     and i.clave not in {p.get("clave") for p in ficha.pagos_mes}]
+            r = recordatorios.leer_respuesta(texto, otros)
+        t = _llano(texto)
+        if r:
+            c.dice("secretaria", "Anotado: " + "; ".join(recordatorios.anotar(ficha, r)) + ".")
+        elif re.search(r"no tengo|ninguno|nada|no aplica|no pago", t):
+            recordatorios.anotar(ficha, {i.clave: "no" for i in candidatos})
+            c.dice("secretaria", "Entendido, no le aplica.")
+        elif si_o_no(texto) is False or re.search(r"siguiente|paso|despues", t):
+            c.dice("secretaria", "Bien, seguimos.")
+        else:
+            c.dice("secretaria", "Disculpe, dígamelo así, por ejemplo: «la luz el 5 y el agua el 10». O «no tengo».")
+            return c
+        c.j += 1
+        if c.j < len(c.bloques):
+            c.dice("secretaria", recordatorios.pregunta_del_bloque(c.bloques[c.j], ficha))
+            return c
+        return _cumple(c, ficha)
+    if paso == "cumple":
         from . import cumpleanos
         dato = cumpleanos.leer(texto, suelto=True)
         if dato:
@@ -315,35 +404,10 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
             return c
         if _es_no_mas(texto) or re.search(r"despues|luego|otro dia|mas tarde", _llano(texto)):
             c.dice("secretaria", "Listo. De a pocos le iré pidiendo más fechas.")
-            c.paso = "habilidad"
-            c.i += 1
-            if c.i < len(configuracion.HABILIDADES):
-                _ofrecer(c, ficha)
-                return c
-            return _cerrar_habilidades(c, ficha)
+            return _cerrar(c, ficha)
         c.dice("secretaria", "No le entendí la fecha. Dígame, por ejemplo: «mi hermana Rosa, el 12 de marzo».")
         return c
-    if c.paso == "pagos":
-        return _responder_pago(c, ficha, texto)
-    if c.paso == "hora":
-        h = configuracion.HABILIDADES[c.i]
-        hhmm = configuracion.leer_hora(texto)
-        if hhmm:
-            configuracion.activar(ficha, h.clave, True, hhmm)
-            c.dice("secretaria", f"Listo: se lo mando a las {configuracion.decir_hhmm(hhmm)}.")
-        elif si_o_no(texto) is False or re.search(r"ningun|no lo quiero|nada", _llano(texto)):
-            configuracion.activar(ficha, h.clave, False)
-            c.dice("secretaria", "Entendido, no se lo mando.")
-        else:
-            c.dice("secretaria", "No le entendí la hora. Dígame, por ejemplo, «a las 7 de la noche», o «ninguna».")
-            return c
-        c.i += 1
-        c.paso = "habilidad"
-        if c.i < len(configuracion.HABILIDADES):
-            _ofrecer(c, ficha)
-            return c
-        return _cerrar_habilidades(c, ficha)
-    if c.paso == "ordenes":
+    if paso == "ordenes":
         if _es_no_mas(texto):
             _terminar(c, ficha)
         else:
@@ -353,81 +417,30 @@ def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     return c
 
 
-def _de(cosa: str) -> str:
-    return "del " + cosa[3:] if cosa.startswith("el ") else "de " + cosa
-
-
-def _preguntar_pago(c: Conversacion) -> Conversacion:
-    from .pagos_mes import COMUNES
-    if c.j < len(COMUNES):
-        c.dice("secretaria", f"¿Le recuerdo {COMUNES[c.j][1]}? Si es sí, dígame qué día del mes lo paga.")
-    else:
-        c.dice("secretaria", "¿Qué otros pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un "
-                             "día antes. Por ejemplo: «el gimnasio el 20». Si no hay más, diga «no».")
+def _cumple(c: Conversacion, ficha: Ficha) -> Conversacion:
+    ficha.habilidades.setdefault("cumpleanos", True)
+    c.dice("secretaria", "¿Me dice el cumpleaños de algún familiar o amigo? Por ejemplo: «mi mamá, el 3 de mayo». "
+                         "Si prefiere después, diga «después».")
+    c.paso = "cumple"
     return c
 
 
-def _responder_pago(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
-    from .pagos_mes import COMUNES
-    t = _llano(texto)
-    m = re.search(r"\b(\d{1,2})\b", t)
-    dia = int(m.group(1)) if m and 1 <= int(m.group(1)) <= 31 else None
-    if c.j >= len(COMUNES):                    # «otro pago»: texto libre con su día
-        if _es_no_mas(texto) and not dia:
-            c.dice("secretaria", f"Listo. Y el sueldo de {asistente.su_secretaria(ficha)} se lo recuerdo yo {asistente.g(ficha, 'sola', 'solo')}, unos días antes.")
-            c.paso = "habilidad"
-            c.i += 1
-            if c.i < len(configuracion.HABILIDADES):
-                _ofrecer(c, ficha)
-                return c
-            return _cerrar_habilidades(c, ficha)
-        if not dia:
-            c.dice("secretaria", "¿Qué día del mes lo paga?")
-            return c
-        que = re.sub(r"(?i)\b(el\s+)?(d[ií]a\s+)?\d{1,2}\b|\bde cada mes\b|\bcada\b", "", texto).strip(" ,.")
-        que = re.sub(r"(?i)^(s[ií],?\s*)?(el pago de(l)?|pagar|pago( de(l)?)?)\s*", "", que).strip()
-        c.dice("secretaria", configuracion.anotar_pago(ficha, dia, "pagar " + que if que else "su pago")[2:] + ". ¿Otro más?")
-        return c
-    if re.search(r"no (me )?acuerdo|no (lo )?se\b|no recuerdo|no tengo la fecha|despues te digo|luego le digo", t):
-        if COMUNES[c.j][0] not in ficha.pagos_sin_fecha:      # Héctor 22:51: mañana se la vuelvo a pedir
-            ficha.pagos_sin_fecha.append(COMUNES[c.j][0])
-        ficha.habilidades["pagos"] = True
-        c.dice("secretaria", f"No se preocupe: mañana le recuerdo que me dé la fecha {_de(COMUNES[c.j][1])}.")
-        c.j += 1
-        c.pago_si = False
-        return _preguntar_pago(c)
-    r = si_o_no(texto)
-    if r is False and not dia:
-        c.j += 1
-        c.pago_si = False
-        return _preguntar_pago(c)
-    if dia:
-        configuracion.anotar_pago(ficha, dia, COMUNES[c.j][2])
-        c.dice("secretaria", f"Anotado: el {dia} de cada mes.")
-        c.j += 1
-        c.pago_si = False
-        return _preguntar_pago(c)
-    if r or c.pago_si:
-        c.pago_si = True
-        c.dice("secretaria", "¿Qué día del mes lo paga? Si no se acuerda, dígame «no me acuerdo» y mañana se lo "
-                             "vuelvo a preguntar.")
-        return c
-    c.dice("secretaria", f"¿Le recuerdo {COMUNES[c.j][1]}? Dígame sí y el día, o no.")
-    return c
-
-
-def _cerrar_habilidades(c: Conversacion, ficha: Ficha) -> Conversacion:
-    c.dice("secretaria", configuracion.EMERGENCIAS)
-    c.dice("secretaria", configuracion.recordatorio_agenda(ficha))
+def _cerrar(c: Conversacion, ficha: Ficha) -> Conversacion:
+    c.dice("secretaria", f"Y el sueldo de {asistente.su_secretaria(ficha)} se lo recuerdo yo "
+                         f"{asistente.g(ficha, 'sola', 'solo')}, unos días antes.")
+    c.dice("secretaria", configuracion.EMERGENCIAS + " " + configuracion.recordatorio_agenda(ficha))
     ficha.configurada = True
-    c.dice("secretaria", "Por último, ¿quiere dejarme alguna indicación? Por ejemplo: «María del Carmen tiene "
-                         "cita médica el jueves a las 10», un recado o un pendiente. Si no, diga «no».")
+    c.dice("secretaria", "Antes de finalizar, ¿hay alguna instrucción, recado o pendiente específico que quiera "
+                         "dejarme anotado desde ya? Si no, diga «no».")
     c.paso = "ordenes"
     return c
 
 
 def _confirmar_nombre(c: Conversacion, ficha: Ficha) -> Conversacion:
-    c.dice("secretaria", f"Anotado: {ficha.nombre}. ¿Es correcto?")
+    from .llamada_simulada import senor_o_senora
+    trato = senor_o_senora(ficha.nombre)
+    ficha.genero = "f" if trato == "señora" else "m"
+    c.dice("secretaria", f"{trato.capitalize()} {ficha.nombre}, ¿es correcto su nombre?")
     c.paso = "confirmar_nombre"
     return c
 

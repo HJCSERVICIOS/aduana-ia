@@ -32,7 +32,7 @@ from loguru import logger
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import minutos
+from . import configuracion, minutos
 from .api import crear_router
 from .emergencia import es_emergencia
 from app.almacen import normalizar
@@ -137,9 +137,13 @@ class Buzon:
             texto = texto or f"{'🚨 URGENTE ' if evento.endswith('urgente') else ''}📩 {datos.get('nombre')}: " \
                              f"{datos.get('mensaje')}"
         elif evento == "secretaria_emergencia":
-            texto = texto or (f"🚨 POSIBLE EMERGENCIA: {datos.get('nombre') or 'alguien'}"
-                              + (f" ({datos.get('numero')})" if datos.get('numero') else "")
-                              + f" dice: «{datos.get('motivo', '')}». No le pasé la llamada; usted decide si la devuelve.")
+            if datos.get("timbrar"):   # Héctor 16-dic: primero suena su celular, luego el WhatsApp
+                self.poner(datos.get("celular", ""), "secretaria", "📳 (suena su celular: timbre de emergencia)",
+                           evento="secretaria_timbrazo")
+            texto = texto or (f"🚨 EMERGENCIA. Llama: {datos.get('nombre') or 'alguien'}"
+                              + (f", número {datos.get('numero')}" if datos.get('numero') else "")
+                              + f". Dice: «{datos.get('motivo', '')}». No le pasé la llamada: si desea, la devuelve; "
+                                "si no, queda registrada en su archivo.")
         elif evento == "secretaria_timbrazo":
             texto = (f"📞 Llamada de «Mi Secretaria» ({datos.get('n', 1)}.ª llamada de coordinación). "
                      f"Si contesta, escucha: «{datos.get('si_contesta', '')}»")
@@ -190,7 +194,9 @@ def transcribir(audio: bytes) -> str:
 
     def leer(vad: bool) -> str:
         segmentos, _ = _OIDO[0].transcribe(io.BytesIO(audio), language="es", beam_size=1, vad_filter=vad,
-                                           condition_on_previous_text=False, initial_prompt=_PISTA)
+                                           condition_on_previous_text=False, initial_prompt=_PISTA,
+                                           without_timestamps=True,          # más rápido (Héctor 04:03)
+                                           vad_parameters={"min_silence_duration_ms": 400})
         return " ".join(s.text.strip() for s in segmentos
                         if s.no_speech_prob < 0.6 or s.avg_logprob > -0.5).strip()
     # el filtro de voz a veces corta una voz bajita: si no sale nada, se vuelve a leer sin él.
@@ -202,7 +208,10 @@ def transcribir(audio: bytes) -> str:
     return ""
 
 
-_PISTA = "Llamada a la secretaria de un profesional en Lima, Perú."
+# La pista ayuda a escribir bien nombres y palabras del guion (Héctor 04:03: «que escriba rápido, sin errores»).
+_PISTA = ("Llamada a la secretaria de un profesional en Lima, Perú. Sí, no, femenina, masculina, doctora, "
+          "ingeniero, abogado, contador, Carmen Suárez, María del Carmen, García, Pérez, Rodríguez, Quispe, "
+          "citas, reuniones, buzón, WhatsApp.")
 _INVENTOS = ("llamada a la secretaria de un profesional", "subtítulos", "subtitulos", "gracias por ver",
              "suscríbete", "suscribete", "amara.org")
 
@@ -210,7 +219,8 @@ _INVENTOS = ("llamada a la secretaria de un profesional", "subtítulos", "subtit
 def alucinacion(texto: str) -> bool:
     t = " ".join(texto.lower().split()).strip(" .")
     return not t or any(t.startswith(x.strip(" .")) or t == x.strip(" .") for x in _INVENTOS) \
-        or _PISTA.lower().strip(" .") in t
+        or _PISTA.lower().strip(" .") in t \
+        or any(x in t for x in ("femenina, masculina, doctora", "citas, reuniones, buzón", "garcía, pérez, rodríguez"))
 
 
 def crear_app() -> FastAPI:
@@ -388,6 +398,41 @@ def crear_app() -> FastAPI:
                 f.configurada = True
                 await lib.guardar_ficha(f)
             return {"guion": guion}
+        momento = ahora()
+        if re.fullmatch(r"\d{1,2}:\d{2}", p.get("hora") or ""):   # el simulador elige a qué hora entra la llamada
+            hh, mm = (int(x) for x in p["hora"].split(":"))
+            momento = momento.replace(hour=min(hh, 23), minute=min(mm, 59))
+        # sin el campo «hora» (pruebas automáticas) no se revisa el horario; vacío = hora real
+        fuera = f.no_disponible(momento) if "hora" in p else ""
+        if fuera:   # Héctor 16-dic 04:09: el buzón toma el recado y lo agenda igual; emergencias: timbre + WhatsApp
+            from .ruteo import mensaje_buzon
+            guion.append(("🌴 El cliente está DE VACACIONES" if fuera == "vacaciones" else
+                          f"🕗 FUERA DE HORARIO (atiende de {configuracion.decir_horario(f)})")
+                         + ": la llamada va al BUZÓN (sin IA, sin minutos).")
+            guion.append(f"📼 «{mensaje_buzon(f, fuera)}»")
+            detalle = []
+            if p.get("cita"):
+                from . import respuestas
+                inicio = _datetime_real.fromisoformat(p["cita"]).replace(tzinfo=LIMA)
+                cita, decir = await respuestas.pedir_cita(lib, buzon, f, nombre, numero, inicio, dice, ahora())
+                guion.append(f"👤 (grabado) Pide cita/reunión para el {p['cita'].replace('T', ' ')} → se la "
+                             f"{'agendo' if f.agendar == 'sola' else 'separo y se la consulto al cliente'}.")
+                detalle.append(f"cita pedida en el buzón: {decir}")
+                dice = ""
+            if dice:
+                guion.append(f"👤 (grabado) «{dice}»")
+                if es_emergencia(dice, f.rubro):
+                    from .emergencia import alertar
+                    guion.append("🚨 EMERGENCIA en el buzón: le suena el celular al cliente y le llega el WhatsApp.")
+                    await alertar(lib, buzon, f, nombre, numero, dice, ahora())
+                    detalle.append(f"POSIBLE EMERGENCIA: «{dice}» (le avisé al instante)")
+                else:
+                    guion.append("📝 Recado anotado: va a su resumen de la noche.")
+                    detalle.append(f"dejó en el buzón: {dice}")
+            await lib.registrar_llamada(LlamadaDia(f.cliente_id, ahora(), numero, "buzon", nombre=nombre,
+                                                   detalle="; ".join(detalle) or "colgó sin dejar mensaje",
+                                                   urgente=bool(detalle and detalle[-1].startswith("POSIBLE"))))
+            return {"guion": guion}
         from .tratamiento import saludo
         guion.append(f"🤖 «{saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')} ¿Me dice su nombre, por favor?»")
         if not nombre:
@@ -428,8 +473,8 @@ def crear_app() -> FastAPI:
                              "No se le pasa la llamada (el cliente decide si devuelve).")
                 detalle_extra.append(f"POSIBLE EMERGENCIA: «{dice}» (le avisé al instante)")
                 if not p.get("_ya_avisado"):
-                    await buzon.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "nombre": nombre,
-                                                                 "numero": numero, "motivo": dice, "celular": f.movil})
+                    from .emergencia import alertar
+                    await alertar(lib, buzon, f, nombre, numero, dice, ahora())
             else:
                 urgente = bool(p.get("urgente"))
                 quien = f.profesional or f.nombre
@@ -564,8 +609,8 @@ def crear_app() -> FastAPI:
             # Héctor 15-dic: no se pasa la llamada; se avisa al instante y el cliente decide.
             L.mensajes.append(texto)
             L.urgente = True
-            await buzon.enviar("secretaria_emergencia", {"cliente_id": f.cliente_id, "nombre": L.nombre,
-                                                         "numero": L.numero, "motivo": texto, "celular": f.movil})
+            from .emergencia import alertar
+            await alertar(lib, buzon, f, L.nombre, L.numero, texto, ahora())
             if L.nombre:
                 L.paso = "mas"
                 L.dice_ella(f"Entiendo. Le aviso ahora mismo {a_quien} con su mensaje; si puede, le devuelve la "
@@ -658,7 +703,7 @@ def crear_app() -> FastAPI:
                 await lib.guardar_ficha(f)
                 res = await buzon.http.post("/secretaria/whatsapp", json={"cliente_id": f.cliente_id, "texto": c.orden})
                 resp = (res.json().get("respuesta") if res.status_code == 200 else "") or "No le entendí bien, ¿me lo repite?"
-                c.dice("secretaria", f"{resp} ¿Alguna otra indicación?")
+                c.dice("secretaria", f"{resp} ¿Algo más o damos por terminada la configuración?")
                 f = await lib.ficha(f.cliente_id)
         await lib.guardar_ficha(f)
         if c.terminada and not p.get("_avisado"):

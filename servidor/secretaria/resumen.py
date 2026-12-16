@@ -52,12 +52,14 @@ async def agenda_de_hoy(libreta, ficha: Ficha, hoy: date) -> str:
     tareas = sorted(await libreta.tareas_entre(ficha.cliente_id, hoy, hoy), key=_orden_tarea)
     recados = await libreta.recados(ficha.cliente_id)
     trato = vocativo(ficha, inicio=False)
-    from .pagos_mes import lineas_de_hoy
-    from .pagos_mes import pedir_fechas
-    from . import cumpleanos
-    pagos = (lineas_de_hoy(ficha.pagos_mes, hoy) + ([pedir_fechas(ficha)] if ficha.pagos_sin_fecha else [])
-             if ficha.activa("pagos") else []) + (
-        cumpleanos.lineas_de_hoy(ficha.cumpleanos, hoy) if ficha.activa("cumpleanos") else [])
+    from . import cumpleanos, recordatorios as rec
+    pagos = []
+    if ficha.activa("pagos"):
+        pagos = rec.lineas_de_hoy(ficha.pagos_mes, hoy) + [x for x in (rec.falta_fecha(ficha),
+                                                                         rec.pregunta_de_hoy(ficha, hoy)) if x]
+        if ficha.bloque_preguntado:
+            await libreta.guardar_ficha(ficha)     # recuerda qué bloque le preguntó hoy
+    pagos += cumpleanos.lineas_de_hoy(ficha.cumpleanos, hoy) if ficha.activa("cumpleanos") else []
     if not (citas or tareas):
         return (f"☀️ Buenos días, {trato}. Hoy {decir_dia(hoy)} no tiene compromisos ni llamadas pendientes."
                 + ("\n" + "\n".join(pagos) if pagos else ""))
@@ -194,7 +196,8 @@ async def recordatorios(libreta, avisos, f: Ficha, ahora: datetime) -> None:
         if not f.activa("recordatorios"):
             break
         m = t.momento()
-        if m and not t.avisado and m - timedelta(minutes=t.avisar_min) <= ahora < m:
+        antes = int(f.aviso_minutos.get("llamar" if t.tipo == "llamar" else "compromiso", t.avisar_min))
+        if m and not t.avisado and m - timedelta(minutes=antes) <= ahora < m:
             t.avisado = True
             await libreta.guardar_tarea(t)
             await _enviar_cobrando(libreta, avisos, f, "secretaria_recordatorio",
@@ -317,8 +320,9 @@ async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
     dia = hoy if clase == "agenda" else hoy + timedelta(days=1)
     if await _citas_del_dia(libreta, f, dia) or await libreta.tareas_entre(f.cliente_id, dia, dia):
         return True
-    from .pagos_mes import lineas_de_hoy
-    if clase == "agenda" and f.activa("pagos") and (lineas_de_hoy(f.pagos_mes, dia) or f.pagos_sin_fecha):
+    from . import recordatorios as rec
+    if clase == "agenda" and f.activa("pagos") and (rec.lineas_de_hoy(f.pagos_mes, dia) or f.pagos_sin_fecha
+                                                    or (f.modo_recordatorios == "pocos" and f.bloques_pendientes)):
         return True
     from . import cumpleanos
     if clase == "agenda" and f.activa("cumpleanos") and cumpleanos.lineas_de_hoy(f.cumpleanos, dia):

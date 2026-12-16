@@ -63,9 +63,17 @@ def armar(f: Ficha, citas: list, tareas: list, hoy: date) -> str:
             lineas += _evento(f"tarea-{t.id}", t.texto, f"DTSTART;VALUE=DATE:{t.fecha:%Y%m%d}")
     for i, p in enumerate(f.pagos_mes):
         d = int(p.get("dia", 1))
-        lineas += _evento(f"pago-{f.cliente_id}-{i}", "💳 " + p["texto"][:1].upper() + p["texto"][1:],
-                          f"DTSTART;VALUE=DATE:{hoy:%Y%m}{min(d, 28):02d}",
-                          rrule=f"FREQ=MONTHLY;BYMONTHDAY={d if d <= 28 else -1}",
+        cada, mes = int(p.get("cada", 1) or 1), int(p.get("mes", 0) or 0)
+        titulo = "💳 " + p["texto"][:1].upper() + p["texto"][1:]
+        if cada == 12 and mes:       # SOAT, DNI, aniversario…: una vez al año
+            ini, rrule = f"DTSTART;VALUE=DATE:{hoy.year}{mes:02d}{min(d, 28):02d}", "FREQ=YEARLY"
+        elif cada > 1 and mes:       # cada 3 o 6 meses
+            ini = f"DTSTART;VALUE=DATE:{hoy.year}{mes:02d}{min(d, 28):02d}"
+            rrule = f"FREQ=MONTHLY;INTERVAL={cada};BYMONTHDAY={d if d <= 28 else -1}"
+        else:
+            ini = f"DTSTART;VALUE=DATE:{hoy:%Y%m}{min(d, 28):02d}"
+            rrule = f"FREQ=MONTHLY;BYMONTHDAY={d if d <= 28 else -1}"
+        lineas += _evento(f"pago-{f.cliente_id}-{i}", titulo, ini, rrule=rrule,
                           alarma="" if p.get("solo") else "-P1D")
     for i, c in enumerate(f.cumpleanos):
         lineas += _evento(f"cumple-{f.cliente_id}-{i}", f"🎂 Cumpleaños de {c['nombre']}",

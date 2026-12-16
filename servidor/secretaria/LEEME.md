@@ -351,3 +351,22 @@ la hay (Raúl, Pablo, Jorge…) o la misma voz más grave.
 - El amigo se registra solo (`/secretaria/nuevo/whatsapp`), sin vendedor. Al día siguiente, a la hora de la
   agenda, le llega a quien recomendó su beso o rosa, solo por texto (no se cobra). Nada de minutos de premio.
 - Si la agenda del día tiene algo social (pichanga, cumpleaños, cena…), la agenda sugiere recomendarla.
+
+## Guion de configuración final (Héctor 16-dic 03:58–04:09)
+
+- Guion aprobado: `Guion de configuración de Secretaria VIP (corregido).docx` (carpeta del proyecto).
+- `guion.py`: vocabulario por rubro (pacientes/clientes, citas/sesiones/reuniones), pregunta de profesión
+  y de especialidad. `recordatorios.py`: 44 recordatorios por bloques (casa, familia, vehículo, negocio,
+  salud, bancos), triaje (¿vehículo?, ¿hijos?, ¿independiente?), anuales con mes, «ahora» o «de a pocos»
+  (un bloque cada mañana en la agenda; la respuesta por WhatsApp lo anota).
+- Emergencias: solo detención, accidente, hospital, ambulancia, falla en obra → timbre + WhatsApp con
+  número, nombre y emergencia; nunca se pasa la llamada (`emergencia.alertar`).
+- Horario 8 AM–6 PM (`Ficha.horario_atencion`) y vacaciones (`Ficha.vacaciones_hasta`): fuera de horario la
+  llamada va al buzón (`ruteo.mensaje_buzon`), que toma el recado y lo agenda; emergencias siguen.
+  En el simulador, el campo «Hora de la llamada» elige a qué hora entra.
+- `cambios.py`: «cambia la regla de los bancos», «borra el recordatorio del gimnasio», «estoy de vacaciones
+  (hasta el 15 de enero)», «ya volví», «cambia mi horario de 9 a 7»; por WhatsApp o por voz.
+- Gemini (llamada real): herramientas `elegir_asistente`, `configurar_funcion`, `elegir_trato` con
+  especialidad y `anotar_pago` con mes.
+- Pendiente en la central: el buzón de verdad debe transcribir el mensaje al colgar (faster-whisper) para
+  detectar emergencias y anotar el recado; hoy eso solo está en el simulador.

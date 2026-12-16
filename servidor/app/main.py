@@ -122,7 +122,7 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
         ficha = await estado["libreta"].ficha(usuario)
         if ficha:
             saldo = await secretaria_minutos.saldo(estado["libreta"], ficha)
-    d = rutear(d, ficha, saldo, numero)
+    d = rutear(d, ficha, saldo, numero, datetime.now(ZoneInfo("America/Lima")))
     if ficha and d.accion in ("directo", "buzon", "colgar"):
         # La secretaria registra sus propias llamadas; aquí van las que ella no atiende.
         accion = {"colgar": "spam"}.get(d.accion, d.accion)

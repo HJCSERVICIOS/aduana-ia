@@ -242,12 +242,11 @@ class SesionSecretaria:
         self.en_emergencia = self.urgente = True
         self.mensajes.append({"nombre": self.nombre, "mensaje": f"POSIBLE EMERGENCIA: {motivo}", "urgente": True,
                               "celular": self.numero})
-        await self.avisos.enviar("secretaria_emergencia", {"cliente_id": self.ficha.cliente_id,
-                                 "celular": self.ficha.movil, "nombre": self.nombre, "numero": self.numero,
-                                 "motivo": motivo})
+        from .emergencia import alertar
+        await alertar(self.libreta, self.avisos, self.ficha, self.nombre, self.numero, motivo, datetime.now(LIMA))
         await self.decir_sistema(
-            "POSIBLE EMERGENCIA: ya le mandé al profesional una alerta por WhatsApp con lo que dijo. NO pases la "
-            "llamada. Di: 'Entiendo. Le aviso ahora mismo con su mensaje; si puede, le devuelve la llamada.' Si "
+            "POSIBLE EMERGENCIA: ya le hice sonar el celular al profesional y le mandé un WhatsApp con lo que dijo. "
+            "NO pases la llamada. Di: 'Entiendo. Le aviso ahora mismo con su mensaje; si puede, le devuelve la llamada.' Si "
             "falta, pide nombre y apellido y un número para devolverle la llamada. Si hay riesgo de vida, indica "
             "llamar ya al 106 (SAMU), 116 (Bomberos) o 105 (Policía).")
 
@@ -265,7 +264,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         ordenes = [Orden.de_dict(o) for o in p.arguments.get("ordenes", []) if o.get("tipo") in TIPOS]
-        hechas = await aplicar(self.libreta, self.ficha, ordenes)
+        hechas = await aplicar(self.libreta, self.ficha, ordenes, avisos=self.avisos)
         self.ordenes_jefe += hechas
         await p.result_callback({"confirmaciones": hechas})
 
@@ -298,6 +297,8 @@ class SesionSecretaria:
                                                genero=a.get("genero") or None,
                                                tratamiento_elegido=a.get("tratamiento") or None,
                                                nombre=a.get("nombre") or None)
+            if a.get("especialidad") is not None:
+                self.ficha.especialidad = str(a.get("especialidad") or "")[:60]
         except ValueError as e:
             await p.result_callback({"error": str(e)})
             return
@@ -309,7 +310,8 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         try:
-            hecho = configuracion.anotar_pago(self.ficha, p.arguments.get("dia", 0), p.arguments.get("texto", ""))
+            hecho = configuracion.anotar_pago(self.ficha, p.arguments.get("dia", 0), p.arguments.get("texto", ""),
+                                              mes=int(p.arguments.get("mes") or 0))
         except (ValueError, TypeError) as e:
             await p.result_callback({"error": str(e)})
             return
@@ -333,6 +335,32 @@ class SesionSecretaria:
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(hecho)
         await p.result_callback({"ok": hecho})
+
+    async def h_asistente(self, p: FunctionCallParams):
+        from . import asistente
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        dicho = asistente.elegir(self.ficha, "m" if p.arguments.get("voz") == "masculina" else "f")
+        await self.libreta.guardar_ficha(self.ficha)
+        await p.result_callback({"decir": dicho, "nota": "la voz nueva se oye desde la próxima llamada"})
+
+    async def h_funcion(self, p: FunctionCallParams):
+        """Lo que contestó a una función del guion (o «cambia la regla de los bancos: córtalos»)."""
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        clave, respuesta = p.arguments.get("clave", ""), p.arguments.get("respuesta", "")
+        if clave not in configuracion.POR_CLAVE and clave not in ("recados_modo", "vehiculo", "hijos", "independiente"):
+            await p.result_callback({"error": f"clave desconocida; hay: {', '.join(configuracion.POR_CLAVE)}"})
+            return
+        dicho = configuracion.responder(self.ficha, clave, respuesta)
+        if not dicho:
+            await p.result_callback({"no_entendi": "Repregunta en una frase corta, con las opciones."})
+            return
+        await self.libreta.guardar_ficha(self.ficha)
+        self.ordenes_jefe.append(dicho)
+        await p.result_callback({"decir": dicho})
 
     async def h_habilidad(self, p: FunctionCallParams):
         if not self._es_jefe():
@@ -441,7 +469,17 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             "genero": {"type": "string", "enum": ["m", "f"]},
             "tratamiento": {"type": "string", "description": "doctor, doctora, señor, señora, señorita, "
                                                              "titulo (su profesión) o nombre (solo su nombre)"},
-            "nombre": {"type": "string", "description": "Su nombre completo"}}, [], handler=s.h_trato),
+            "nombre": {"type": "string", "description": "Su nombre completo"},
+            "especialidad": {"type": "string", "description": "Opcional: cardiólogo, penalista, civil, ferretería… "
+                                                              "('' si no tiene)"}}, [], handler=s.h_trato),
+        FunctionSchema("elegir_asistente", "Solo con el jefe: ¿voz masculina o femenina para su asistente?", {
+            "voz": {"type": "string", "enum": ["masculina", "femenina"]}}, ["voz"], handler=s.h_asistente),
+        FunctionSchema("configurar_funcion", "Solo con el jefe: guarda lo que contestó a una función del guion, o un "
+                       "cambio que pide («cambia la regla de los bancos»). Devuelve la frase corta que debes decir.", {
+            "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE) + [
+                "recados_modo", "vehiculo", "hijos", "independiente"]},
+            "respuesta": {"type": "string", "description": "Lo que dijo, en sus palabras"}},
+            ["clave", "respuesta"], handler=s.h_funcion),
         FunctionSchema("activar_habilidad", "Solo con el jefe: activa o apaga una habilidad tras su sí o no.", {
             "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE)},
             "activar": {"type": "boolean"},
@@ -449,7 +487,8 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
             ["clave", "activar"], handler=s.h_habilidad),
         FunctionSchema("anotar_pago", "Solo con el jefe: un pago de cada mes que le recordarás.", {
             "dia": {"type": "integer", "description": "Día del mes en que paga (1-31)"},
-            "texto": {"type": "string", "description": "Qué paga, en infinitivo: 'pagar el internet'"}},
+            "texto": {"type": "string", "description": "Qué paga, en infinitivo: 'pagar el internet'"},
+            "mes": {"type": "integer", "description": "Solo si es anual (SOAT, DNI, aniversario): 1-12"}},
             ["dia", "texto"], handler=s.h_pago),
         FunctionSchema("anotar_cumpleanos", "Solo con el jefe: un cumpleaños que le recordarás.", {
             "nombre": {"type": "string", "description": "De quién, como lo dijo: 'su mamá', 'Juan Pérez'"},

@@ -57,6 +57,7 @@ class Ficha:
     tratamiento: str = ""       # señor | señora | señorita | doctora | ingeniero... | "nombre" (solo el nombre)
     genero: str = "m"           # "m" | "f": doctor/doctora, ingeniero/ingeniera
     asistente: str = "f"        # "f" | "m": su asistente es mujer u hombre (voz y textos; Héctor 23:41)
+    especialidad: str = ""     # "cardiólogo", "penalista", "ferretería" (Héctor 16-dic 02:53)
     movil: str = ""             # celular del profesional (para transferir)
     plan: str = PLAN_POR_DEFECTO
     productos: list[str] = field(default_factory=lambda: ["secretaria"])  # + "aduana"
@@ -113,9 +114,36 @@ class Ficha:
     vendedor: str = ""
     referido_por: str = ""      # cliente_id de quien lo recomendó (referidos.py); sin vendedor
     regalo_pendiente: dict = field(default_factory=dict)   # {"dia": AAAA-MM-DD, "amigo": "Rosa Díaz"}: beso/rosa virtual          # código del vendedor que lo afilió (comisiones.py)
+    # Guion aprobado (Héctor 16-dic 03:58)
+    recados_whatsapp: bool = False   # True: el recado se manda de inmediato por WhatsApp; False: cuando llame
+    robots: str = "colgar"           # "colgar" | "buzon": qué hacer con bots y llamadas grabadas
+    aviso_minutos: dict = field(default_factory=dict)   # {"llamar": 10, "compromiso": 60} si pidió otros tiempos
+    perfil: dict = field(default_factory=dict)          # triaje: {"vehiculo": bool, "hijos": bool, "independiente": bool}
+    modo_recordatorios: str = ""     # "ahora" | "pocos" (un bloque cada mañana)
+    bloques_pendientes: list[str] = field(default_factory=list)
+    bloque_preguntado: dict = field(default_factory=dict)
+    recordatorios_no_aplica: list[str] = field(default_factory=list)
+    # Héctor 16-dic 04:08: atiende de 8 AM a 6 PM; fuera de ese horario o «estoy de vacaciones» → buzón (toma el
+    # recado y lo agenda igual; emergencias: timbre + WhatsApp). Se apaga con habilidades["horario"] = False.
+    horario_atencion: str = "08:00-18:00"
+    vacaciones_hasta: str = ""  # "" = trabajando; "si" = hasta que diga «ya volví»; "AAAA-MM-DD" = vuelve ese día
+    cambio_pendiente: str = ""  # «cambia la regla de los bancos» → espera cómo la quiere
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día
+
+    def no_disponible(self, ahora: datetime) -> str:
+        """'' = atiende la secretaria; 'vacaciones' o 'fuera_de_horario' = va al buzón (toma el recado)."""
+        if self.vacaciones_hasta:
+            if self.vacaciones_hasta == "si" or ahora.date().isoformat() < self.vacaciones_hasta:
+                return "vacaciones"
+        if not self.activa("horario"):
+            return ""
+        try:
+            ini, fin = (x.strip() for x in self.horario_atencion.split("-"))
+        except ValueError:
+            return ""
+        return "" if ini <= ahora.strftime("%H:%M") < fin else "fuera_de_horario"
 
     def tramos(self, dia_semana: int) -> list[Tramo]:
         return [Tramo.de_texto(t) for t in self.horario.get(DIAS[dia_semana], [])]
@@ -171,8 +199,9 @@ APAGADAS_POR_DEFECTO = {"responder_al_toque"}
 
 
 def una_cita(ficha: "Ficha") -> str:
-    """Un ingeniero, arquitecto, empresario o contador tiene reuniones; los demás, citas (Héctor 15-dic)."""
-    return "una reunión" if ficha.rubro in ("ingeniero", "arquitecto", "empresario", "contador") else "una cita"
+    """Según el rubro (guion de Héctor): una cita, una sesión, una reunión, un pedido, un compromiso."""
+    from .guion import vocab
+    return vocab(ficha).una
 
 
 # Cuánto antes se avisa cada tipo de pendiente (Héctor 15-dic): una llamada se hace en 10 minutos;

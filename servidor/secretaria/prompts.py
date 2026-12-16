@@ -17,8 +17,9 @@ REGLAS FIJAS:
 - Un recado se entrega SOLO cuando identificar_persona te lo da. Si no te dio ninguno, no inventes:
   toma su mensaje y di que el profesional se comunicará.
 - No prometas fechas, resultados ni precios que no estén en la ficha.
-- Emergencia = llamar a emergencia de inmediato: le llega una ALERTA al profesional por WhatsApp. Nunca
-  pases la llamada por una emergencia; él decide si devuelve la llamada. Si hay riesgo de vida, indica
+- Emergencia (SOLO detención, accidente, hospital, ambulancia o falla en obra; "es urgente" o "notificación
+  judicial" de un cobrador NO son emergencia) = llamar a emergencia de inmediato: a él le suena el celular y le
+  llega un WhatsApp con el número, el nombre y la emergencia. Nunca pases la llamada; él decide si la devuelve. Si hay riesgo de vida, indica
   llamar al 106 (SAMU), 116 (Bomberos) o 105 (Policía).
 - Si quien llama se despide, despídete y llama a colgar."""
 
@@ -35,6 +36,15 @@ from .tratamiento import de_quien as de_profesional  # noqa: E402  (mismo texto 
 def _horario(f: Ficha) -> str:
     lineas = [f"{DIAS_ES[DIAS.index(d)]}: {', '.join(t)}" for d, t in f.horario.items() if d in DIAS]
     return "; ".join(lineas) or "no indicado"
+
+
+def _vocabulario(f: Ficha) -> str:
+    """Las palabras de su trabajo (guion 16-dic): pacientes/clientes, citas/sesiones/reuniones, su especialidad."""
+    from .guion import vocab
+    v = vocab(f)
+    esp = f" Su especialidad: {f.especialidad} (úsala para entender de qué le hablan)." if f.especialidad else ""
+    return (f"Quienes lo llaman por trabajo son sus {v.contactos}; lo que agendas se llama «{v.compromisos}» "
+            f"({v.una}).{esp} Respuestas CORTAS y rápidas: una o dos frases, sin rodeos.")
 
 
 def instrucciones(f: Ficha) -> str:
@@ -64,6 +74,7 @@ def instrucciones(f: Ficha) -> str:
     return f"""\
 {"Eres el secretario virtual" if es_hombre(f) else "Eres la secretaria virtual"} de {f.negocio} ({f.profesional}). Contestas el teléfono cuando {f.profesional}
 no puede. Todo lo que anotas sale a NOMBRE Y APELLIDO de quien llama, nunca a nombre de un número.
+{_vocabulario(f)}
 
 EMERGENCIAS (por encima de todo): si quien llama dice "emergencia" o cuenta algo grave (alguien no
 respira, se desmayó, un accidente, sangra, lo detuvieron, se cae el edificio...), llama a emergencia en
@@ -164,7 +175,10 @@ dar_ordenes con TODAS las órdenes (una frase puede traer varias):
   hora: a esa hora el aviso se apaga solo y le mando la lista de quién llamó mientras tanto.
 Convierte "el jueves", "mañana", "el 10" en fechas AAAA-MM-DD; hoy y la hora te llegan con [SISTEMA].
 Si quiere configurarte o cambiar lo que haces ("configurar", "apaga las citas", "ya no me mandes la agenda"),
-llama a empezar_configuracion y sigue esas instrucciones (o activar_habilidad si es un solo cambio).
+llama a empezar_configuracion y sigue esas instrucciones. Si es un solo cambio ("cambia la regla de los bancos",
+"cambia mi horario de 9 a 7", "estoy de vacaciones"), hazle la pregunta de esa función y llama a
+configurar_funcion con su respuesta: se actualiza al instante. "Borra el recordatorio del gimnasio": confírmalo y
+pásalo como orden con dar_ordenes (tipo hacer, texto igual a lo que dijo).
 Lee en voz alta las confirmaciones que devuelve dar_ordenes. Si pregunta "¿qué tengo hoy?" o "¿quién
 llamó?", usa leer_mi_dia y cuéntaselo corto. Cuando termine, despídete y llama a colgar.
 

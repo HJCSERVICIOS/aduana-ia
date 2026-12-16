@@ -109,6 +109,7 @@
       <details style="margin-top:10px"><summary>Llamada rápida sin voz (todo de una vez)</summary>
       <div class="fila"><div><label>Número que llama</label><input id="l_numero2" disabled placeholder="(el de arriba)"></div>
         <div><label>Dura (segundos)</label><input id="l_seg" type="number" value="75"></div></div>
+      <label>Hora de la llamada (para probar el horario; vacío = hora real)</label><input id="l_hora" type="time" value="10:00">
       <label>Nombre que dice</label><input id="l_nombre" value="Carmen Suárez">
       <label>Pide cita o reunión para (opcional)</label><input id="l_cita" type="datetime-local">
       <label>Lo que dice</label><textarea id="l_msg" rows="2">Quería saber si ya salió mi sentencia, por favor que me llame.</textarea>
@@ -215,7 +216,7 @@ async function wv(){ const cel = $('sel_vend').value; if (!cel) return alert('Re
   const ult = E.clientes[E.clientes.length-1]; if (ult && /^alta/i.test(t)) { $('sel_cliente').value = ult.id; pintar(); } }
 async function llamar(){ const c = cliente(); if (!c) return alert('Registre un cliente');
   const r = await api('/simulador/llamada', {cliente_id:c.id, numero:$('l_numero').value, nombre:$('l_nombre').value, segundos:$('l_seg').value,
-    mensaje:$('l_msg').value, clave:$('l_clave').value, urgente:!!$('l_urg').value, cita:$('l_cita').value});
+    mensaje:$('l_msg').value, clave:$('l_clave').value, urgente:!!$('l_urg').value, cita:$('l_cita').value, hora:$('l_hora').value});
   $('guion').textContent = r.guion.join('\n'); await cargar(); }
 async function avisoYape(){ const c = cliente(); await api('/simulador/yape/aviso', {monto:$('y_monto').value, nombre:$('y_nombre').value || (c && c.nombre)}); await cargar(); }
 async function captura(){ const c = cliente(); if (!c) return; await api('/simulador/yape/captura', {cliente_id:c.id, monto:$('y_monto').value, nombre:$('y_nombre').value}); await cargar(); }
@@ -321,7 +322,7 @@ async function escucharGrabando(boton, alTerminar){
     const barras = '▮'.repeat(Math.min(12, Math.round(nivel))) || '·';
     estadoMic(`🎙️ Escuchando… hable ahora (toque ⏹️ al terminar)   ${barras}`);
     const medidorMuerto = ahora - inicio > 1500 && maximo < 0.5;
-    if ((hablo && ahora - silencioDesde > 1500) || ahora - inicio > 20000 || (!hablo && !medidorMuerto && ahora - inicio > 10000)) return parar();
+    if ((hablo && ahora - silencioDesde > 1000) || ahora - inicio > 20000 || (!hablo && !medidorMuerto && ahora - inicio > 10000)) return parar();
     if (medidorMuerto) estadoMic('🎙️ Escuchando… hable y toque ⏹️ al terminar.');   // sin medidor: se para a mano (o a los 20 s)
   };
   const reloj = setInterval(mirar, 100);   // setInterval (no requestAnimationFrame): sigue aunque la pestaña no esté al frente

@@ -44,55 +44,69 @@ def _al_instante(ficha: Ficha, si: bool):
     ficha.habilidades["aviso_inmediato"] = si
 
 
-# Héctor 15-dic 22:45: nunca "¿puedo…?". Se AFIRMA ("Activo la función para…") y se pide su acuerdo.
+# Guion aprobado por Héctor (16-dic 03:58, «Guion de configuración de Secretaria VIP (corregido).docx»).
+# Cada función se presenta con su pregunta y sus opciones; responder() interpreta lo que contestó.
 HABILIDADES: tuple[Habilidad, ...] = (
-    Habilidad("recados", "Activo la función para entregarle los recados que usted me deje a quien llame; "
-              "la reconozco por su nombre y apellido, llame del número que llame.",
-              "Entregar sus recados por nombre y apellido", _marcar("recados")),
-    Habilidad("citas", "Yo voy a manejar su agenda: sus {citas}, sus compromisos y sus llamadas. Para eso "
-              "necesito que usted me dé órdenes constantemente. Cuando alguien me pida {una_cita}, ¿me permite "
-              "agendarla yo {sola}? Si me dice que no, se la consulto a usted para que me confirme la hora, el lugar "
-              "y el motivo.", "Agendar {citas}", _agendar),
-    Habilidad("enviar_mensajes", "Activo la función para enviar, por orden suya, mensajes a sus contactos: a sus "
-              "{clientes}, a las personas que {lo} llaman por trabajo y también a sus amistades y su familia. Por "
-              "ejemplo, si un amigo {lo} llama para la pichanga de mañana, yo le pregunto a usted qué le digo y se lo "
-              "hago llegar.",
-              "Enviar mensajes por orden suya a clientes, amistades y familia", _marcar("enviar_mensajes")),
-    Habilidad("filtro", "Activo la función de cortar las llamadas grabadas y los robots de cobranza y de ventas, "
-              "que solo le quitan tiempo.",
-              "Cortar robots y llamadas grabadas", _marcar("filtro")),
-    Habilidad("bancos", "Activo la función para atender las llamadas de bancos y financieras: les pregunto para qué "
-              "llaman y se lo cuento en su resumen. Si llaman varias veces, le pregunto a usted qué les digo.",
-              "Atender llamadas de bancos", _marcar("bancos")),
-    Habilidad("seguros", "Activo la función para atender las llamadas de seguros, de la misma manera.",
-              "Atender llamadas de seguros", _marcar("seguros")),
-    Habilidad("empresas", "Activo la función para atender las llamadas de otras empresas o personas que {lo} buscan "
-              "por negocios, y contarle para qué llamaron.",
-              "Atender llamadas de empresas o personas", _marcar("empresas")),
-    Habilidad("pagos", "Yo soy su {recordatoria}: conmigo va a hablar más que con {su_pareja}. Activo la función "
-              "para recordarle sus pagos de cada mes, un día antes, en la mañana: teléfono, internet, luz, pensión "
-              "de sus hijos o cualquier otra actividad o compromiso que usted desee recordar.",
-              "Recordarle sus pagos de cada mes", _marcar("pagos")),
+    Habilidad("recados", "Tengo una función muy útil: puedo reconocer a sus contactos por su nombre y apellido. Por "
+              "ejemplo, si me pide que cuando llame María Carmen, {ejemplo_recado}. ¿Le parece bien si activamos esto?",
+              "Recados por nombre y apellido", _marcar("recados")),
+    Habilidad("citas", "Me encargaré de organizar su agenda: sus {citas} y sus llamadas. Para hacerlo de la mejor "
+              "manera, necesito saber cómo prefiere trabajar: cuando alguien pida {una_cita}, ¿le parece bien que la "
+              "reserve automáticamente, o prefiere que yo se la consulte antes para que usted apruebe la hora y el "
+              "lugar?", "Agendar {citas}", _agendar),
+    Habilidad("horario", "Por defecto, atenderé sus llamadas en horario laboral (de 8 AM a 6 PM). Fuera de ese "
+              "horario, o si usted me dice 'estoy de vacaciones', enviaré a todos al buzón de voz con un mensaje de que "
+              "no está disponible, excepto las emergencias. ¿Le parece bien este horario o desea ajustarlo?",
+              "Atender de {horario}; fuera de ese horario o de vacaciones, buzón (tomo el recado y se lo agendo)",
+              _marcar("horario")),
+    Habilidad("enviar_mensajes", "También puedo ayudarle con sus contactos personales. Por ejemplo, si {un_amigo} "
+              "{lo} llama para {la_pichanga} de mañana, yo anoto el mensaje, le pregunto a usted qué quiere "
+              "responderle y yo {misma} se lo hago saber. ¿Está de acuerdo?",
+              "Mensajes a sus contactos personales", _marcar("enviar_mensajes")),
+    Habilidad("filtro", "Para evitar interrupciones, puedo bloquear las llamadas de bots de cobranza, call centers, "
+              "spam y ventas. Cuando detecte una, ¿le parece bien que cuelgue automáticamente o prefiere que la mande "
+              "al buzón de voz?", "Bloquear bots de cobranza, call centers, spam y ventas", _marcar("filtro")),
+    Habilidad("bancos", "También puedo gestionar las llamadas de bancos y financieras. Cuando llamen ofreciendo "
+              "créditos o tarjetas, ¿prefiere que les indague el motivo para incluirlo en su resumen, o que las corte "
+              "y desvíe directamente?", "Atender bancos y financieras (el motivo va a su resumen)", _marcar("bancos")),
+    Habilidad("seguros", "También recibo llamadas de compañías de seguros. ¿Desea que aplique la misma regla que "
+              "definimos para los bancos, es decir, preguntarles el motivo para su resumen o desviarlas directamente?",
+              "Atender compañías de seguros (el motivo va a su resumen)", _marcar("seguros")),
+    Habilidad("empresas", "También atenderé las llamadas de {otras_empresas} que {lo} busquen por negocios. Les "
+              "consultaré el motivo de su llamada y se lo informaré en su resumen. ¿Le parece bien esta configuración?",
+              "Atender {otras_empresas}", _marcar("empresas")),
+    Habilidad("responder_al_toque", "Cuando alguien deje un mensaje, puedo responderle de inmediato por WhatsApp con "
+              "un texto de confirmación. O, si prefiere tener el control total, solo le reenvío el mensaje a usted y "
+              "espero sus instrucciones para contestar. ¿Cuál prefiere?",
+              "Responder de inmediato a quien deja un mensaje", _marcar("responder_al_toque")),
+    Habilidad("aviso_inmediato", "Para mantener{lo} al tanto, cuando alguien deje un mensaje, puedo mandarle un "
+              "audio rapidito por WhatsApp contándole de qué se trata. O, si prefiere, lo guardo todo junto para el "
+              "resumen de la noche. ¿Cómo lo prefiere?", "Avisarle al instante, con audio", _al_instante),
+    Habilidad("recordatorios", "Para ayudarle a organizarse, le puedo mandar un aviso por WhatsApp {min_llamada} "
+              "antes de sus llamadas y {min_compromiso} antes de sus {citas}, así tiene tiempo de prepararse. ¿Le "
+              "parece bien o prefiere que le avise con otros tiempos?",
+              "Avisos {min_llamada} antes de sus llamadas y {min_compromiso} antes de sus {citas}",
+              _marcar("recordatorios")),
+    Habilidad("agenda_manana", "Para ayudarle a empezar el día con todo claro, le puedo mandar cada mañana su agenda "
+              "con sus {citas} y llamadas pendientes. Normalmente lo hago a las 9, pero si prefiere a las 7 u 8 de la "
+              "mañana, solo dígamelo. ¿A qué hora le queda mejor?", "Agenda del día a las {hora_agenda}",
+              _marcar("agenda_manana")),
+    Habilidad("resumen_noche", "Para que pueda cerrar su día con tranquilidad, puedo enviarle un resumen de todas las "
+              "llamadas atendidas y mensajes recibidos. Por defecto lo programo a las 8 de la noche, pero puedo "
+              "ajustarlo a las 6 de la tarde o a las 11 de la noche. ¿A qué hora prefiere recibir este cierre de día?",
+              "Resumen de llamadas y mensajes a las {hora_resumen}", _marcar("resumen_noche")),
+    Habilidad("pagos", "Yo soy su {recordatoria}: conmigo va a hablar más que con {su_pareja}. Me convertiré en su "
+              "memoria externa, {esa} asistente que nunca olvida nada. Puedo recordarle un día antes todos sus pagos "
+              "mensuales: servicios básicos, pensiones, colegios, e incluso fechas importantes como cumpleaños. "
+              "Tenemos una lista de unos 40 recordatorios comunes. ¿Prefiere que los configuremos ahora mismo, o "
+              "prefiere que se los vaya preguntando de a 3 o 4 cada mañana hasta completar la lista?",
+              "Recordarle sus pagos y fechas importantes, un día antes", _marcar("pagos")),
     Habilidad("cumpleanos", "Activo la función para recordarle los cumpleaños de sus familiares y amigos, un día "
               "antes y el mismo día. De a pocos le iré pidiendo las fechas.",
               "Recordarle cumpleaños de familia y amigos", _marcar("cumpleanos")),
-    Habilidad("responder_al_toque", "Activo la función para que, ni bien alguien deja un mensaje, yo pueda "
-              "responderle con una nota de voz mía o un mensaje escrito por WhatsApp. Si es no, solo le doy el "
-              "mensaje a usted para que me ordene qué debo responderle.",
-              "Responder al toque a quien deja un mensaje", _marcar("responder_al_toque")),
-    Habilidad("aviso_inmediato", "Activo la función para mandarle por WhatsApp, apenas alguien deje un mensaje, "
-              "una nota de voz mía con el mensaje. Si no, se lo doy en el resumen de la noche.",
-              "Avisarle al instante, con nota de voz", _al_instante),
-    Habilidad("recordatorios", "Activo la función para recordarle por WhatsApp sus llamadas 10 minutos antes y "
-              "sus compromisos una hora antes.",
-              "Recordarle llamadas (10 min antes) y compromisos (1 hora antes)", _marcar("recordatorios")),
-    Habilidad("agenda_manana", "Activo la función para mandarle cada mañana, a las {hora_agenda}, su agenda del "
-              "día: sus compromisos y sus llamadas pendientes.",
-              "Agenda del día a las {hora_agenda}", _marcar("agenda_manana")),
-    Habilidad("resumen_noche", "Activo la función para mandarle cada noche, a las {hora_resumen}, la relación de "
-              "sus llamadas y los mensajes que le dejaron.",
-              "Llamadas y mensajes del día a las {hora_resumen}", _marcar("resumen_noche")),
 )
+# Las que se preguntan en el paso 3; pagos y cumpleaños tienen su propia conversación (paso 4).
+PASO3: tuple[Habilidad, ...] = tuple(h for h in HABILIDADES if h.clave not in ("pagos", "cumpleanos"))
 CON_HORA = {"agenda_manana": "hora_agenda", "resumen_noche": "hora_resumen"}   # si dice no, se le ofrece otra hora
 
 
@@ -119,23 +133,36 @@ def leer_hora(texto: str) -> str:
     return f"{h:02d}:{mi:02d}"
 
 
-# Héctor 15-dic: un ingeniero o un empresario no agenda citas, agenda reuniones.
-REUNIONES = ("ingeniero", "arquitecto", "empresario", "contador")
-
-
 def citas_o_reuniones(ficha: Ficha) -> str:
-    return "reuniones" if ficha.rubro in REUNIONES else "citas"
+    """Según el rubro (guion): citas, sesiones, reuniones, pedidos, compromisos."""
+    from .guion import vocab
+    return vocab(ficha).compromisos
+
+
+def _min(m: int) -> str:
+    if m % 60 == 0:
+        return "una hora" if m == 60 else f"{m // 60} horas"
+    return "media hora" if m == 30 else f"{m} minutos"
 
 
 def _llenar(texto: str, ficha: Ficha) -> str:
+    from .guion import vocab
     from .modelos import una_cita
-    clientes = "pacientes" if ficha.rubro in ("medico", "psicologo", "odontologo") else "clientes"
-    return (texto.replace("{citas}", citas_o_reuniones(ficha)).replace("{una_cita}", una_cita(ficha))
-            .replace("{clientes}", clientes).replace("{hora_agenda}", decir_hhmm(ficha.hora_agenda))
+    v = vocab(ficha)
+    f = ficha.genero == "f"
+    return (texto.replace("{citas}", v.compromisos).replace("{una_cita}", una_cita(ficha))
+            .replace("{clientes}", v.contactos).replace("{hora_agenda}", decir_hhmm(ficha.hora_agenda))
             .replace("{hora_resumen}", decir_hhmm(ficha.hora_resumen))
-            .replace("{su_pareja}", "su esposo" if ficha.genero == "f" else "su esposa")
-            .replace("{lo}", "la" if ficha.genero == "f" else "lo")
-            .replace("{sola}", g(ficha, "sola", "solo"))
+            .replace("{ejemplo_recado}", v.ejemplo_recado).replace("{otras_empresas}", v.otras_empresas)
+            .replace("{su_pareja}", "su esposo" if f else "su esposa")
+            .replace("{un_amigo}", "una amiga" if f else "un amigo")
+            .replace("{la_pichanga}", "el vóley" if f else "la pichanga")
+            .replace("{lo}", "la" if f else "lo")
+            .replace("{horario}", decir_horario(ficha))
+            .replace("{min_llamada}", _min(int(ficha.aviso_minutos.get("llamar", 10))))
+            .replace("{min_compromiso}", _min(int(ficha.aviso_minutos.get("compromiso", 60))))
+            .replace("{sola}", g(ficha, "sola", "solo")).replace("{misma}", g(ficha, "misma", "mismo"))
+            .replace("{esa}", g(ficha, "esa", "ese"))
             .replace("{recordatoria}", g(ficha, "recordatoria viva", "recordatorio vivo")))
 
 
@@ -158,12 +185,36 @@ def recordatorio_agenda(ficha: Ficha) -> str:
     como = (f"Las agendo yo {g(ficha, 'sola', 'solo')} y le aviso." if ficha.agendar == "sola" else
             f"Cada vez que alguien me pida {una_cita(ficha)}, se la consulto para que me confirme "
             "la hora, el lugar y el motivo.")
-    return (f"Recuerde: yo manejo su agenda, sus {c}, compromisos y llamadas. {como} Para hacerlo bien necesito que "
-            "me dé órdenes constantemente; durante el día le voy a preguntar por lo que esté pendiente, por nota de voz.")
+    return (f"Como recordatorio, yo gestiono su agenda, sus {c} y sus llamadas. {como} Para hacerlo perfecto, "
+            "mantengamos la comunicación fluida: durante el día le consultaré lo pendiente, preferiblemente por nota "
+            "de voz, para que sea más rápido.")
 
 
-EMERGENCIAS = ("Las emergencias siempre están activas: si alguien llama por algo grave, le aviso al instante "
-               "por WhatsApp quién llama y por qué. No le paso la llamada; usted decide si la devuelve.")
+EMERGENCIAS = ("Para su tranquilidad, el filtro de emergencias siempre está activo. Si detecto una llamada grave, le "
+               "hago sonar un timbre a su celular y le mando por WhatsApp el número, el nombre de quien llama y cuál "
+               "es la emergencia. No le paso la llamada: si usted desea, la devuelve; si no, queda registrada en su "
+               "archivo.")
+# Héctor 16-dic 04:08, al final del paso 5, antes de despedirse
+CONTROL = ("Recuerde que usted tiene el control total. Si en el futuro desea cambiar algo, solo tiene que decirme por "
+           "WhatsApp o por voz: 'Cambia la regla de los bancos' o 'Borra el recordatorio del gimnasio', y lo "
+           "actualizaré al instante.")
+
+
+def privacidad(ficha: Ficha) -> str:
+    from .guion import vocab
+    quienes = "pacientes, clientes" if vocab(ficha).contactos == "pacientes" else "clientes, contactos"
+    return (f"Como último detalle, le confirmo que toda la información de sus {quienes} y finanzas se maneja con "
+            "total confidencialidad y seguridad. Su privacidad es mi prioridad.")
+
+
+def decir_horario(ficha: Ficha) -> str:
+    try:
+        ini, fin = ficha.horario_atencion.split("-")
+        return f"{decir_hhmm(ini.strip())} a {decir_hhmm(fin.strip())}"
+    except ValueError:
+        return "8 de la mañana a 6 de la tarde"
+
+
 POR_CLAVE = {h.clave: h for h in HABILIDADES}
 MAX_SEGUNDOS = 600  # la llamada de configuración dura hasta 10 min y es lo único que no se cobra
 
@@ -199,67 +250,263 @@ def elegir_trato(ficha: Ficha, *, profesion: str | None = None, genero: str | No
 def resumen(ficha: Ficha) -> str:
     lineas = [f"🎙️ {su_secretaria(ficha).capitalize()} quedó así:", f"«{tratamiento.saludo(ficha)}»"]
     lineas += [f"{'✅' if ficha.activa(h.clave) else '❌'} {corto(h, ficha)}" for h in HABILIDADES]
+    if ficha.activa("filtro"):
+        lineas.append("🤖 Bots y llamadas grabadas: " + ("al buzón de voz" if ficha.robots == "buzon" else "las cuelgo"))
+    if ficha.activa("recados"):
+        lineas.append("📝 Recados: " + ("se los envío de inmediato por WhatsApp" if ficha.recados_whatsapp
+                                       else "se los doy cuando llamen"))
     lineas.append("📅 " + recordatorio_agenda(ficha))
-    lineas.append("🚨 Emergencias: siempre activas; le aviso al instante quién llama y por qué (no le paso la llamada).")
+    lineas.append("🚨 Emergencias: siempre activas; le suena el celular y le mando el número, el nombre y la emergencia "
+                  "(no le paso la llamada).")
     lineas.append("Para cambiar algo, escriba «configurar» o llámeme y dígamelo.")
     return "\n".join(lineas)
 
 
-from .pagos_mes import COMUNES as COMUNES_PAGOS  # noqa: E402
 
 
-def anotar_pago(ficha: Ficha, dia: int, texto: str, solo: bool = False) -> str:
-    dia = int(dia)
+def anotar_pago(ficha: Ficha, dia: int, texto: str, solo: bool = False, mes: int = 0) -> str:
+    """Un recordatorio de pago: cada mes (mes=0) o cada año (mes=1..12). dia=0: no recuerda la fecha."""
+    from .recordatorios import ITEMS
+    dia, mes = int(dia), int(mes or 0)
+    t = texto.strip()
+    item = next((i for i in ITEMS if i.hacer == t or i.clave == t.lower()), None)
     if dia == 0:            # no recuerda la fecha: se le pide otra vez mañana (Héctor 22:51)
-        from .pagos_mes import COMUNES
-        clave = next((c for c, _, hacer in COMUNES if hacer == texto.strip() or c in texto.lower()), "")
+        clave = item.clave if item else next((i.clave for i in ITEMS if i.clave in t.lower()), "")
         if clave and clave not in ficha.pagos_sin_fecha:
             ficha.pagos_sin_fecha.append(clave)
         ficha.habilidades["pagos"] = True
-        return f"❓ {texto.strip()}: mañana le pido la fecha"
-    if not 1 <= dia <= 31 or not texto.strip():
+        return f"❓ {t}: mañana le pido la fecha"
+    if not 1 <= dia <= 31 or not t or not 0 <= mes <= 12:
         raise ValueError("Necesito el día (1 a 31) y qué hay que pagar")
-    nuevo = {"dia": dia, "texto": texto.strip(), **({"solo": True} if solo else {})}
-    ficha.pagos_mes = [p for p in ficha.pagos_mes if p.get("texto") != texto.strip()] + [nuevo]
+    nuevo = {"dia": dia, "texto": item.hacer if item else t, **({"solo": True} if solo else {})}
+    if item:
+        nuevo["clave"] = item.clave
+    if mes:
+        nuevo.update({"mes": mes, "cada": 12})
+    ficha.pagos_mes = [p for p in ficha.pagos_mes if p.get("texto") != nuevo["texto"]] + [nuevo]
     ficha.habilidades["pagos"] = True
     cuando = "ese día en la mañana" if solo else "un día antes, en la mañana"
-    return f"💳 El {dia} de cada mes: {texto.strip()} (se lo recuerdo {cuando})"
+    from .recordatorios import _MES_NOMBRE
+    fecha = f"El {dia} de {_MES_NOMBRE[mes]}, cada año" if mes else f"El {dia} de cada mes"
+    return f"💳 {fecha}: {nuevo['texto']} (se lo recuerdo {cuando})"
+
+
+def _ll(t: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", (t or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def _si_no(t: str) -> bool | None:
+    import re
+    if re.match(r"^\s*(no|nada|tampoco|negativo|mejor no|desactiva)\b", t):
+        return False
+    if re.match(r"^\s*(si|claro|dale|ya|ok|okey|bueno|perfecto|de acuerdo|esta bien|me parece bien|correcto|"
+                r"genial|excelente|por supuesto|activala|activalo|afirmativo|bien)\b", t):
+        return True
+    return None
+
+
+def responder(ficha: Ficha, clave: str, texto: str) -> str | None:
+    """Interpreta lo que contestó a una función del guion y la deja configurada. Devuelve lo que ella dice
+    (confirmación corta) o None si no se entendió. Rápido y sin IA (Héctor: velocidad)."""
+    import re
+    t = _ll(texto)
+    sn = _si_no(t)
+    if clave == "recados":
+        if sn is None:
+            return None
+        ficha.habilidades["recados"] = sn
+        return "Genial." if sn else "Entendido, no la activo."
+    if clave == "citas":
+        if re.search(r"consult|aprueb|pregunt|avis|segunda|antes", t):
+            _agendar(ficha, False)
+            return "Perfecto: antes de confirmar cada una se la consulto, para que apruebe la hora y el lugar."
+        if re.search(r"automat|reserv|sola|solo|usted misma|tu misma|agend|primera", t) or sn:
+            _agendar(ficha, True)
+            return "Perfecto: las reservo yo y le aviso."
+        return None
+    if clave == "recados_modo":
+        if re.search(r"whatsapp|ahora|inmediat|mande|envie|de una|al toque", t):
+            ficha.recados_whatsapp = True
+            return "Perfecto: se los envío de inmediato por WhatsApp."
+        if re.search(r"llame|espere|cuando|telefono", t):
+            ficha.recados_whatsapp = False
+            return "Perfecto: se los doy cuando llamen."
+        return None
+    if clave in ("vehiculo", "hijos", "independiente"):     # triaje de recordatorios
+        if sn is None and re.search(r"\b(tengo|trabajo|soy|tenemos|independiente|empresa)\b", t):
+            sn = True
+        if sn is None:
+            return None
+        ficha.perfil[clave] = sn
+        return "Anotado."
+    if clave == "horario":
+        if re.search(r"todo el dia|siempre|24 horas|a toda hora|no quiero horario|sin horario", t) or \
+                (sn is False and not re.search(r"\d", t)):
+            ficha.habilidades["horario"] = False
+            return "Entendido: atiendo sus llamadas a cualquier hora."
+        rango = leer_rango(t)
+        if rango:
+            ficha.horario_atencion = rango
+            ficha.habilidades["horario"] = True
+            return f"Listo: atiendo de {decir_horario(ficha)}."
+        if sn or re.search(r"asi esta bien|esta bien|de acuerdo|ese horario", t):
+            ficha.habilidades["horario"] = True
+            return f"Perfecto: de {decir_horario(ficha)}."
+        return None
+    if clave == "filtro":
+        if re.search(r"buzon", t):
+            ficha.habilidades["filtro"], ficha.robots = True, "buzon"
+            return "Listo: los mando al buzón de voz."
+        if re.search(r"no (las )?bloque|dejal|no las cuelgue|no quiero|^no\b", t):
+            ficha.habilidades["filtro"] = False
+            return "Entendido: no las bloqueo."
+        if re.search(r"cuelg|colg|automat|corta|bloque", t) or sn:
+            ficha.habilidades["filtro"], ficha.robots = True, "colgar"
+            return "Listo: las cuelgo automáticamente."
+        return None
+    if clave in ("bancos", "seguros"):
+        if clave == "seguros" and re.search(r"misma|igual|lo mismo", t):
+            ficha.habilidades["seguros"] = ficha.activa("bancos")
+            return "Listo, la misma regla."
+        if re.search(r"cort|desv|bloque|no los atiend|no las atiend", t):
+            ficha.habilidades[clave] = False
+            return "Listo: las corto."
+        if re.search(r"indag|motivo|pregunt|resumen|atiend|primera", t) or (sn and clave == "bancos"):
+            ficha.habilidades[clave] = True
+            return "Listo: les pregunto el motivo y se lo pongo en su resumen."
+        if clave == "seguros" and sn is not None:     # «¿la misma regla?» sí / no
+            ficha.habilidades["seguros"] = ficha.activa("bancos") if sn else not ficha.activa("bancos")
+            return "Listo."
+        if sn is False:
+            ficha.habilidades[clave] = False
+            return "Listo: las corto."
+        return None
+    if clave == "responder_al_toque":
+        if re.search(r"control|reenv|instruc|espere|segunda|yo le digo|yo decido", t) or sn is False:
+            ficha.habilidades[clave] = False
+            return "Perfecto: le reenvío el mensaje y espero sus instrucciones."
+        if re.search(r"inmediat|respond|confirm|primera|al toque", t) or sn:
+            ficha.habilidades[clave] = True
+            return "Perfecto: les respondo de inmediato con un texto de confirmación."
+        return None
+    if clave == "aviso_inmediato":
+        if re.search(r"resumen|junto|noche|segunda", t) or sn is False:
+            _al_instante(ficha, False)
+            return "Perfecto: todo junto en el resumen de la noche."
+        if re.search(r"audio|instante|rapid|primera|al toque|de una", t) or sn:
+            _al_instante(ficha, True)
+            return "Perfecto: le mando un audio apenas alguien deje un mensaje."
+        return None
+    if clave == "recordatorios":
+        if sn is False and not re.search(r"\d|media hora|minuto|hora", t):
+            ficha.habilidades[clave] = False
+            return "Entendido, no le mando esos avisos."
+        cambios = []
+        m = re.search(r"(\d{1,3})\s*min", t)
+        if m:
+            ficha.aviso_minutos["llamar"] = int(m.group(1))
+            cambios.append(f"{_min(int(m.group(1)))} antes de sus llamadas")
+        if re.search(r"media hora", t):
+            ficha.aviso_minutos["compromiso"] = 30
+            cambios.append("media hora antes de sus compromisos")
+        m = re.search(r"(\d|una|dos|tres)\s*horas?", t)
+        if m:
+            n = {"una": 1, "dos": 2, "tres": 3}.get(m.group(1)) or int(m.group(1))
+            ficha.aviso_minutos["compromiso"] = 60 * n
+            cambios.append(f"{_min(60 * n)} antes de sus compromisos")
+        if cambios or sn:
+            ficha.habilidades[clave] = True
+            return ("Listo: le aviso " + " y ".join(cambios) + ".") if cambios else "Perfecto."
+        return None
+    if clave in CON_HORA:
+        if re.search(r"\b(no|ninguna|no quiero|no me mande|no lo quiero|nada)\b", t) and not re.search(r"\d", t):
+            ficha.habilidades[clave] = False
+            return "Entendido, no se lo mando."
+        palabras = {"siete": 7, "ocho": 8, "nueve": 9, "seis": 6, "diez": 10, "once": 11, "doce": 12, "cinco": 5}
+        for w, n in palabras.items():
+            t = re.sub(rf"\b{w}\b", str(n), t)
+        hhmm = leer_hora(t)
+        if hhmm and clave == "resumen_noche":
+            h = int(hhmm[:2])
+            if h < 12 and not re.search(r"manana|am\b", t):
+                hhmm = f"{h + 12:02d}{hhmm[2:]}"
+        if not hhmm and (sn or re.search(r"normal|asi esta bien|esa hora|como dice|por defecto", t)):
+            hhmm = getattr(ficha, CON_HORA[clave])
+        if not hhmm:
+            return None
+        activar(ficha, clave, True, hhmm)
+        return f"Listo: a las {decir_hhmm(hhmm)}."
+    if sn is None:
+        return None
+    activar(ficha, clave, sn)
+    return "Perfecto." if sn else "Entendido, no la activo."
+
+
+_NUM = {"una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8,
+        "nueve": 9, "diez": 10, "once": 11, "doce": 12}
+
+
+def leer_rango(texto: str) -> str:
+    """«de 7 a 7», «de 9 de la mañana a 8 de la noche», «de 8:30 a 17:00» → '07:00-19:00'; '' si no hay."""
+    import re
+    t = _ll(texto)
+    for w, n in _NUM.items():
+        t = re.sub(rf"\b{w}\b", str(n), t)
+    m = re.search(r"(?:de|desde)\s+(?:las\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|de la manana|pm|de la tarde)?\s*"
+                  r"(?:a|hasta)\s+(?:las\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|de la manana|pm|de la tarde|de la noche)?", t)
+    if not m:
+        return ""
+    h1, m1, p1, h2, m2, p2 = int(m.group(1)), int(m.group(2) or 0), m.group(3) or "", int(m.group(4)), \
+        int(m.group(5) or 0), m.group(6) or ""
+    if ("pm" in p1 or "tarde" in p1) and h1 < 12:
+        h1 += 12
+    if (("pm" in p2 or "tarde" in p2 or "noche" in p2) and h2 < 12) or (not p2 and h2 <= h1 and h2 < 12):
+        h2 += 12
+    if not (0 <= h1 < h2 <= 24) or m1 > 59 or m2 > 59:
+        return ""
+    return f"{h1:02d}:{m1:02d}-{min(h2, 23) if h2 == 24 else h2:02d}:{59 if h2 == 24 else m2:02d}"
 
 
 def instrucciones_configuracion(ficha: Ficha) -> str:
-    ofertas = "\n".join(f"   {i}. [{h.clave}] \"{oferta(h, ficha)}\"" for i, h in enumerate(HABILIDADES, 1))
+    ofertas = "\n".join(f"   {i}. [{h.clave}] \"{oferta(h, ficha)}\"" for i, h in enumerate(PASO3, 1))
+    from .guion import pregunta_profesion
+    guion_profesion = pregunta_profesion(ficha)
+    pagos = oferta(POR_CLAVE["pagos"], ficha)
+    secretaria, sola, lista = g(ficha, "secretaria", "secretario"), g(ficha, "sola", "solo"), g(ficha, "lista", "listo")
     return f"""\
-MODO CONFIGURACIÓN. Quien llama es TU JEFE y quiere configurarte por voz. Habla tranquila, una cosa a la vez,
-y espera su respuesta antes de seguir. Frases cortas.
+MODO CONFIGURACIÓN. Quien llama es TU JEFE y quiere configurarte por voz. Sigue el GUION APROBADO, en orden.
+Frases cortas, rápidas (que no se aburra), una cosa a la vez, y espera su respuesta. Trátalo siempre de USTED.
+No hables de minutos ni de costos.
 
-1. Preséntate: "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme."
-   No hables de minutos ni de costos.
-   Apenas confirmes su nombre, pregúntale: "{PREGUNTA_ASISTENTE}" Llama a elegir_asistente (mujer u hombre).
-   Si elige hombre, dile: "Listo. Desde la próxima llamada le contesta su secretario, con voz de hombre." y
-   desde ahí habla de ti en masculino ("yo solo", "su secretario").
-2. "Indique su profesión. Si no tiene, diga no tengo." Acepta CUALQUIER profesión (enfermera, nutricionista,
-   geriatra...): "Perfecto, anotado". Luego su nombre y apellido, y repíteselos para confirmar.
-   Luego: "¿Cómo quiere que se le denomine? Por ejemplo doctor, ingeniero, licenciada, señor, señora o solo
-   su nombre." Acepta lo que diga. Llama a elegir_trato y LEE EN VOZ ALTA el saludo que te devuelve
-   (solo el saludo, sin "¿me dice su nombre?"): "Así voy a contestar: ... ¿Le parece bien?".
-3. Presenta cada función, EN ESTE ORDEN, una por una, AFIRMANDO (nunca "¿puedo…?") y termina cada una con
-   "¿Está de acuerdo?":
+1. "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme."
+   "¿Cuál es su nombre y apellido?" (si da solo el nombre: "¿Y su apellido?"). Confírmalo: "Señor Juan Guevara,
+   ¿es correcto su nombre?" → "Excelente."
+   "{PREGUNTA_ASISTENTE}" Nada más. Llama a elegir_asistente. Masculina: "Listo. Desde la próxima llamada le
+   contesta su secretario." y desde ahí habla de ti en masculino. Femenina: "Listo."
+2. Profesión: "{guion_profesion}" Acepta cualquiera; «profesión libre» = ninguna.
+   Luego la especialidad, UNA sola pregunta y opcional (no a arquitectos ni a profesión libre): "¿Cuál es su
+   especialidad?" con ejemplos de su carrera; a empresarios y comerciantes: "¿A qué se dedica su empresa?".
+   Llama a elegir_trato (profesión, especialidad). "¿Cómo quiere que se le denomine? Por ejemplo: doctor, ingeniero,
+   licenciado, señor, o solo su nombre." y LEE el saludo que te devuelve: "Así voy a contestar sus llamadas: ...
+   ¿Le parece bien?".
+3. "Perfecto. Ahora le cuento lo que sé hacer." Presenta cada función, EN ESTE ORDEN, con su pregunta:
 {ofertas}
-   Con su respuesta llama a activar_habilidad (clave, activar = sí o no) y sigue con la siguiente.
-   Si dice que no a la agenda de la mañana o al resumen de la noche, ofrécele otra hora ("¿A qué hora prefiere?
-   Por ejemplo a las 6 de la tarde o a las 11 de la noche") y llama a activar_habilidad con esa hora.
-   Si duda, explícale en una frase para qué le sirve. Si dice "todas", actívalas todas.
-   La de agenda es la MÁS importante: sé redundante. Si duda, explícale otra vez que tú manejas su agenda y
-   que necesitas sus órdenes, y vuelve a preguntar: "¿Las agendo yo {g(ficha, 'sola', 'solo')} o se las consulto a usted?".
-   Si activó "pagos", recorre UNO POR UNO: {", ".join(x[1] for x in COMUNES_PAGOS)}: "¿Le recuerdo {{el pago}}?
-   ¿Qué día del mes lo paga?". Con cada sí y su día llama a anotar_pago (dia, texto). Si no recuerda la fecha,
-   llama a anotar_pago con dia 0 y dile "mañana le recuerdo que me dé la fecha". Luego pregunta: "¿Qué otros
-   pagos desea que le recuerde y en qué fecha los paga? Se los recuerdo un día antes." Dile que el sueldo de su secretaria (o secretario) se lo recuerdas tú, unos días antes.
-   Si activó "cumpleanos", pídele uno o dos ("¿Me dice el cumpleaños de algún familiar? Por ejemplo, el de su
-   mamá") y anótalos con anotar_cumpleanos; dile que de a pocos le irás pidiendo más.
-4. Cuéntale: "{EMERGENCIAS}" y repítele: "{recordatorio_agenda(ficha)}"
-5. Pregúntale si quiere dejarte alguna indicación (una cita de alguien, un recado, un pendiente) y tómala
-   con dar_ordenes. Repite hasta que diga que no.
-6. Llama a terminar_configuracion, lee en voz alta lo que quedó activado y dile que también se lo mando
-   por WhatsApp. Despídete y llama a colgar.
+   Con su respuesta llama a configurar_funcion (clave, respuesta = lo que dijo, en sus palabras) y di la frase
+   corta que te devuelve. En [recados], si dice sí, pregunta: "Genial. ¿Quiere que le envíe ese tipo de avisos por
+   WhatsApp ahora mismo o prefiere que se lo diga cuando la persona llame?" y llama a configurar_funcion con clave
+   recados_modo. Si duda, explícale en una frase para qué sirve. Si dice "todas", actívalas todas.
+4. Recordatorios: "{pagos}"
+   Antes, pregunta una por una: "¿Tiene vehículo propio?", "¿Tiene hijos o personas a su cargo?", "¿Trabaja de
+   forma independiente, tiene empresa o empleados?" (llama a configurar_funcion con claves vehiculo, hijos,
+   independiente). Si elige AHORA, pregunta por bloques (una pregunta por bloque, solo los que le tocan) y anota
+   con anotar_pago (dia, texto, mes si es anual): casa, familia, vehículo, negocio, salud, bancos. «No tengo» =
+   no aplica. Si elige DE A POCOS, dile que cada mañana le preguntará 3 o 4. Luego pídele un cumpleaños o dos
+   (anotar_cumpleanos). Cierra con: "Y el sueldo de su {secretaria} se lo recuerdo yo {sola}, unos días antes."
+5. "{EMERGENCIAS}" "{recordatorio_agenda(ficha)}" "Antes de finalizar, ¿hay alguna instrucción, recado o
+   pendiente específico que quiera dejarme anotado desde ya?" (tómala con dar_ordenes) "¿Algo más o damos por
+   terminada la configuración?" Antes de despedirte: "{CONTROL}" "{privacidad(ficha)}"
+6. Llama a terminar_configuracion: "Perfecto. Le acabo de enviar un resumen de toda esta configuración a su
+   WhatsApp. ¡Su asistente virtual está {lista}! Que tenga un excelente día." y llama a colgar.
 Si en medio te da una orden (un recado, un pendiente), tómala con dar_ordenes y vuelve donde estabas."""

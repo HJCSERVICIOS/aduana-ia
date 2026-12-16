@@ -543,6 +543,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                                                config.secretaria_whatsapp, url),
                     "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
                                  "imagen": "/secretaria/recomiendame.png"}}
+        if ficha.cambio_pendiente:   # contesta a «cambia la regla de…» (aunque sea un «sí» o un «no»)
+            from . import cambios
+            dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
+            await lib.guardar_ficha(ficha)
+            if dicho:
+                return {"respuesta": dicho}
         if m.texto.strip() == "👍 Todo bien":
             return {"respuesta": "Perfecto. Aquí estoy para lo que necesite."}
         if m.texto.strip() == "⏱️ Mis minutos":
@@ -555,6 +561,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             ficha.ordenes_no = ahora.date().isoformat()
             await lib.guardar_ficha(ficha)
             return {"respuesta": "Entendido. Si me necesita, aquí estoy."}
+        from . import cambios   # «cambia la regla de los bancos», «borra el recordatorio del gimnasio», vacaciones
+        dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         o = interpretar(m.texto[:MAX_TEXTO + 100])
         if o.tipo == "recado":
             rec = await lib.crear_recado(Recado(id="", cliente_id=ficha.cliente_id, **o.datos))
@@ -656,7 +667,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             from .ordenes_simples import interpretar as sin_ia
             simples = sin_ia(texto, datetime.now(LIMA))
             if simples:
-                hechas = await aplicar(libreta(), ficha, simples)
+                hechas = await aplicar(libreta(), ficha, simples, avisos=avisos())
                 return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
         if not config.google_api_key:
             raise HTTPException(503, "Falta GOOGLE_API_KEY para entender órdenes libres")
@@ -665,7 +676,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not ordenes:
             return {"respuesta": "No entendí ninguna orden. Ejemplo: «Si me llama Carmen Suárez dile que la "
                                  "sentencia está para el jueves; yo la llamo el viernes»."}
-        hechas = await aplicar(libreta(), ficha, ordenes)
+        hechas = await aplicar(libreta(), ficha, ordenes, avisos=avisos())
         return {"respuesta": "Listo, jefe:\n" + "\n".join(f"• {h}" for h in hechas)}
 
     async def _nombres_conocidos(lib, ficha: Ficha) -> list[str]:
@@ -707,7 +718,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 if x.nombre == corto:
                     x.nombre = completo
         else:
-            from . import respuestas
+            from . import cambios, respuestas
+            dicho = cambios.responder(ficha, texto, ahora.date())
+            if dicho:     # cambio al instante, dicho por voz
+                await lib.guardar_ficha(ficha)
+                voz_ = re.sub(r"[✅❌🗑️🌴]\s*", "", dicho.split("\n")[0])
+                await minutos.cobrar_lectura(lib, ficha, voz_, ahora, "lectura de sus órdenes")
+                return {"respuesta": dicho, "voz": voz_}
             ordenes = sin_ia(texto, ahora)
             r_ = await respuestas.responder(lib, avisos(), ficha, texto, ahora, libre=not ordenes)
             if r_:   # respondió a «¿qué le respondo a la señora X?» o eligió cómo avisarle
@@ -733,7 +750,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                              + ", ".join(iguales[:5]) + ".")
             await minutos.cobrar_lectura(lib, ficha, pregunta, ahora, "pregunta de su secretaria")
             return {"respuesta": pregunta, "voz": pregunta}
-        hechas = await aplicar(lib, ficha, ordenes, ahora)
+        hechas = await aplicar(lib, ficha, ordenes, ahora, avisos=avisos())
         lectura = (f"{trato}, esto es lo que entendí y dejé anotado:\n" + "\n".join(f"• {h}" for h in hechas)
                    + "\nSi algo está mal, dígamelo y lo corrijo.")
         _, avisar, seg = await minutos.cobrar_lectura(lib, ficha, lectura, ahora)

@@ -21,6 +21,7 @@ Clientes sin ficha de Secretaria: la decisión del portero no cambia.
 from __future__ import annotations
 
 import os
+from datetime import datetime
 
 from app.portero import Decision
 
@@ -35,7 +36,9 @@ def es_el_jefe(ficha: Ficha, numero: str) -> bool:
     return bool(numero and ficha.movil and normalizar(ficha.movil) == numero)
 
 
-def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = "") -> Decision:
+def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = "",
+           ahora: datetime | None = None) -> Decision:
+    """ahora: para el horario de atención y las vacaciones (sin ahora no se revisa el horario)."""
     if ficha is None or not ficha.tiene("secretaria"):
         return d
     if d.accion == "pasar":
@@ -50,11 +53,17 @@ def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = 
         return Decision("buzon" if saldo is not None and saldo.agotado else "secretaria",
                         f"{d.motivo}; el cliente apagó el filtro de bots y vendedores")
     if d.accion == "colgar":
+        if ficha.robots == "buzon":     # eligió «mándalos al buzón» en vez de colgar (guion 16-dic)
+            return Decision("buzon", f"{d.motivo}; el cliente pidió mandar los bots al buzón", spam=True)
         return d
     if d.spam:
         if ficha.tiene("aduana"):
             return d
         return Decision("colgar", f"{d.motivo}; cliente solo con Secretaria: no se trolea", spam=True)
+    fuera = ficha.no_disponible(ahora) if ahora else ""
+    if fuera:   # Héctor 16-dic 04:09: el buzón toma el recado y se lo agenda igual; emergencias: timbre + WhatsApp
+        return Decision("buzon", "persona real; " + ("el cliente está de vacaciones" if fuera == "vacaciones"
+                                                     else "fuera del horario de atención"))
     if saldo is not None and saldo.agotado:
         return Decision("buzon", "persona real pero se acabaron los minutos del plan: buzón grabado")
     return Decision("secretaria", "persona real: atiende la Secretaria VIP")
@@ -69,3 +78,12 @@ def para_dialplan(d: Decision, ficha: Ficha | None) -> str:
             accion = "secretario"
         return f"{accion}/{ficha.cliente_id}"
     return d.accion
+
+
+def mensaje_buzon(ficha: Ficha, motivo: str) -> str:
+    """Lo que oye quien llama fuera de horario o en vacaciones (se graba una vez por cliente, sin IA)."""
+    quien = ficha.profesional or ficha.nombre or "la persona que busca"
+    quien = quien[:1].upper() + quien[1:]
+    por = " porque está de vacaciones" if motivo == "vacaciones" else " en este momento"
+    return (f"Hola. {quien} no está disponible{por}. Deje su nombre, su número y su mensaje después del tono; "
+            "si desea una cita, dígame el día y la hora, y se lo haré llegar. Gracias.")
