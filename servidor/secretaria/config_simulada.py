@@ -122,6 +122,7 @@ class Conversacion:
     orden: str = ""                             # indicación del jefe que el simulador debe ejecutar
     j: int = 0                                  # pregunta del triaje / bloque que se está preguntando
     bloques: list[str] = field(default_factory=list)
+    historial: list = field(default_factory=list)  # cómo estaba antes de cada respuesta: para «se equivocó»
 
     def dice(self, quien: str, texto: str):
         self.dialogo.append({"de": quien, "texto": texto})
@@ -129,7 +130,8 @@ class Conversacion:
 
 def empezar(ficha: Ficha) -> Conversacion:
     c = Conversacion()
-    c.dice("secretaria", "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme.")
+    c.dice("secretaria", "Hola, soy su secretaria personal. Le haré unas preguntas cortas para configurarme. Si en algún "
+                         "momento le entiendo mal, dígame «se equivocó» y volvemos a la pregunta anterior.")
     c.dice("secretaria", "¿Cuál es su nombre y apellido?")
     c.paso = "nombre"
     return c
@@ -196,8 +198,29 @@ def _siguiente_funcion(c: Conversacion, ficha: Ficha) -> Conversacion:
     return c
 
 
+# Héctor 16-dic 04:44: «se equivocó» → vuelve a la pregunta anterior y deshace lo que se anotó con esa respuesta.
+_VOLVER = re.compile(r"\b(se equivoco|te equivocaste|se ha equivocado|me equivoque|esta mal|eso esta mal|"
+                     r"entendio mal|entendiste mal|no entendio bien|volvamos|vuelve atras|regresa|regresemos|"
+                     r"atras|pregunta anterior|corrige eso|corrijamos)\b")
+
+
 def responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     """Avanza un paso con lo que respondió el cliente. Devuelve la misma conversación con lo nuevo."""
+    import copy
+    if c.paso not in ("fin",) and _VOLVER.search(_llano(texto)) and c.historial:
+        c.dice("cliente", texto)
+        paso, i, j, bloques, datos, pregunta = c.historial.pop()
+        for k, v in datos.items():
+            setattr(ficha, k, v)
+        c.paso, c.i, c.j, c.bloques, c.orden = paso, i, j, bloques, ""
+        c.dice("secretaria", "Disculpe, lo corrijo. " + pregunta)
+        return c
+    pregunta = next((d["texto"] for d in reversed(c.dialogo) if d["de"] == "secretaria"), "")
+    c.historial.append((c.paso, c.i, c.j, list(c.bloques), copy.deepcopy(vars(ficha)), pregunta))
+    return _responder(c, ficha, texto)
+
+
+def _responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
     c.dice("cliente", texto)
     c.orden = ""
     paso = c.paso

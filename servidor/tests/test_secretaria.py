@@ -1718,3 +1718,18 @@ def test_correcciones_de_la_prueba_de_hector(monkeypatch):
     assert any(m.get("imagen") for m in e["chats"]["911000222"])          # llegó la tarjeta con el QR
     v = e["vendedores"][0]["sus_clientes"][0]
     assert v["debe"] == 75.90 and "Concha" in v["cliente"]
+
+
+def test_se_equivoco_vuelve_a_la_pregunta_anterior():
+    """Héctor 16-dic 04:44: entendió mal su especialidad → «se equivocó» la vuelve a preguntar y la corrige."""
+    from secretaria import config_simulada as cs
+    f = Ficha(cliente_id="e", negocio="Ana Ríos", profesional="Ana Ríos", rubro="ingeniero")
+    c = cs.empezar(f)
+    assert "se equivocó" in c.dialogo[0]["texto"]
+    for t in ("Ana", "Ríos", "sí", "femenina", "soy ingeniero", "civil"):
+        cs.responder(c, f, t)
+    assert f.especialidad == "civil"
+    cs.responder(c, f, "se equivocó")
+    assert c.dialogo[-1]["texto"].startswith("Disculpe, lo corrijo. ¿Cuál es su especialidad?") and f.especialidad == ""
+    cs.responder(c, f, "de sistemas")
+    assert f.especialidad == "de sistemas" and c.paso == "trato"
