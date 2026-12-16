@@ -125,3 +125,51 @@ def texto_cuenta(c: dict) -> str:
             f"• {c['doctores_que_pagaron']} doctor(es) pagaron su mes: {s(c['residual'])} de residual\n"
             f"Total del mes: {s(c['total'])}\n"
             f"Listo para cobrar: {s(c['por_cobrar_ya'])} · Por liquidar más adelante: {s(c['por_cobrar_despues'])}")
+
+
+async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:
+    """Héctor 16-dic 04:36: el vendedor ve, por cada cliente suyo, si está al día, si debe su mes o si tiene
+    algo adicional por cobrar (una recarga pedida y no pagada). Solo plan y pagos: nunca llamadas ni recados."""
+    from . import cobro
+    from .modelos import PLANES
+    salida = []
+    for f in await libreta.todas_las_fichas():
+        if f.vendedor != codigo:
+            continue
+        nombre = cobro.trato_tarjeta(f)
+        p = PLANES.get(f.plan, {})
+        pendiente = await libreta.cobro_reciente(f.cliente_id)
+        if p.get("prueba"):
+            fin = cobro.fin_prueba(f)
+            estado = f"prueba gratis hasta el {fin:%d/%m}" if fin and hoy <= fin else "prueba vencida: aún no paga"
+            debe = 0.0
+        elif cobro.vencido(f, hoy):
+            estado = f"⚠️ VENCIDO desde el {date.fromisoformat(f.pagado_hasta):%d/%m}"
+            debe = p.get("precio", 0.0)
+        else:
+            hasta = f" hasta el {date.fromisoformat(f.pagado_hasta):%d/%m}" if f.pagado_hasta else ""
+            estado = f"al día{hasta}"
+            debe = 0.0
+        adicional = 0.0
+        if pendiente and pendiente.plan.startswith("recarga"):
+            adicional = pendiente.monto
+        elif pendiente and not debe:
+            debe = pendiente.monto      # pidió su plan (QR enviado) y aún no paga
+        salida.append({"cliente": nombre, "plan": f.plan, "estado": estado, "debe": round(debe, 2),
+                       "adicional": round(adicional, 2)})
+    return salida
+
+
+def texto_estado_clientes(filas: list[dict]) -> str:
+    if not filas:
+        return "Aún no tiene clientes registrados."
+    s = lambda x: f"S/{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")  # noqa: E731
+    lineas = ["👥 Sus clientes:"]
+    for x in filas:
+        extra = (f" · por cobrar {s(x['debe'])}" if x["debe"] else "") + \
+            (f" · adicional (recarga) {s(x['adicional'])}" if x["adicional"] else "")
+        lineas.append(f"• {x['cliente']} — {x['plan'].replace('_', ' ').upper()} — {x['estado']}{extra}")
+    total = sum(x["debe"] + x["adicional"] for x in filas)
+    if total:
+        lineas.append(f"Total por cobrar a sus clientes: {s(total)}")
+    return "\n".join(lineas)

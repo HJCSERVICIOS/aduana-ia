@@ -20,7 +20,8 @@ from .profesiones import perfil
 AYUDA = ("Puede escribirme:\n"
          "• «alta Nombre Apellido, profesión, celular, DNI» → le doy 7 días de prueba gratis a su cliente\n"
          "   Ej.: alta Juan Guevara, ingeniero, 987654321, 41234567\n"
-         "• «mi cuenta» → sus clientes, bonos y lo que tiene por cobrar")
+         "• «mi cuenta» → sus bonos, lo que tiene por cobrar y el estado de sus clientes\n"
+         "• «mis clientes» → quién está al día, quién debe su mes y quién tiene una recarga por pagar")
 
 
 @dataclass

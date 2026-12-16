@@ -1689,3 +1689,32 @@ def test_fuera_de_horario_va_al_buzon_y_toma_el_recado():
     assert "compañías de seguros" in r["respuesta"]
     r = c.post("/secretaria/whatsapp", json={"cliente_id": "h", "texto": "no"}).json()
     assert "Listo" in r["respuesta"]
+
+
+def test_correcciones_de_la_prueba_de_hector(monkeypatch):
+    """16-dic 04:36: «clave requerida», consulta de llamadas, QR con «pagar» y estado de clientes del vendedor."""
+    from fastapi.testclient import TestClient
+    from secretaria import simulador
+    monkeypatch.setenv("SIMULADOR_CLAVE", "clave-de-prueba")
+    simulador._qr_de_ejemplo()
+    app = simulador.crear_app()
+    import base64
+    c = TestClient(app, headers={"authorization": "Basic " + base64.b64encode(b"x:clave-de-prueba").decode()})
+    assert TestClient(app).get("/simulador/estado").status_code == 401
+    c.post("/secretaria/vendedores", json={"codigo": "VEN01", "nombre": "Pilar Rojas", "celular": "955000111"})
+    c.post("/secretaria/fichas", json={"cliente_id": "q", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+                                       "tratamiento": "doctor", "movil": "911000222", "dni": "11111113", "plan": "prueba",
+                                       "vendedor": "VEN01"})
+    c.post("/simulador/llamada", json={"cliente_id": "q", "numero": "944", "nombre": "Ernesto García",
+                                       "mensaje": "que me llame"})
+    c.post("/simulador/whatsapp", json={"cliente_id": "q", "texto": "Quiero que me des un resumen de las llamadas "
+                                        "de hoy y si tengo alguna llamada del señor Ernesto García"})
+    chat = [m["texto"] for m in c.get("/simulador/estado").json()["chats"]["911000222"]]
+    assert any("Sí, Ernesto García llamó" in t for t in chat) and not any("Clave requerida" in t for t in chat)
+    c.post("/simulador/whatsapp", json={"cliente_id": "q", "texto": "pagar"})
+    c.post("/simulador/whatsapp", json={"cliente_id": "q", "texto": "plan 75"})
+    e = c.get("/simulador/estado").json()
+    assert any("¿Qué plan desea?" in m["texto"] for m in e["chats"]["911000222"])
+    assert any(m.get("imagen") for m in e["chats"]["911000222"])          # llegó la tarjeta con el QR
+    v = e["vendedores"][0]["sus_clientes"][0]
+    assert v["debe"] == 75.90 and "Concha" in v["cliente"]

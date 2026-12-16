@@ -135,13 +135,13 @@
       <div class="chat" id="chat_cliente"></div>
       <button class="flotante" id="btn_ordenes" title="Darle órdenes a mi secretaria (hable y ella le lee lo que entendió)" onclick="ordenesVoz()">🎙️<small>Órdenes</small></button>
       <div class="escribir"><input id="wa_texto" placeholder="Escribir a la secretaria… (ej. plan 59)" onkeydown="if(event.key==='Enter')wa()"><button onclick="wa()">➤</button><button id="wa_mic" title="Nota de voz (dictar)" onclick="dictar()">🎙️</button></div>
-      <div class="ayuda" style="color:#bbb;padding:6px 4px">Pruebe: <i>minutos</i>, <i>plan 75</i>, <i>recargar 30</i>, <i>subir plan</i>, <i>llámame ingeniero</i>, <i>escuchar saludo</i>,
+      <div class="ayuda" style="color:#bbb;padding:6px 4px">Pruebe: <i>pagar</i> (le llega el QR de Yape), <i>plan 75</i>, <i>minutos</i>, <i>¿quién me llamó hoy?</i>, <i>cambia la regla de los bancos</i>, <i>estoy de vacaciones</i>, <i>recargar 30</i>, <i>subir plan</i>, <i>llámame ingeniero</i>, <i>escuchar saludo</i>,
         <i>Si me llama Carmen Suárez dile que su sentencia sale el jueves; yo la llamo el viernes a las 10</i>, <i>recuérdame llamar a Pedro Ruiz mañana a las 3 pm</i>,
         <i>pase directo a mi esposa Luisa Pérez 987654321</i>, <i>hoy no atiendo, estoy en Chiclayo hasta las 6 pm</i>, <i>resumen</i>, <i>agenda</i>. 🎙️ = nota de voz.</div></div>
     <div class="tel"><div class="barra">📱 Vendedor <select id="sel_vend" onchange="pintar()"></select></div>
       <div class="chat" id="chat_vend"></div>
       <div class="escribir"><input id="wv_texto" placeholder="alta Juan Guevara, ingeniero, 987654321, 41234567" onkeydown="if(event.key==='Enter')wv()"><button onclick="wv()">➤</button></div>
-      <div class="ayuda" style="color:#bbb;padding:6px 4px">El vendedor da de alta a sus clientes por WhatsApp. Pruebe: <i>alta Ana Ríos, médica, 911222333, 12345678</i>, <i>mi cuenta</i>, <i>ayuda</i>.
+      <div class="ayuda" style="color:#bbb;padding:6px 4px">El vendedor da de alta a sus clientes por WhatsApp. Pruebe: <i>alta Ana Ríos, médica, 911222333, 12345678</i>, <i>mi cuenta</i>, <i>mis clientes</i>, <i>ayuda</i>.
         Con «📲 Amigo recomendado»: pegue el mensaje que le da «recomendar» y luego <i>Rosa Díaz, arquitecta, 41234599</i></div></div>
     <div class="tel"><div class="barra">🏢 Empresa (Yape y control)</div>
       <div class="chat" id="chat_emp"></div></div>
@@ -185,7 +185,11 @@ function pintar(){
       `<tr><td>${c.trato}</td><td><span class="chip ${c.agotado?'no':'ok'}">${c.plan}</span></td><td>${c.queda}</td><td>${c.pagado_hasta || ('prueba→' + c.fin_prueba)}</td></tr>`).join('') + '</table>' +
     '<table style="margin-top:8px"><tr><th>Vendedor</th><th>Mes</th><th>Por cobrar ya</th><th></th></tr>' + E.vendedores.map(v =>
       `<tr><td>${v.vendedor}</td><td>S/ ${v.total.toFixed(2)}</td><td>S/ ${v.por_cobrar_ya.toFixed(2)} <span class="ayuda">(+${v.por_cobrar_despues.toFixed(2)} luego)</span></td>
-       <td>${v.por_cobrar_ya > 0 ? `<button onclick="liquidar('${v.codigo}')">Yapeado</button>` : ''}</td></tr>`).join('') + '</table>';
+       <td>${v.por_cobrar_ya > 0 ? `<button onclick="liquidar('${v.codigo}')">Yapeado</button>` : ''}</td></tr>` +
+      ((v.sus_clientes || []).length ? `<tr><td colspan="4" class="ayuda">` + v.sus_clientes.map(x =>
+        `👤 ${esc(x.cliente)} · ${x.plan} · ${esc(x.estado)}` + (x.debe ? ` · <b style="color:#c0392b">debe S/ ${x.debe.toFixed(2)}</b>` : '')
+        + (x.adicional ? ` · <b style="color:#d35400">recarga por pagar S/ ${x.adicional.toFixed(2)}</b>` : '')).join('<br>') + '</td></tr>' : '')
+      ).join('') + '</table>';
 }
 async function reloj(p){ await api('/simulador/reloj', p); await cargar(); }
 async function reiniciar(){ await api('/simulador/reiniciar', {}); $('guion').textContent=''; await cargar(); }
@@ -266,7 +270,10 @@ function escucharNavegador(boton, alTerminar, siFalla){
   if (!R) { estadoMic('Este navegador no tiene reconocimiento de voz. En Android use Chrome; en iPhone use Safari. Mientras tanto, toque el cuadro de texto y use el 🎤 del teclado.', true); return; }
   if (OYENDO) { try { OYENDO.stop(); } catch (e) {} OYENDO = null; return; }
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  const rec = new R(); rec.lang = 'es-PE'; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+  // Héctor 16-dic: «se corta a medio hablar». Escucha continuo y cierra solo tras 2 s de silencio (o a los 30 s).
+  let calla = null; const tope = setTimeout(() => { try { rec.stop(); } catch (e) {} }, 30000);
+  const esperarSilencio = () => { clearTimeout(calla); calla = setTimeout(() => { try { rec.stop(); } catch (e) {} }, 2000); };
   let final = '', ultimo = '', oyo = false, arranco = false, cambio = false, sordo = null; OYENDO = rec; $(boton).textContent = '⏺️';
   // Si el dictado del navegador se queda «escuchando» sin oír nada (Chrome en algunas PC: micrófono equivocado
   // o servicio de Google sin respuesta), a los 7 s se pasa solo a GRABAR y transcribir en el servidor.
@@ -276,8 +283,8 @@ function escucharNavegador(boton, alTerminar, siFalla){
   rec.onstart = () => { arranco = true; estadoMic('🎙️ Escuchando… hable ahora.');
     sordo = setTimeout(() => { if (!oyo) cambiar('🎙️ El dictado del navegador no me oía; ahora grabo yo. Hable de nuevo, por favor.'); }, 7000); };
   const vigia = setTimeout(() => { if (!arranco) cambiar('🎙️ Grabando… hable ahora.'); }, 3000);
-  rec.onresult = e => { oyo = true; clearTimeout(sordo); let t = ''; for (const r of e.results) t += r[0].transcript; ultimo = t;
-    estadoMic('🎙️ ' + t); if (e.results[e.results.length - 1].isFinal) final = t; };
+  rec.onresult = e => { oyo = true; clearTimeout(sordo); esperarSilencio(); let t = ''; for (const r of e.results) t += r[0].transcript; ultimo = t;
+    estadoMic('🎙️ ' + t + '   (toque ⏺️ al terminar)'); if (e.results[e.results.length - 1].isFinal) final = t; };
   rec.onerror = e => { if (cambio) return; clearTimeout(vigia); clearTimeout(sordo);
     if (siFalla && ['network','service-not-allowed','language-not-supported','audio-capture','no-speech'].includes(e.error)) {
       cambiar(e.error === 'no-speech' ? '🎙️ No le oí por el dictado; ahora grabo yo. Hable de nuevo, por favor.' : '🎙️ Grabando… hable ahora.'); return; }
@@ -286,7 +293,7 @@ function escucharNavegador(boton, alTerminar, siFalla){
       'no-speech':'No le oí. Toque 🎙️ y hable apenas aparezca «Escuchando».', 'audio-capture':'No encuentro micrófono en este equipo.',
       'network':'El dictado del navegador necesita internet; revise la conexión.', 'aborted':''}[e.error];
     estadoMic(m === undefined ? 'Error del micrófono: ' + e.error : m, m !== ''); };
-  rec.onend = () => { clearTimeout(vigia); clearTimeout(sordo); if (cambio) return; $(boton).textContent = '🎙️'; OYENDO = null;
+  rec.onend = () => { clearTimeout(vigia); clearTimeout(sordo); clearTimeout(calla); clearTimeout(tope); if (cambio) return; $(boton).textContent = '🎙️'; OYENDO = null;
     const t = (final || ultimo).trim();   // a veces Chrome corta sin marcar «final»: vale lo último que oyó
     if (t) { estadoMic(''); alTerminar(t); }
     else if (siFalla && arranco) cambiar('🎙️ No le oí por el dictado; ahora grabo yo. Hable de nuevo, por favor.');
@@ -322,11 +329,11 @@ async function escucharGrabando(boton, alTerminar){
     const barras = '▮'.repeat(Math.min(12, Math.round(nivel))) || '·';
     estadoMic(`🎙️ Escuchando… hable ahora (toque ⏹️ al terminar)   ${barras}`);
     const medidorMuerto = ahora - inicio > 1500 && maximo < 0.5;
-    if ((hablo && ahora - silencioDesde > 1000) || ahora - inicio > 20000 || (!hablo && !medidorMuerto && ahora - inicio > 10000)) return parar();
+    if ((hablo && ahora - silencioDesde > 2000) || ahora - inicio > 30000 || (!hablo && !medidorMuerto && ahora - inicio > 10000)) return parar();
     if (medidorMuerto) estadoMic('🎙️ Escuchando… hable y toque ⏹️ al terminar.');   // sin medidor: se para a mano (o a los 20 s)
   };
   const reloj = setInterval(mirar, 100);   // setInterval (no requestAnimationFrame): sigue aunque la pestaña no esté al frente
-  setTimeout(() => { if (vivo) parar(); }, 20000);
+  setTimeout(() => { if (vivo) parar(); }, 30000);
   rec.ondataavailable = e => { if (e.data && e.data.size) trozos.push(e.data); };
   rec.onstop = async () => { clearInterval(reloj); flujo.getTracks().forEach(t => t.stop()); try { ctx.close(); } catch (e) {} GRAB = null; $(boton).textContent = '🎙️';
     const blob = new Blob(trozos, {type: rec.mimeType || tipo || 'audio/webm'});

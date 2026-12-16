@@ -69,6 +69,10 @@ def interpretar(texto: str) -> Orden:
         return Orden("elegir_plan", {"plan": "vip_" + m_plan.group(1)})
     if bajo in ("ilimitado", "plan ilimitado", "quiero el ilimitado", "quiero ilimitado"):
         return Orden("elegir_plan", {"plan": "ilimitado"})
+    if re.fullmatch(r"(quiero |como |cómo )?(pagar|pago|yape|yapear|qr|el qr|mi qr|codigo qr|código qr|"
+                    r"pagar mi plan|pagar mi mes|pagar mi sueldo|pagar la suscripcion|pagar la suscripción|"
+                    r"mandame el qr|mándame el qr|envíame el qr|enviame el qr)[.!?]*", bajo):
+        return Orden("pagar")
     if bajo in ("subir plan", "subir de plan", "mejorar plan", "cambiar plan"):
         return Orden("subir_plan")
     if bajo.startswith(("llámame ", "llamame ")):

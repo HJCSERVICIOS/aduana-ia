@@ -214,7 +214,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                  f"({ficha.movil}). Pídale que active el desvío y que escriba «configurar»."}
         if "cuenta" in bajo:
             c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
-            return {"respuesta": comisiones.texto_cuenta(c)}
+            filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
+            return {"respuesta": comisiones.texto_cuenta(c) + "\n\n" + comisiones.texto_estado_clientes(filas)}
+        if re.search(r"clientes|cobrar|deben|pagos", bajo):
+            filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
+            return {"respuesta": comisiones.texto_estado_clientes(filas)}
         return {"respuesta": vw.AYUDA}
 
     @r.post("/nuevo/whatsapp")
@@ -561,6 +565,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             ficha.ordenes_no = ahora.date().isoformat()
             await lib.guardar_ficha(ficha)
             return {"respuesta": "Entendido. Si me necesita, aquí estoy."}
+        from . import consultas   # «resumen de las llamadas de la mañana», «¿llamó el señor Ernesto García?»
+        dicho = await consultas.responder(lib, ficha, m.texto[:MAX_TEXTO], ahora)
+        if dicho:
+            return {"respuesta": dicho}
         from . import cambios   # «cambia la regla de los bancos», «borra el recordatorio del gimnasio», vacaciones
         dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
         if dicho:
@@ -611,6 +619,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return await _pedir(ficha, sig[0])
         if o.tipo == "elegir_plan":
             return await _pedir(ficha, o.datos["plan"])
+        if o.tipo == "pagar":    # «pagar», «yape», «qr»: el QR de su plan; en prueba, que elija uno
+            if ficha.plan in PLANES and not PLANES[ficha.plan].get("prueba"):
+                return await _pedir(ficha, ficha.plan)
+            opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
+                                  for k, p in PLANES.items() if k.startswith("vip_"))
+            return {"respuesta": "¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
+                                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}"}
         if o.tipo == "trato":
             try:
                 tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
@@ -718,7 +733,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 if x.nombre == corto:
                     x.nombre = completo
         else:
-            from . import cambios, respuestas
+            from . import cambios, consultas, respuestas
+            dicho = await consultas.responder(lib, ficha, texto, ahora)
+            if dicho:     # pregunta por sus llamadas: se la lee (y se cobra la lectura)
+                voz_ = re.sub(r"[📋•✅❌📝❗]\s*", "", dicho).replace("\n", " ")
+                await minutos.cobrar_lectura(lib, ficha, voz_, ahora, "lectura de sus llamadas")
+                return {"respuesta": dicho, "voz": voz_}
             dicho = cambios.responder(ficha, texto, ahora.date())
             if dicho:     # cambio al instante, dicho por voz
                 await lib.guardar_ficha(ficha)

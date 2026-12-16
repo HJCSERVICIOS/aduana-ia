@@ -236,7 +236,12 @@ def crear_app() -> FastAPI:
     app = FastAPI(title="Simulador Secretaria VIP")
     _proteger(app)
     app.include_router(crear_router(estado, lambda _t: None, lambda _r: None))
-    buzon.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://sim")
+    # Las llamadas internas del simulador (WhatsApp, órdenes por voz…) también pasan por la clave: llevan la suya.
+    import os
+    interna = os.getenv("SIMULADOR_CLAVE", "")
+    cabeceras = {"authorization": "Basic " + base64.b64encode(f"simulador:{interna}".encode()).decode()} \
+        if interna else {}
+    buzon.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://sim", headers=cabeceras)
     enviados: set = set()
     r = APIRouter(prefix="/simulador")
 
@@ -266,9 +271,10 @@ def crear_app() -> FastAPI:
                              "agotado": s.agotado, "vendedor": f.vendedor, "aviso": f.aviso_del_dia})
         vendedores = []
         for v in lib.vendedores.values():
-            from .comisiones import cuenta
+            from .comisiones import cuenta, estado_de_clientes
             c = cuenta([m for m in lib.movimientos if m.codigo == v.codigo], v, ahora().strftime("%Y-%m"))
-            vendedores.append({"celular": v.celular, **c})
+            vendedores.append({"celular": v.celular, **c,
+                               "sus_clientes": await estado_de_clientes(lib, v.codigo, ahora().date())})
         return {"hora": hora_texto(), "clientes": clientes, "vendedores": vendedores,
                 "chats": buzon.chats}
 
