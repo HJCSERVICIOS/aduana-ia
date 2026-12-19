@@ -22,6 +22,12 @@ EMERGENCIAS_PERU = ("105", "106", "116", "117", "113", "115", "110", "100", "911
 TOPE_MINUTOS_TROLEO = 1.5
 
 
+# Cabeceras que Asterisk manda en el INVITE y que el código lee. pipecat solo entrega
+# las que se nombran aquí (sin esto, X-Secretaria-Cliente llegaba vacía).
+CABECERAS_SIP = ("X-Aduana-Origen", "X-Aduana-Diversion", "X-Aduana-History", "X-Aduana-Llamada",
+                 "X-Aduana-Restante", "X-Secretaria-Cliente", "X-Secretaria-Vuelta")
+
+
 @dataclass
 class Config:
     # IA
@@ -106,6 +112,7 @@ class Config:
         total = (self.llamadas_simultaneas + self.secretaria_ranuras + self.secretario_ranuras
                  + self.abuelos_ranuras)
         return {"net_interface": self.sip_interfaz or None, "sip_port": self.sip_puerto_local,
+                "expose_headers": CABECERAS_SIP,
                 "max_concurrent_calls": max(2, total)}
 
 

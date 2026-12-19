@@ -100,6 +100,20 @@ async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     return {"ok": True}
 
 
+@api.get("/saludo", response_class=PlainTextResponse)
+async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = ""):
+    """Qué suena al contestar: "alo" (abuelito) o "silencio" si el dueño del número tiene
+    solo Secretaria VIP (ahí no debe oírse a los abuelitos; el portero escucha callado)."""
+    _solo_local(req)
+    if estado.get("libreta") is None:
+        return "alo"
+    sus = await correlador.resolver(normalizar(numero), diversion, history)
+    ficha = await estado["libreta"].ficha(sus.usuario_id or config.titular_id)
+    if ficha and ficha.tiene("secretaria") and not ficha.tiene("aduana"):
+        return "silencio"
+    return "alo"
+
+
 @api.get("/portero", response_class=PlainTextResponse)
 async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
                   diversion: str = "", history: str = ""):
