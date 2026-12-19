@@ -150,6 +150,8 @@ def armar_escena(tema: str = "", rnd: random.Random | None = None, escenas: int 
 # todavía no tienen audio, así que la llamada grabada se arma con estas.
 LOCURAS = [f"f{n:02d}" for n in range(1, 41)]
 CHISTES = [(f"j{n:02d}a", f"j{n:02d}b") for n in range(1, 41)]
+# Primera respuesta a quien se presentó ("¿Jorgito?", "¿quién le dio mi número?"...).
+REACCIONES = ["p05", "p10", "p11", "p12"]
 RISAS_FINALES = ["risa-final-a", "risa-final-b", "risa-final-c"]
 
 
@@ -160,7 +162,7 @@ def armar_escena_grabada(rnd: random.Random | None = None, locuras: int = 4) -> 
     elegidas = r.sample(LOCURAS, k=locuras)
     pregunta, remate = r.choice(CHISTES)
     pos = r.randint(1, locuras - 1)
-    lista = elegidas[:pos] + [PAUSA, pregunta, PAUSA, remate] + elegidas[pos:]
+    lista = [r.choice(REACCIONES)] + elegidas[:pos] + [PAUSA, pregunta, PAUSA, remate] + elegidas[pos:]
     lista.append(r.choice(RISAS_FINALES))
     return lista
 

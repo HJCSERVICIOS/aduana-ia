@@ -23,12 +23,12 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
-from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.sip.connection import SIPConnection
 from pipecat.transports.sip.transport import SIPParams, SIPTransport
 from pipecat.workers.runner import WorkerRunner
 
+from app.gemini_perezoso import GeminiPerezoso as GeminiLiveLLMService
 from app.almacen import normalizar
 from app.avisos import Avisos
 from app.config import Config
@@ -590,6 +590,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
             await worker.queue_frame(EndFrame())
             return
         atendida.set()
+        await llm.conectar()
         await connection.answer()
 
     @transport.event_handler("on_client_connected")
