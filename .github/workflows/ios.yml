@@ -1,0 +1,56 @@
+# Arma las apps de iPhone en una Mac de GitHub (gratis en repositorios públicos),
+# corre las pruebas y saca capturas en un iPhone simulado. No necesita cuenta de Apple.
+name: iPhone
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  armar:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode que usamos
+        run: xcodebuild -version
+      - name: Generar el proyecto (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Elegir iPhone simulado
+        run: echo "SIM=$(herramientas/simulador.sh)" >> "$GITHUB_ENV"
+      - name: Pruebas del filtro
+        run: |
+          herramientas/xcb.sh test -project AppsIPhone.xcodeproj -scheme AduanaIA \
+            -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Armar Aduana IA
+        run: |
+          herramientas/xcb.sh build -project AppsIPhone.xcodeproj -scheme AduanaIA -sdk iphonesimulator \
+            -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Armar Secretaria VIP
+        run: |
+          herramientas/xcb.sh build -project AppsIPhone.xcodeproj -scheme SecretariaVIP -sdk iphonesimulator \
+            -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+      - name: Capturas en iPhone simulado
+        run: |
+          P=build/Build/Products/Debug-iphonesimulator
+          herramientas/capturas.sh "$SIM" "$P/AduanaIA.app" pe.aduanaia.app capturas/aduana.png
+          herramientas/capturas.sh "$SIM" "$P/SecretariaVIP.app" pe.secretariavip.app capturas/secretaria.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-iphone
+          path: ios/capturas/
