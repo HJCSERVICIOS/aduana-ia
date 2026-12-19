@@ -1,0 +1,10 @@
+[
+  {
+    "cliente_id": "titular-1",
+    "negocio": "",
+    "profesional": "",
+    "movil": "911000001",
+    "productos": ["secretaria"],
+    "configurada": false
+  }
+]
