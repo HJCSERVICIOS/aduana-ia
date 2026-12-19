@@ -44,6 +44,26 @@ class Despertador(palabra: String, nombre: String) {
         return null
     }
 
+    /**
+     * Vosk ya confirmó que la llamaron; Whisper transcribió esa misma frase. Devuelve lo que dijo DESPUÉS del
+     * nombre (la orden), aunque Whisper haya entendido mal el nombre. "" = solo la llamó.
+     */
+    fun ordenTrasLlamado(texto: String): String {
+        revisar(texto)?.let { return it.orden }
+        val palabras = Regex("[\\p{L}\\p{N}]+").findAll(texto).toList()
+        val i = palabras.indexOfFirst {
+            val s = sonido(it.value)
+            s.length >= palabraSonido.length - 1 && distancia(s.take(palabraSonido.length), palabraSonido) <= 2
+        }
+        if (i < 0) return ""
+        val saltar = i + 1 + palabrasDelNombre
+        if (saltar >= palabras.size) return ""
+        return texto.substring(palabras[saltar - 1].range.last + 1).trim()
+            .trimStart(',', '.', ';', ':', '!', '?', '¡', '¿', ' ').trim()
+    }
+
+    private val palabrasDelNombre = nombre.split(" ").count { it.isNotBlank() }.coerceAtLeast(1)
+
     /** ¿El nombre está al principio de «junto» (saltando hasta 3 letras como «de», «en»)? Devuelve dónde acaba. */
     private fun buscarNombre(junto: String): Int? {
         val n = nombreSonido.length

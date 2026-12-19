@@ -11,8 +11,9 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 
 /**
  * El oído de la secretaria, TODO dentro del celular (sin internet, el audio no sale del teléfono):
- * 1. sherpa-onnx con Silero VAD separa los pedazos donde alguien habla (el silencio no gasta batería en Whisper).
- * 2. Whisper (sherpa-onnx) pasa cada pedazo a texto en español.
+ * 1. sherpa-onnx con Silero VAD separa los pedazos donde alguien habla.
+ * 2. Whisper (sherpa-onnx) pasa a texto en español: la ORDEN después de que [Oreja] (Vosk) la despierta, o
+ *    cada frase cuando se usa Whisper de respaldo (nombre que Vosk no conoce).
  * Prueba en PC (19-dic, Whisper tiny int8, 2 hilos): 0,1 a 0,4 s por frase de 1 a 4 s.
  */
 class Oido(c: Context) {
@@ -55,16 +56,17 @@ class Oido(c: Context) {
     )
 
     /** Recibe audio del micrófono (16 kHz, -1..1) y devuelve las frases que terminaron, ya en texto. */
-    fun oir(muestras: FloatArray): List<String> {
+    fun oir(muestras: FloatArray): List<String> = pedazos(muestras).map { transcribir(it) }.filter { it.isNotBlank() }
+
+    /** Solo corta: devuelve el audio de las frases que terminaron, SIN pasarlas a texto (no gasta Whisper). */
+    fun pedazos(muestras: FloatArray): List<FloatArray> {
         vad.acceptWaveform(muestras)
-        val frases = mutableListOf<String>()
+        val salida = mutableListOf<FloatArray>()
         while (!vad.empty()) {
-            val pedazo = vad.front().samples
+            salida += vad.front().samples
             vad.pop()
-            val texto = transcribir(pedazo)
-            if (texto.isNotBlank()) frases += texto
         }
-        return frases
+        return salida
     }
 
     /** ¿Alguien está hablando ahora mismo? (para no cortar la orden a la mitad). */
@@ -73,7 +75,7 @@ class Oido(c: Context) {
     /** Olvida lo que estaba oyendo (por ejemplo, mientras la secretaria habla, para no oírse a sí misma). */
     fun olvidar() = vad.clear()
 
-    private fun transcribir(pedazo: FloatArray): String {
+    fun transcribir(pedazo: FloatArray): String {
         val s = whisper.createStream()
         return try {
             s.acceptWaveform(pedazo, MUESTREO)

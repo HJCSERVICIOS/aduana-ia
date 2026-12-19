@@ -66,7 +66,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-// sherpa-onnx (Apache-2.0): detector de voz Silero + Whisper dentro del celular. El .aar (50 MB) NO va en el
+// sherpa-onnx (Apache-2.0): detector de voz Silero + Whisper (la orden) dentro del celular. El .aar (50 MB) NO va en el
 // repo: se baja de la versión oficial en GitHub y se revisa su sha256 antes de compilar.
 val sherpaVersion = "1.13.8"
 val sherpaSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
@@ -88,6 +88,8 @@ if (!sherpaAar.isFile || shaDe(sherpaAar) != sherpaSha256) {
 
 dependencies {
     implementation(files(sherpaAar))
+    // Vosk (Apache-2.0): activación principal «secretaria + nombre» con lista cerrada de palabras (trae JNA).
+    implementation("com.alphacephei:vosk-android:0.3.75")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")

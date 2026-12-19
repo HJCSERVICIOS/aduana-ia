@@ -50,4 +50,15 @@ class DespertadorTest {
         assertEquals("yanos", Despertador.sonido("Llanos"))
         assertEquals("ugo", Despertador.sonido("Hugo"))
     }
+
+    // Vosk ya confirmó la llamada; Whisper transcribió la frase (a veces con el nombre mal).
+    @Test fun ordenTrasVoskConNombreMalEntendido() = assertEquals(
+        "llama a mi esposa", laura.ordenTrasLlamado("Secretaria Lara, llama a mi esposa"))
+
+    @Test fun ordenTrasVoskConNombreBien() = assertEquals(
+        "recuerda me llamar a Pedro", laura.ordenTrasLlamado("secretaria en la hora, recuerda me llamar a Pedro"))
+
+    @Test fun ordenTrasVoskSoloLlamo() = assertEquals("", laura.ordenTrasLlamado("Secretaria Lara."))
+
+    @Test fun ordenTrasVoskSinSecretariaEnElTexto() = assertEquals("", laura.ordenTrasLlamado("Gracias por ver el video"))
 }

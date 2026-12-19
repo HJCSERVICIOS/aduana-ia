@@ -35,8 +35,10 @@ import kotlin.concurrent.thread
  * «Secretaria Laura, recuérdame llamar a Pedro a las 3.»
  *
  * Servicio en primer plano con el aviso fijo «Secretaria escuchando» (Android 14 solo deja usar el micrófono
- * así, y solo si se enciende con la app abierta). Escucha con [Oido] (Silero VAD + Whisper, sin internet) y
- * busca «secretaria + nombre» con [Despertador]:
+ * así, y solo si se enciende con la app abierta). Todo sin internet:
+ * - PRINCIPAL: [Oreja] (Vosk, lista cerrada de palabras) decide si oyó «secretaria + nombre». Gasta poco.
+ * - La orden la pasa a texto Whisper ([Oido]). Si Vosk no conoce el nombre (o no carga), Whisper hace todo y
+ *   [Despertador] busca la frase en el texto (respaldo).
  * - Si la orden vino en la misma frase, la manda al servidor de una vez.
  * - Si solo la llamó, suena un tono y la SIGUIENTE frase (hasta 8 s) es la orden.
  * Al servidor (POST /app/orden) solo va el TEXTO de la orden, nunca el audio. Ella responde con su voz
@@ -144,7 +146,10 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
         val crudo = ShortArray(1600)   // 0,1 s
         var esperandoOrdenHasta = 0L
         var despertador = Despertador("secretaria", "")
+        var oreja: Oreja? = null       // Vosk (principal). null = Whisper de respaldo
         var claveDespertador = ""
+        val recientes = ArrayDeque<Pair<Long, FloatArray>>()   // últimas frases (cuándo terminó, audio)
+        var llamadaPendienteHasta = 0L // Vosk la oyó, falta que Silero cierre esa frase
         try {
             mic.startRecording()
             while (seguir) {
@@ -154,26 +159,54 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
                     oido.olvidar()
                     continue
                 }
-                val muestras = FloatArray(n) { crudo[it] / 32768f }
                 val clave = frase(this)            // si cambió el nombre en la app, se toma al toque
                 if (clave != claveDespertador) {
                     val p = getSharedPreferences("voz", MODE_PRIVATE)
-                    despertador = Despertador(p.getString("palabra", "secretaria") ?: "secretaria", p.getString("nombre", "") ?: "")
+                    val palabra = p.getString("palabra", "secretaria") ?: "secretaria"
+                    val nombre = p.getString("nombre", "") ?: ""
+                    despertador = Despertador(palabra, nombre)
+                    oreja?.cerrar()
+                    oreja = if (nombre.isNotBlank() && Oreja.conoce(this, clave)) {
+                        runCatching { Oreja(this, palabra, nombre) }.onFailure { Log.e(TAG, "Vosk no cargó", it) }.getOrNull()
+                    } else null
+                    Log.i(TAG, if (oreja != null) "Activación con Vosk" else "Activación con Whisper (respaldo)")
                     claveDespertador = clave
                 }
-                for (frase in oido.oir(muestras)) {
-                    val ahora = SystemClock.elapsedRealtime()
-                    if (ahora < esperandoOrdenHasta) {          // la frase después del tono es la orden
-                        esperandoOrdenHasta = 0L
-                        mandar(frase)
-                        continue
+                val ahora = SystemClock.elapsedRealtime()
+                val muestras = FloatArray(n) { crudo[it] / 32768f }
+                val o = oreja
+                if (o == null) {
+                    // RESPALDO: Whisper transcribe cada frase y se busca «secretaria + nombre» en el texto.
+                    for (texto in oido.oir(muestras)) {
+                        if (SystemClock.elapsedRealtime() < esperandoOrdenHasta) {
+                            esperandoOrdenHasta = 0L
+                            mandar(texto)
+                            continue
+                        }
+                        val llamado = despertador.revisar(texto) ?: continue
+                        esperandoOrdenHasta = atender(llamado.orden, tono)
                     }
-                    val llamado = despertador.revisar(frase) ?: continue
-                    if (llamado.orden.split(" ").count { it.isNotBlank() } >= 2) {
-                        mandar(llamado.orden)
-                    } else {
-                        tono?.startTone(ToneGenerator.TONE_PROP_ACK, 200)
-                        esperandoOrdenHasta = SystemClock.elapsedRealtime() + ESPERA_ORDEN_MS
+                } else {
+                    // PRINCIPAL: Vosk decide si oyó la frase; Whisper solo trabaja para la orden.
+                    for (pedazo in oido.pedazos(muestras)) {
+                        if (ahora < esperandoOrdenHasta) {         // la frase después del tono es la orden
+                            esperandoOrdenHasta = 0L
+                            mandar(oido.transcribir(pedazo))
+                            continue
+                        }
+                        recientes.addLast(ahora to pedazo)
+                        while (recientes.size > 3) recientes.removeFirst()
+                    }
+                    if (o.oyo(crudo, n)) llamadaPendienteHasta = ahora + 2_000
+                    if (llamadaPendienteHasta != 0L && !oido.hablando()) {
+                        // la frase donde la llamaron: la más reciente que terminó en los últimos 3 s
+                        val frase = recientes.lastOrNull()?.takeIf { ahora - it.first < 3_000 }?.second
+                        if (frase != null || ahora > llamadaPendienteHasta) {
+                            llamadaPendienteHasta = 0L
+                            recientes.clear()
+                            val orden = frase?.let { despertador.ordenTrasLlamado(oido.transcribir(it)) } ?: ""
+                            esperandoOrdenHasta = atender(orden, tono)
+                        }
                     }
                 }
                 // Si después del tono no dijo nada en 8 s (y no está hablando), se vuelve a dormir.
@@ -187,8 +220,19 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
             runCatching { mic.stop() }
             mic.release()
             tono?.release()
+            oreja?.cerrar()
             oido.cerrar()
         }
+    }
+
+    /** La llamaron. Con orden en la misma frase, se manda; si no, tono y espera la siguiente (devuelve hasta cuándo). */
+    private fun atender(orden: String, tono: ToneGenerator?): Long {
+        if (orden.split(" ").count { it.isNotBlank() } >= 2) {
+            mandar(orden)
+            return 0L
+        }
+        tono?.startTone(ToneGenerator.TONE_PROP_ACK, 200)
+        return SystemClock.elapsedRealtime() + ESPERA_ORDEN_MS
     }
 
     /** La orden (ya en texto) va al servidor, que la entiende igual que una nota de voz de WhatsApp. */

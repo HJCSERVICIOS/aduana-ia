@@ -15,7 +15,7 @@ Con llave (cabecera Authorization: Bearer <llave>):
 - POST /app/nombre-asistente    cambia el nombre de su secretaria desde la app
 - POST /app/orden               la orden que dijo después de «Secretaria Laura» (ya en texto, por Whisper)
 
-Pública: GET /app/modelos/<archivo>  modelos de voz (Silero VAD + Whisper) que la app baja la primera vez.
+Pública: GET /app/modelos/<archivo>  modelos de voz (Vosk + Silero VAD + Whisper) que la app baja la primera vez.
 Los pone herramientas/bajar_modelos_voz.sh en DESCARGAS_DIR/modelos/ junto con modelos.json.
 """
 
@@ -60,7 +60,7 @@ class OrdenApp(BaseModel):
 
 
 MAX_ORDEN = 1000          # caracteres: una orden dicha cabe de sobra
-_ARCHIVO_MODELO = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}\.(onnx|txt)")
+_ARCHIVO_MODELO = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}\.(onnx|txt|zip)")
 
 
 def _celular(texto: str) -> str:
