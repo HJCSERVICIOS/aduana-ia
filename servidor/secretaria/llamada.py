@@ -557,8 +557,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
     """hombre=True: ranura del «secretario» (voz masculina; Asterisk le manda los clientes que lo eligieron)."""
     from .asistente import VOZ_GEMINI_HOMBRE, VOZ_GEMINI_MUJER
     conexion = SIPConnection(user="secretario" if hombre else "secretaria", domain=cfg.sip_dominio, password=cfg.sip_password,
-                             sip_port=cfg.secretaria_puerto_sip,
-                             max_concurrent_calls=max(2, cfg.secretaria_ranuras))
+                             **cfg.ajustes_sip())
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
     sesion = SesionSecretaria(cfg, libreta, avisos)
     sesion.transport = transport

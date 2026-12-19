@@ -388,8 +388,7 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         user=cfg.sip_usuario,
         domain=cfg.sip_dominio,
         password=cfg.sip_password,
-        sip_port=cfg.sip_puerto_local,
-        max_concurrent_calls=max(2, cfg.llamadas_simultaneas),
+        **cfg.ajustes_sip(),
     )
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
     personaje = PERSONAJES.get(cfg.personaje, PERSONAJES[PERSONAJE_POR_DEFECTO])

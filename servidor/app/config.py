@@ -72,7 +72,9 @@ class Config:
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
-    secretaria_puerto_sip: int = int(os.getenv("SECRETARIA_SIP_PORT", "5072"))
+    # Interfaz por la que el bot habla con Asterisk. "lo" = 127.0.0.1, lo único que
+    # Asterisk acepta para bot/secretaria (ACL). Sin esto sale con la IP pública y lo rechaza.
+    sip_interfaz: str = os.getenv("SIP_INTERFAZ", "lo")
     # Sin Supabase, las fichas de los clientes se leen de este JSON.
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
@@ -91,6 +93,17 @@ class Config:
     app_pimienta: str = os.getenv("APP_PIMIENTA", "")
     # Clave SOLO para el celular de cobro (Notification Forwarder → /secretaria/yape/aviso).
     yape_token: str = os.getenv("YAPE_TOKEN", "")
+
+    def ajustes_sip(self) -> dict:
+        """Ajustes que TODAS las conexiones SIP del proceso deben compartir.
+
+        pipecat arranca un solo motor SIP (baresip) por proceso: puerto, interfaz y
+        tope de llamadas son de todo el proceso, no de cada ranura. Si una ranura
+        pide otros valores, pipecat la tumba ("SIP runtime is already up...").
+        """
+        total = self.llamadas_simultaneas + self.secretaria_ranuras + self.secretario_ranuras
+        return {"net_interface": self.sip_interfaz or None, "sip_port": self.sip_puerto_local,
+                "max_concurrent_calls": max(2, total)}
 
 
 config = Config()
