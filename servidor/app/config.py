@@ -72,9 +72,9 @@ class Config:
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
-    # Interfaz por la que el bot habla con Asterisk. "lo" = 127.0.0.1, lo único que
-    # Asterisk acepta para bot/secretaria (ACL). Sin esto sale con la IP pública y lo rechaza.
-    sip_interfaz: str = os.getenv("SIP_INTERFAZ", "lo")
+    # Interfaz de red del motor SIP. Vacío = la que elija el sistema (en el VPS sale con la
+    # IP pública; pjsip.conf la acepta para bot/secretaria). "lo" NO sirve: baresip no registra.
+    sip_interfaz: str = os.getenv("SIP_INTERFAZ", "")
     # Sin Supabase, las fichas de los clientes se leen de este JSON.
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
