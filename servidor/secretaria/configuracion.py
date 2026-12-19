@@ -221,7 +221,7 @@ def decir_horario(ficha: Ficha) -> str:
 
 
 POR_CLAVE = {h.clave: h for h in HABILIDADES}
-MAX_SEGUNDOS = 600  # la llamada de configuración dura hasta 10 min y es lo único que no se cobra
+MAX_SEGUNDOS = 1800  # la configuración dura hasta 30 min (pasa de 10, Héctor 19-dic) y es lo único que no se cobra
 
 
 def activar(ficha: Ficha, clave: str, si: bool, hora: str = "") -> str:
@@ -520,4 +520,24 @@ respuesta (vuelve a llamar a la herramienta de esa pregunta).
    terminada la configuración?" Antes de despedirte: "{CONTROL}" "{privacidad(ficha)}"
 6. Llama a terminar_configuracion: "Perfecto. Le acabo de enviar un resumen de toda esta configuración a su
    WhatsApp. ¡Su asistente virtual está {lista}! Que tenga un excelente día." y llama a colgar.
-Si en medio te da una orden (un recado, un pendiente), tómala con dar_ordenes y vuelve donde estabas."""
+Si en medio te da una orden (un recado, un pendiente), tómala con dar_ordenes y vuelve donde estabas.""" + retomar(ficha)
+
+
+NOMBRES_AVANCE = {"asistente": "voz de la asistente", "nombre_asistente": "nombre de la asistente",
+                  "nombre": "su nombre", "profesion": "profesión y especialidad", "tratamiento": "cómo llamarlo",
+                  "pagos": "pagos del mes", "cumpleanos": "cumpleaños", "recados_modo": "cómo le avisa los recados",
+                  "vehiculo": "vehículo", "hijos": "hijos", "independiente": "si es independiente"}
+
+
+def retomar(ficha: Ficha) -> str:
+    """Si una llamada de configuración anterior se cortó, se sigue donde quedó (Héctor 19-dic: dura más de 10 min)."""
+    hecho = list(ficha.avance_config or [])
+    if not hecho:
+        return ""
+    nombres = ", ".join(NOMBRES_AVANCE.get(k) or (oferta(POR_CLAVE[k], ficha)[:40] if k in POR_CLAVE else k)
+                        for k in hecho)
+    return f"""
+
+RETOMAR: la configuración anterior se cortó a medias. YA RESPONDIÓ: {nombres} (claves: {', '.join(hecho)}).
+NO repitas el saludo del paso 1 ni lo ya respondido. Empieza con: "Hola, {ficha.nombre or ''}. Seguimos con la
+configuración donde nos quedamos." y continúa con la PRIMERA pregunta del guion que aún no está en esa lista."""

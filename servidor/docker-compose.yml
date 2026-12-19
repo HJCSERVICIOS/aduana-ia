@@ -27,6 +27,7 @@ services:
       - ./descargas:/srv/descargas:ro   # APK firmada + version.json (fuera de git)
       - ./anuncios:/srv/anuncios        # anuncios de transferencia (se borran solos a los 3 min)
       - ./sonidos:/srv/sonidos:ro       # audios de los abuelitos (app/abuelos.py)
+      - ./datos:/srv/datos              # fichas de la Secretaria sin Supabase (SECRETARIA_GUARDADO)
 
   # Post-llamada: transcribe las llamadas troleadas, pone pito a datos personales
   # y las deja en ./revision/pendientes para que una persona las apruebe.

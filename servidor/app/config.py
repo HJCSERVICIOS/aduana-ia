@@ -85,6 +85,8 @@ class Config:
     sip_interfaz: str = os.getenv("SIP_INTERFAZ", "")
     # Sin Supabase, las fichas de los clientes se leen de este JSON.
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
+    # Sin Supabase: dónde se guardan las fichas para que la configuración no se pierda al reiniciar
+    secretaria_guardado: str = os.getenv("SECRETARIA_GUARDADO", "")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
     # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com

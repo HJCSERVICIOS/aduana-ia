@@ -222,7 +222,8 @@ async def principal():
         ranuras += [bucle_ranura(200 + i, almacen, avisos, atender_abuelos) for i in range(config.abuelos_ranuras)]
     if config.secretaria_ranuras > 0:
         from secretaria.llamada import atender_una_llamada as atender_secretaria
-        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas)
+        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas,
+                                             config.secretaria_guardado)
         ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
                     for i in range(config.secretaria_ranuras)]
         # Ranuras con voz de hombre para quienes eligieron «secretario» (Héctor 23:41)

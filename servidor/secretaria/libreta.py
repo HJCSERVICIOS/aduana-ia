@@ -83,8 +83,9 @@ def mes(momento: datetime | None = None) -> str:
 
 
 class LibretaMemoria:
-    def __init__(self, fichas: list[Ficha] | None = None):
+    def __init__(self, fichas: list[Ficha] | None = None, guardar_en: str = ""):
         self.fichas: dict[str, Ficha] = {f.cliente_id: f for f in (fichas or [])}
+        self.guardar_en = guardar_en   # sin base de datos: las fichas se guardan en este JSON (sobreviven reinicios)
         self._recados: dict[str, Recado] = {}
         self.citas: list[Cita] = []
         self.segundos: dict[tuple[str, str], int] = {}
@@ -98,13 +99,31 @@ class LibretaMemoria:
         self.pagos: list[tuple[str, str, float, datetime, str]] = []   # (cliente, plan, monto, fecha, operación)
 
     @classmethod
-    def desde_json(cls, ruta: str) -> "LibretaMemoria":
+    def desde_json(cls, ruta: str, guardar_en: str = "") -> "LibretaMemoria":
+        """Carga las fichas guardadas (si hay) y si no, las de ejemplo/prueba."""
+        for r in ([guardar_en] if guardar_en else []) + [ruta]:
+            try:
+                with open(r, encoding="utf-8") as f:
+                    campos = Ficha.__dataclass_fields__
+                    fichas = [Ficha(**{k: v for k, v in d.items() if k in campos}) for d in json.load(f)]
+                logger.info(f"Secretaria: {len(fichas)} fichas cargadas de {r}")
+                return cls(fichas, guardar_en)
+            except FileNotFoundError:
+                continue
+        logger.warning(f"Secretaria: no existe {ruta}; sin clientes cargados")
+        return cls(guardar_en=guardar_en)
+
+    def _guardar_archivo(self):
+        if not self.guardar_en:
+            return
+        import os
+        tmp = self.guardar_en + ".tmp"
         try:
-            with open(ruta, encoding="utf-8") as f:
-                return cls([Ficha(**d) for d in json.load(f)])
-        except FileNotFoundError:
-            logger.warning(f"Secretaria: no existe {ruta}; sin clientes cargados")
-            return cls()
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump([asdict(x) for x in self.fichas.values()], f, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.guardar_en)
+        except OSError as e:
+            logger.error(f"Secretaria: no pude guardar las fichas en {self.guardar_en}: {e}")
 
     # ---------- fichas ----------
     async def ficha(self, cliente_id: str | None) -> Ficha | None:
@@ -112,6 +131,7 @@ class LibretaMemoria:
 
     async def guardar_ficha(self, ficha: Ficha):
         self.fichas[ficha.cliente_id] = ficha
+        self._guardar_archivo()
 
     async def todas_las_fichas(self) -> list[Ficha]:
         return list(self.fichas.values())
@@ -586,7 +606,7 @@ class LibretaSupabase:
                 for f in await self._get("secretaria_comisiones", codigo=f"eq.{codigo}", order="fecha")]
 
 
-def crear_libreta(url: str, key: str, ruta_fichas: str):
+def crear_libreta(url: str, key: str, ruta_fichas: str, guardar_en: str = ""):
     if url and key:
         return LibretaSupabase(url, key)
-    return LibretaMemoria.desde_json(ruta_fichas)
+    return LibretaMemoria.desde_json(ruta_fichas, guardar_en)

@@ -28,6 +28,8 @@ from pipecat.transports.sip.connection import SIPConnection
 from pipecat.transports.sip.transport import SIPParams, SIPTransport
 from pipecat.workers.runner import WorkerRunner
 
+from pipecat.services.google.gemini_live.llm import ContextWindowCompressionParams
+
 from app.gemini_perezoso import GeminiPerezoso as GeminiLiveLLMService
 from app.almacen import normalizar
 from app.avisos import Avisos
@@ -312,10 +314,17 @@ class SesionSecretaria:
     def _es_jefe(self) -> bool:
         return self.jefe and self.jefe_verificado
 
+    def _avance(self, paso: str):
+        """Anota que ese paso de la configuración ya se respondió (para retomar si se corta)."""
+        if self.configurando and paso and paso not in self.ficha.avance_config:
+            self.ficha.avance_config.append(paso)
+
     async def h_config_empezar(self, p: FunctionCallParams):
         if not self._es_jefe():
             await p.result_callback({"error": "no autorizado"})
             return
+        if self.ficha.configurada:   # reconfigurar desde cero (lo de antes queda hasta que lo cambie)
+            self.ficha.avance_config = []
         self.configurando = True
         await p.result_callback({"instrucciones": configuracion.instrucciones_configuracion(self.ficha)})
 
@@ -334,6 +343,9 @@ class SesionSecretaria:
         except ValueError as e:
             await p.result_callback({"error": str(e)})
             return
+        self._avance("nombre" if a.get("nombre") else "")
+        self._avance("profesion" if a.get("profesion") else "")
+        self._avance("tratamiento" if a.get("tratamiento") else "")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"saludo_para_leer": nuevo})
 
@@ -347,6 +359,7 @@ class SesionSecretaria:
         except (ValueError, TypeError) as e:
             await p.result_callback({"error": str(e)})
             return
+        self._avance("pagos")
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(hecho)
         await p.result_callback({"ok": hecho})
@@ -364,6 +377,7 @@ class SesionSecretaria:
         except (ValueError, TypeError, KeyError):
             await p.result_callback({"error": "fecha inválida"})
             return
+        self._avance("cumpleanos")
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(hecho)
         await p.result_callback({"ok": hecho})
@@ -374,6 +388,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         dicho = asistente.elegir(self.ficha, "m" if p.arguments.get("voz") == "masculina" else "f")
+        self._avance("asistente")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"decir": dicho, "nota": "la voz nueva se oye desde la próxima llamada"})
 
@@ -387,6 +402,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no entendí el nombre", "decir": asistente.pregunta_nombre(self.ficha)})
             return
         dicho = asistente.poner_nombre(self.ficha, n)
+        self._avance("nombre_asistente")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"decir": dicho})
 
@@ -403,6 +419,7 @@ class SesionSecretaria:
         if not dicho:
             await p.result_callback({"no_entendi": "Repregunta en una frase corta, con las opciones."})
             return
+        self._avance(clave)
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(dicho)
         await p.result_callback({"decir": dicho})
@@ -426,6 +443,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         self.ficha.configurada = True
+        self.ficha.avance_config = []
         await self.libreta.guardar_ficha(self.ficha)
         texto = configuracion.resumen(self.ficha)
         await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
@@ -566,6 +584,9 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
         settings=GeminiLiveLLMService.Settings(
             model=cfg.modelo_gemini, voice=VOZ_GEMINI_HOMBRE if hombre else VOZ_GEMINI_MUJER, language=cfg.idioma,
             system_instruction=("Eres un secretario virtual." if hombre else "Eres una secretaria virtual.") + " Espera la ficha del cliente en mensajes [SISTEMA].",
+            # Sin compresión, Gemini Live corta las sesiones de audio a los ~15 min; la configuración puede durar más.
+            # Si Google cierra la conexión (~10 min), pipecat reconecta con el «handle» de reanudación.
+            context_window_compression=ContextWindowCompressionParams(enabled=True),
         ),
         inference_on_context_initialization=False,
     )
