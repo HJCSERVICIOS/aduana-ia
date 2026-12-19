@@ -172,7 +172,8 @@ async def atender_una_llamada(cfg: Config, almacen, avisos, ranura: int):
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
     abuelitos = Abuelitos()
     pipeline = Pipeline([transport.input(), abuelitos, transport.output()])
-    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=TASA, audio_out_sample_rate=TASA))
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=TASA, audio_out_sample_rate=TASA),
+                            idle_timeout_secs=None)
 
     async def terminar():
         await worker.queue_frame(EndFrame())

@@ -574,7 +574,8 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
     # El detector va justo antes de la IA: ahí suben las transcripciones de lo que dice quien llama.
     pipeline = Pipeline([transport.input(), agregadores.user(), DetectorEmergencia(sesion), llm,
                          transport.output(), agregadores.assistant()])
-    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000),
+                            idle_timeout_secs=None)
     sesion.worker = worker
     atendida = asyncio.Event()
 
@@ -606,7 +607,9 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
         if not atendida.is_set():
             await worker.queue_frame(EndFrame())
 
-    reciclaje = asyncio.create_task(reciclar())
+    # Ya no se recicla la ranura: Gemini se conecta recién al entrar la llamada, y al
+    # reciclar se borraba el registro SIP compartido de las otras ranuras (llamadas sin contestar).
+    reciclaje = asyncio.create_task(asyncio.sleep(0))
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
     logger.info(f"Secretaria ranura {ranura} lista")

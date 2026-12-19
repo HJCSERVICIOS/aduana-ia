@@ -421,7 +421,8 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         grabadora,
         agregadores.assistant(),
     ])
-    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000),
+                            idle_timeout_secs=None)
     sesion.worker = worker
 
     @transport.connection.event_handler("incoming")
@@ -475,7 +476,9 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
             logger.debug(f"Ranura {ranura}: sin llamadas, se recicla la sesión")
             await worker.queue_frame(EndFrame())
 
-    reciclaje = asyncio.create_task(reciclar())
+    # Ya no se recicla la ranura: Gemini se conecta recién al entrar la llamada, y al
+    # reciclar se borraba el registro SIP compartido de las otras ranuras (llamadas sin contestar).
+    reciclaje = asyncio.create_task(asyncio.sleep(0))
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
     logger.info(f"Ranura {ranura} lista, esperando llamada…")

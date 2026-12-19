@@ -194,6 +194,9 @@ async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una
     while True:
         try:
             await atender(config, almacen, avisos, ranura)
+            # Que el des-registro SIP de la ranura que terminó llegue ANTES que el registro de
+            # la nueva (si no, Asterisk borra el contacto recién registrado y no contesta nadie).
+            await asyncio.sleep(2)
         except asyncio.CancelledError:
             raise
         except Exception as e:
