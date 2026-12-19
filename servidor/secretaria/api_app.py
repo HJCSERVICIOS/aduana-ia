@@ -11,6 +11,12 @@ Con llave (cabecera Authorization: Bearer <llave>):
 - GET  /app/yo                  quién soy (prueba de que la sesión sirve)
 - POST /app/salir               cierra esta sesión
 - POST /app/salir-de-todo       cierra todas (celular perdido)
+- GET  /app/activacion          «secretaria + nombre» y la lista de modelos de voz (sha256) para bajar
+- POST /app/nombre-asistente    cambia el nombre de su secretaria desde la app
+- POST /app/orden               la orden que dijo después de «Secretaria Laura» (ya en texto, por Whisper)
+
+Pública: GET /app/modelos/<archivo>  modelos de voz (Silero VAD + Whisper) que la app baja la primera vez.
+Los pone herramientas/bajar_modelos_voz.sh en DESCARGAS_DIR/modelos/ junto con modelos.json.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
+from . import asistente
 from .acceso_app import Accesos
 
 APK = "secretaria-vip.apk"
@@ -42,6 +49,18 @@ class Entrar(BaseModel):
     celular: str
     codigo: str
     equipo: str = ""   # "Samsung A15" (para que el cliente vea sus sesiones)
+
+
+class NombreAsistente(BaseModel):
+    nombre: str
+
+
+class OrdenApp(BaseModel):
+    texto: str
+
+
+MAX_ORDEN = 1000          # caracteres: una orden dicha cabe de sobra
+_ARCHIVO_MODELO = re.compile(r"[a-z0-9][a-z0-9._-]{0,80}\.(onnx|txt)")
 
 
 def _celular(texto: str) -> str:
@@ -113,6 +132,56 @@ def crear_router(estado: dict) -> APIRouter:
         if not f:
             raise HTTPException(404)
         return {"cliente_id": f.cliente_id, "nombre": f.nombre or f.negocio, "plan": f.plan}
+
+    def modelos() -> list[dict]:
+        ruta = carpeta / "modelos" / "modelos.json"
+        if not ruta.is_file():
+            return []
+        return json.loads(ruta.read_text(encoding="utf-8")).get("archivos", [])
+
+    @r.get("/modelos/{archivo}")
+    async def modelo(archivo: str):
+        # Solo los archivos de la lista (nada de «../»): la app verifica el sha256 antes de usarlos.
+        if not _ARCHIVO_MODELO.fullmatch(archivo) or archivo not in {m["archivo"] for m in modelos()}:
+            raise HTTPException(404)
+        return FileResponse(carpeta / "modelos" / archivo, media_type="application/octet-stream")
+
+    @r.get("/activacion")
+    async def activacion(authorization: str | None = Header(default=None)):
+        s, _ = sesion(authorization)
+        f = await libreta().ficha(s.cliente_id)
+        if not f:
+            raise HTTPException(404)
+        return {**asistente.activacion(f), "modelos": modelos()}
+
+    @r.post("/nombre-asistente")
+    async def nombre_asistente(cuerpo: NombreAsistente, authorization: str | None = Header(default=None)):
+        s, _ = sesion(authorization)
+        lib = libreta()
+        f = await lib.ficha(s.cliente_id)
+        if not f:
+            raise HTTPException(404)
+        n = asistente.leer_nombre(cuerpo.nombre[:60])
+        if not n:
+            raise HTTPException(400, "Escriba solo el nombre, por ejemplo: Laura")
+        dicho = asistente.poner_nombre(f, n)
+        await lib.guardar_ficha(f)
+        return {**asistente.activacion(f), "respuesta": dicho}
+
+    @r.post("/orden")
+    async def orden(cuerpo: OrdenApp, authorization: str | None = Header(default=None)):
+        # El cliente_id sale de la SESIÓN, nunca del cuerpo (que nadie dé órdenes a la secretaria de otro).
+        s, _ = sesion(authorization)
+        texto = " ".join(cuerpo.texto.split())[:MAX_ORDEN]
+        if not texto:
+            raise HTTPException(400, "No escuché ninguna orden")
+        f = await libreta().ficha(s.cliente_id)
+        if not f:
+            raise HTTPException(404)
+        procesar = estado.get("orden_del_jefe")
+        if procesar is None:
+            raise HTTPException(503, "Secretaria apagada")
+        return await procesar(f, texto)
 
     @r.post("/salir")
     async def salir(authorization: str | None = Header(default=None)):

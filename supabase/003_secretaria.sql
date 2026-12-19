@@ -155,6 +155,8 @@ alter table public.secretaria_clientes add column if not exists dni text default
 alter table public.secretaria_clientes add column if not exists pagado_hasta text default '';  -- AAAA-MM-DD
 alter table public.secretaria_clientes add column if not exists ultimo_cobro text default '';
 alter table public.secretaria_clientes add column if not exists ultimo_pago jsonb not null default '{}'::jsonb;
+-- Nombre de su secretaria («Laura»): la app la despierta con «Secretaria Laura» (19-dic)
+alter table public.secretaria_clientes add column if not exists nombre_asistente text default '';
 -- Una sola prueba gratis por doctor (nombre + DNI).
 create unique index if not exists secretaria_clientes_dni on public.secretaria_clientes (dni) where dni <> '';
 

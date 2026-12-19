@@ -1,0 +1,2 @@
+# sherpa-onnx lee por JNI los campos de sus clases de configuración (por nombre): R8 no debe renombrarlos.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

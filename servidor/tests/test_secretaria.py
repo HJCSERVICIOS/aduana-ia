@@ -1008,13 +1008,14 @@ def test_simulador_recorrido_completo():
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
-        for t in ("Ana", "Ríos", "sí", "femenina", "soy ingeniero", "no tengo", "ingeniera", "sí", "todas",
+        for t in ("Ana", "Ríos", "sí", "femenina", "que se llame Laura", "soy ingeniero", "no tengo", "ingeniera", "sí", "todas",
                   "de a pocos", "sí", "no", "sí", "después",
                   "María del Carmen tiene cita médica el jueves a las 10", "no, nada más"):
             r = c.post("/simulador/configurar", json={"cliente_id": "cli-1", "texto": t}).json()
         assert r["terminada"]
         textos = " ".join(x["texto"] for x in r["dialogo"])
         assert "Señora Ana Ríos, ¿es correcto su nombre?" in textos and "profesión libre" in textos
+        assert "me llamo Laura" in textos and "«Secretaria Laura»" in textos
         assert "Perfecto, anotado: ingeniera." in textos   # Héctor 23:34: el género lo da su nombre
         assert "¿Cuál es su especialidad?" in textos and "voz masculina o voz femenina" in textos
         assert "¿Me dice su nombre" not in textos and "reuniones" in textos and "No le paso la llamada" in textos
@@ -1636,7 +1637,10 @@ def test_asistente_hombre_o_mujer():
         cs.responder(c, f, t)
     assert "voz masculina o voz femenina" in c.dialogo[-1]["texto"]
     cs.responder(c, f, "hombre, porque mi esposa es celosa")
-    assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "profesión libre" in c.dialogo[-1]["texto"]
+    assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "Carlos" in c.dialogo[-1]["texto"]
+    cs.responder(c, f, "ponle Martín")
+    assert f.nombre_asistente == "Martín" and "«Secretario Martín»" in c.dialogo[-1]["texto"]
+    assert "profesión libre" in c.dialogo[-1]["texto"]
     assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
     f.profesional = "el ingeniero Pedro Pérez"
     assert "soy el asistente virtual del ingeniero" in tratamiento.saludo(f)
@@ -1726,7 +1730,7 @@ def test_se_equivoco_vuelve_a_la_pregunta_anterior():
     f = Ficha(cliente_id="e", negocio="Ana Ríos", profesional="Ana Ríos", rubro="ingeniero")
     c = cs.empezar(f)
     assert "se equivocó" in c.dialogo[0]["texto"]
-    for t in ("Ana", "Ríos", "sí", "femenina", "soy ingeniero", "civil"):
+    for t in ("Ana", "Ríos", "sí", "femenina", "que se llame Laura", "soy ingeniero", "civil"):
         cs.responder(c, f, t)
     assert f.especialidad == "civil"
     cs.responder(c, f, "se equivocó")
@@ -1735,3 +1739,22 @@ def test_se_equivoco_vuelve_a_la_pregunta_anterior():
     assert f.especialidad == "de sistemas" and c.paso == "trato"
     cs.responder(c, f, "me equivoqué")                 # la frase que usará Héctor
     assert c.dialogo[-1]["texto"].startswith("Disculpe, lo corrijo. ¿Cuál es su especialidad?")
+
+
+def test_nombre_de_la_secretaria_y_activacion():
+    """Héctor 18/19-dic: el cliente le pone nombre a su secretaria; la app la despierta con «Secretaria + nombre»."""
+    from secretaria import asistente
+    assert asistente.leer_nombre("que se llame Laura") == "Laura"
+    assert asistente.leer_nombre("ponle maría josé") == "María José"
+    assert asistente.leer_nombre("Carmen") == "Carmen"
+    assert asistente.leer_nombre("no sé qué nombre ponerle a mi secretaria todavía") is None
+    assert asistente.leer_nombre("") is None
+    f = Ficha(cliente_id="n", negocio="x", profesional="x")
+    assert asistente.activacion(f) == {"palabra": "secretaria", "nombre": "", "frase": "secretaria"}
+    asistente.poner_nombre(f, "Laura")
+    assert asistente.activacion(f)["frase"] == "secretaria Laura"
+    f.asistente = "m"
+    asistente.poner_nombre(f, "Carlos")
+    assert asistente.activacion(f)["frase"] == "secretario Carlos"
+    from secretaria.configuracion import instrucciones_configuracion
+    assert "nombre_asistente" in instrucciones_configuracion(f)

@@ -263,7 +263,15 @@ def _responder(c: Conversacion, ficha: Ficha, texto: str) -> Conversacion:
         if not quien:
             c.dice("secretaria", "Disculpe, ¿voz masculina o voz femenina?")
             return c
-        c.dice("secretaria", asistente.elegir(ficha, quien) + " " + guion.pregunta_profesion(ficha))
+        c.dice("secretaria", asistente.elegir(ficha, quien) + " " + asistente.pregunta_nombre(ficha))
+        c.paso = "nombre_asistente"
+        return c
+    if paso == "nombre_asistente":
+        n = asistente.leer_nombre(texto)
+        if not n:
+            c.dice("secretaria", "Disculpe, no le entendí. " + asistente.pregunta_nombre(ficha))
+            return c
+        c.dice("secretaria", asistente.poner_nombre(ficha, n) + " " + guion.pregunta_profesion(ficha))
         c.paso = "profesion"
         return c
     if paso == "profesion":

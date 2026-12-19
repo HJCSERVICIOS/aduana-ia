@@ -1,0 +1,271 @@
+package pe.secretariavip.app.voz
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import pe.secretariavip.app.Cofre
+import pe.secretariavip.app.InicioActivity
+import pe.secretariavip.app.R
+import pe.secretariavip.app.Servidor
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/**
+ * «Secretaria Laura, recuérdame llamar a Pedro a las 3.»
+ *
+ * Servicio en primer plano con el aviso fijo «Secretaria escuchando» (Android 14 solo deja usar el micrófono
+ * así, y solo si se enciende con la app abierta). Escucha con [Oido] (Silero VAD + Whisper, sin internet) y
+ * busca «secretaria + nombre» con [Despertador]:
+ * - Si la orden vino en la misma frase, la manda al servidor de una vez.
+ * - Si solo la llamó, suena un tono y la SIGUIENTE frase (hasta 8 s) es la orden.
+ * Al servidor (POST /app/orden) solo va el TEXTO de la orden, nunca el audio. Ella responde con su voz
+ * (TextToSpeech del celular) y deja la respuesta en una notificación.
+ */
+class EscuchaService : Service(), TextToSpeech.OnInitListener {
+    companion object {
+        private const val TAG = "Escucha"
+        private const val CANAL = "escucha"
+        private const val CANAL_RESPUESTA = "respuestas"
+        private const val AVISO_FIJO = 7001
+        private const val AVISO_RESPUESTA = 7002
+        private const val ESPERA_ORDEN_MS = 8_000L
+        // 10 s de audio guardado: mientras Whisper piensa (1 a 2 s en un celular barato) no se pierde lo que sigue.
+        private const val BUFER_BYTES = Oido.MUESTREO * 2 * 10
+        private const val ACCION_APAGAR = "pe.secretariavip.app.APAGAR_ESCUCHA"
+
+        @Volatile var encendido = false
+            private set
+
+        fun encender(c: Context) {
+            c.getSharedPreferences("voz", Context.MODE_PRIVATE).edit().putBoolean("encendida", true).apply()
+            ContextCompat.startForegroundService(c, Intent(c, EscuchaService::class.java))
+        }
+
+        fun apagar(c: Context) {
+            c.getSharedPreferences("voz", Context.MODE_PRIVATE).edit().putBoolean("encendida", false).apply()
+            c.stopService(Intent(c, EscuchaService::class.java))
+        }
+
+        /** La frase y el nombre los guarda la pantalla al leer /app/activacion. */
+        fun guardarActivacion(c: Context, palabra: String, nombre: String) {
+            c.getSharedPreferences("voz", Context.MODE_PRIVATE).edit()
+                .putString("palabra", palabra).putString("nombre", nombre).apply()
+        }
+
+        fun frase(c: Context): String {
+            val p = c.getSharedPreferences("voz", Context.MODE_PRIVATE)
+            return "${p.getString("palabra", "secretaria")} ${p.getString("nombre", "")}".trim()
+        }
+    }
+
+    @Volatile private var seguir = false
+    @Volatile private var hablandoElla = false
+    private var hilo: Thread? = null
+    private var voz: TextToSpeech? = null
+    private var vozLista = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        crearCanales()
+        voz = TextToSpeech(this, this)
+    }
+
+    override fun onInit(estado: Int) {
+        vozLista = estado == TextToSpeech.SUCCESS
+        if (vozLista) voz?.language = Locale.forLanguageTag("es-PE")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACCION_APAGAR) {
+            apagar(this)
+            return START_NOT_STICKY
+        }
+        val tienePermiso = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!tienePermiso || !Modelos.listos(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val aviso = avisoFijo()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(AVISO_FIJO, aviso, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(AVISO_FIJO, aviso)
+        }
+        if (!seguir) {
+            seguir = true
+            encendido = true
+            hilo = thread(name = "oido-secretaria") { escuchar() }
+        }
+        // Si Android la mata por memoria, NO se vuelve a prender sola: desde segundo plano Android 14
+        // ya no le da el micrófono. El cliente la prende otra vez abriendo la app.
+        return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")   // se revisa en onStartCommand
+    private fun escuchar() {
+        val oido = try {
+            Oido(this)
+        } catch (e: Throwable) {
+            Log.e(TAG, "No se pudieron cargar los modelos", e)
+            avisar("No pude cargar mis oídos. Abra la app y vuelva a encender la escucha.")
+            stopSelf()
+            return
+        }
+        val minimo = AudioRecord.getMinBufferSize(Oido.MUESTREO, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val mic = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION, Oido.MUESTREO,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimo, BUFER_BYTES),
+        )
+        val tono = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80) }.getOrNull()
+        val crudo = ShortArray(1600)   // 0,1 s
+        var esperandoOrdenHasta = 0L
+        var despertador = Despertador("secretaria", "")
+        var claveDespertador = ""
+        try {
+            mic.startRecording()
+            while (seguir) {
+                val n = mic.read(crudo, 0, crudo.size)
+                if (n <= 0) continue
+                if (hablandoElla) {        // no oírse a sí misma
+                    oido.olvidar()
+                    continue
+                }
+                val muestras = FloatArray(n) { crudo[it] / 32768f }
+                val clave = frase(this)            // si cambió el nombre en la app, se toma al toque
+                if (clave != claveDespertador) {
+                    val p = getSharedPreferences("voz", MODE_PRIVATE)
+                    despertador = Despertador(p.getString("palabra", "secretaria") ?: "secretaria", p.getString("nombre", "") ?: "")
+                    claveDespertador = clave
+                }
+                for (frase in oido.oir(muestras)) {
+                    val ahora = SystemClock.elapsedRealtime()
+                    if (ahora < esperandoOrdenHasta) {          // la frase después del tono es la orden
+                        esperandoOrdenHasta = 0L
+                        mandar(frase)
+                        continue
+                    }
+                    val llamado = despertador.revisar(frase) ?: continue
+                    if (llamado.orden.split(" ").count { it.isNotBlank() } >= 2) {
+                        mandar(llamado.orden)
+                    } else {
+                        tono?.startTone(ToneGenerator.TONE_PROP_ACK, 200)
+                        esperandoOrdenHasta = SystemClock.elapsedRealtime() + ESPERA_ORDEN_MS
+                    }
+                }
+                // Si después del tono no dijo nada en 8 s (y no está hablando), se vuelve a dormir.
+                if (esperandoOrdenHasta != 0L && SystemClock.elapsedRealtime() > esperandoOrdenHasta && !oido.hablando()) {
+                    esperandoOrdenHasta = 0L
+                }
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Se cayó la escucha", e)
+        } finally {
+            runCatching { mic.stop() }
+            mic.release()
+            tono?.release()
+            oido.cerrar()
+        }
+    }
+
+    /** La orden (ya en texto) va al servidor, que la entiende igual que una nota de voz de WhatsApp. */
+    private fun mandar(orden: String) = thread {
+        val llave = Cofre(this).leer(Cofre.LLAVE)
+        if (llave == null) {
+            avisar("Entre otra vez a la app con su celular para que pueda recibir sus órdenes.")
+            return@thread
+        }
+        val r = runCatching { Servidor.post("/app/orden", JSONObject().put("texto", orden), llave) }
+        r.onSuccess {
+            val texto = it.optString("respuesta")
+            avisar(texto.ifBlank { "Listo." })
+            decir(it.optString("voz").ifBlank { texto })
+        }
+        r.onFailure { e ->
+            val msj = if (e is Servidor.Error && e.codigo == 401) "Entre otra vez a la app con su celular."
+            else "No pude enviar su orden (sin internet). Dígamela otra vez en un momento: «$orden»"
+            avisar(msj)
+            decir("No pude enviar su orden. Revise su internet.")
+        }
+    }
+
+    private fun decir(texto: String) {
+        if (!vozLista || texto.isBlank()) return
+        hablandoElla = true
+        val limpio = texto.replace(Regex("[•✅❌📝❗📋🗑️🌴]"), "").take(TextToSpeech.getMaxSpeechInputLength() - 1)
+        voz?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { hablandoElla = false }
+            @Deprecated("Android lo pide") override fun onError(id: String?) { hablandoElla = false }
+        })
+        voz?.speak(limpio, TextToSpeech.QUEUE_FLUSH, null, "respuesta")
+    }
+
+    private fun crearCanales() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL, "Escucha de su secretaria", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "Aviso fijo mientras su secretaria espera que la llame por su nombre" })
+        nm.createNotificationChannel(
+            NotificationChannel(CANAL_RESPUESTA, "Respuestas de su secretaria", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    private fun abrirApp(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, InicioActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun avisoFijo(): Notification {
+        val apagar = PendingIntent.getService(
+            this, 1, Intent(this, EscuchaService::class.java).setAction(ACCION_APAGAR), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CANAL)
+            .setSmallIcon(R.drawable.ic_secretaria)
+            .setContentTitle("Secretaria escuchando")
+            .setContentText("Diga «${frase(this).replaceFirstChar { it.uppercase() }}» y su orden. El audio no sale del celular.")
+            .setOngoing(true)
+            .setContentIntent(abrirApp())
+            .addAction(0, "Apagar", apagar)
+            .build()
+    }
+
+    private fun avisar(texto: String) {
+        val n = NotificationCompat.Builder(this, CANAL_RESPUESTA)
+            .setSmallIcon(R.drawable.ic_secretaria)
+            .setContentTitle("Su secretaria")
+            .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setContentIntent(abrirApp())
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(AVISO_RESPUESTA, n) }
+    }
+
+    override fun onDestroy() {
+        seguir = false
+        encendido = false
+        hilo?.join(1_000)
+        voz?.shutdown()
+        super.onDestroy()
+    }
+}

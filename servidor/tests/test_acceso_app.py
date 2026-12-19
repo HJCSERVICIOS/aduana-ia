@@ -108,3 +108,58 @@ def test_api_descarga_y_version(cliente_api):
     assert r.status_code == 200 and r.headers["content-type"] == "application/vnd.android.package-archive"
     assert cli.get("/app/version").json()["version_codigo"] == 2
     assert "Permitir de esta fuente" in cli.get("/app/descargar").text
+
+
+def test_activacion_por_voz_nombre_modelos_y_orden(tmp_path, monkeypatch):
+    """«Secretaria Laura»: la app pide la frase y los modelos, cambia el nombre y manda la orden ya en texto."""
+    import hashlib
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from secretaria import api as api_secretaria
+    from secretaria.api_app import crear_router
+    from secretaria.libreta import LibretaMemoria
+    from secretaria.modelos import Ficha
+
+    carpeta = tmp_path / "modelos"
+    carpeta.mkdir()
+    (carpeta / "silero_vad.onnx").write_bytes(b"vad")
+    (tmp_path / "secreto.txt").write_text("no")
+    (carpeta / "modelos.json").write_text(json.dumps({"archivos": [
+        {"archivo": "silero_vad.onnx", "sha256": hashlib.sha256(b"vad").hexdigest(), "bytes": 3}]}))
+    monkeypatch.setattr("secretaria.api_app.config.descargas_dir", str(tmp_path))
+
+    codigos = []
+
+    class Avisos:
+        async def enviar(self, evento, datos):
+            if evento == "app_codigo":
+                codigos.append(datos["codigo"])
+
+    ficha = Ficha(cliente_id="medico-1", negocio="Consultorio", profesional="el doctor Pérez",
+                  nombre="Pedro Pérez", movil="987654321", plan="vip_75")
+    otra = Ficha(cliente_id="otro", negocio="Otro", profesional="Otro", movil="912345678")
+    estado = {"libreta": LibretaMemoria([ficha, otra]), "avisos": Avisos()}
+    app = FastAPI()
+    app.include_router(api_secretaria.crear_router(estado, lambda _t: None, lambda: None))
+    app.include_router(crear_router(estado))
+    cli = TestClient(app)
+    cli.post("/app/codigo", json={"celular": "987654321"})
+    cab = {"Authorization": f"Bearer {cli.post('/app/entrar', json={'celular': '987654321', 'codigo': codigos[0]}).json()['llave']}"}
+
+    assert cli.get("/app/activacion").status_code == 401
+    a = cli.get("/app/activacion", headers=cab).json()
+    assert a["palabra"] == "secretaria" and a["nombre"] == "" and a["modelos"][0]["archivo"] == "silero_vad.onnx"
+    assert cli.get("/app/modelos/silero_vad.onnx").content == b"vad"
+    assert cli.get("/app/modelos/secreto.txt").status_code == 404           # solo los de la lista
+    assert cli.get("/app/modelos/..%2Fsecreto.txt").status_code == 404
+
+    assert cli.post("/app/nombre-asistente", json={"nombre": "no sé"}, headers=cab).status_code == 400
+    r = cli.post("/app/nombre-asistente", json={"nombre": "que se llame Laura"}, headers=cab).json()
+    assert r["frase"] == "secretaria Laura" and "Laura" in r["respuesta"]
+
+    assert cli.post("/app/orden", json={"texto": "  "}, headers=cab).status_code == 400
+    assert cli.post("/app/orden", json={"texto": "recuérdame llamar a Pedro Ruiz a las 3"}).status_code == 401
+    r = cli.post("/app/orden", json={"texto": "recuérdame llamar a Pedro Ruiz a las 3 de la tarde"}, headers=cab)
+    assert r.status_code == 200 and "entendí" in r.json()["respuesta"], r.text
