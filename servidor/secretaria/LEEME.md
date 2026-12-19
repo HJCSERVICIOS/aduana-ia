@@ -314,15 +314,44 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a
    `POST /secretaria/nota-voz?cliente_id=...` (cuerpo = audio), y los eventos `secretaria_*`
    (resumen, resumen_diario, agenda, recordatorio, cita, urgente, directo, minutos, configurada,
-   recarga_hecha, timbrazo, que_respondo, emergencia) a su WhatsApp; `secretaria_aviso_whatsapp` al
+   recarga_hecha, timbrazo, que_respondo, emergencia, transferencia, google_conectado, web_leida,
+   web_actualizada) a su WhatsApp; una vez al mes `POST /secretaria/web/actualizar`; `secretaria_aviso_whatsapp` al
    número de quien llamó (plantilla de servicio) y `secretaria_devolver_llamada` / `secretaria_timbrazo` a
    la central (Asterisk originate, aún por programar). `secretaria_recarga_pedida` y `secretaria_cambio_plan_pedido` → enlace de pago.
 6. `SECRETARIA_NUMERO` (al que llama para configurarla) y `SECRETARIA_APP_URL` (descarga de la app).
 
+## Google Calendar, web del negocio y pasar llamadas en vivo (19-dic)
+
+**Google Calendar** (`google_calendar.py`). El cliente escribe «conectar google» → le llega un enlace
+(vale 24 h) → acepta 2 permisos chicos: poner citas en SUS calendarios y ver si una hora está ocupada
+(no ve qué tiene anotado). Desde ahí la secretaria no ofrece horas ocupadas en Google y cada cita aparece
+al instante («por confirmar» si la consulta; al confirmarla se quita, al rechazarla se borra). Si Google no
+responde en 3 s, sigue con su agenda. «desconectar google» lo revoca. El token va cifrado (Fernet).
+El calendario .ics de solo lectura sigue igual para pagos, cumpleaños y recordatorios.
+
+**Aprender de la web** (`web_negocio.py`). «aprende de mi web www.minegocio.pe» → lee la portada y hasta 5
+páginas del mismo sitio (servicios, precios, horario, contacto…), Gemini Flash-Lite lo resume y le pregunta
+«¿Lo guardo?». Con su «sí» entra al prompt. «olvida mi web» lo borra. Una vez al mes n8n llama a
+`POST /secretaria/web/actualizar`: si la web cambió, se actualiza y le avisa. Al dar de alta:
+`POST /secretaria/web/leer {cliente_id, url}`. Protegido contra SSRF (solo IPs públicas, puertos 80/443).
+
+**Pasar la llamada en vivo con aviso** (`transferencia.py`). La secretaria dice «le comunico», al jefe le
+llega un WhatsApp con quién es y para qué, y Asterisk lo llama: al contestar oye «Hola, le habla su
+secretaria. Tengo una llamada para usted… Marque 1 para hablar, o 2 y le tomo el mensaje». Con 1 se unen;
+con 2, sin tecla, sin contestar o si salta su buzón de voz, quien llamó VUELVE con la secretaria, que toma el
+mensaje sin volver a saludar. Por WhatsApp elige cuándo: «pásame las llamadas» (le consulta en vivo cuando
+alguien pide hablar con él), «solo pásame a mi familia» (pase directo, lo de siempre) o «no me pases llamadas».
+Las emergencias siguen sin pasarse: se avisan.
+
+Para encenderlo: grabar `sonidos/transferencia-hola` («Hola, le habla su secretaria. Tengo una llamada para
+usted»), `sonidos/transferencia-marque` («Marque 1 para hablar, o 2 y le tomo el mensaje») y
+`sonidos/transferencia-ok` («Entendido, le tomo el mensaje»), mono 8 kHz. Crear `servidor/anuncios/`
+(Asterisk la lee). Con Piper instalado en el contenedor, además oye el nombre y el motivo.
+
 ## Falta (siguientes PRs)
 
-- Google Calendar del profesional (hoy las citas se guardan en Supabase).
-- Alta en 5 minutos: armar la ficha sola desde su web o perfil de Google Maps.
+- Perfil de Google Maps como fuente al dar de alta (la web ya está).
+- Endpoint «secretario» (voz de hombre) en pjsip.conf y en el dialplan: el servidor ya abre esa ranura.
 - Transcribir los mensajes del buzón (reusar la post-llamada con faster-whisper).
 - Botón "Hablar con mi secretaria" / "Configura tu secretaria" en la app y panel web para el profesional.
 - Cobro de recargas y cambio de plan (enlace de pago).

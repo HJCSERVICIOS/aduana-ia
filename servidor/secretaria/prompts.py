@@ -58,6 +58,10 @@ def instrucciones(f: Ficha) -> str:
         "nadie": "Nunca pases llamadas: toma mensaje.",
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si el servidor te dice que es un contacto conocido (pase directo). Lo urgente se AVISA, no se pasa.",
+        "consultar": (f"Si quien llama pide hablar con {f.profesional} (y ya tienes su nombre y apellido confirmados y el "
+                      "motivo), di «Déjeme ver si puede atenderle, un momento» y llama a transferir_al_profesional con el "
+                      "motivo: le preguntaré en vivo. Si no puede, la llamada vuelve contigo y tomas el mensaje. "
+                      "Una emergencia NO se pasa: se avisa."),
     }.get(f.transferir, "Toma mensaje.")
     from .asistente import es_hombre, la_asistente
     saludo = f.saludo or f"Buenos días (o tardes/noches), soy {la_asistente(f)} {de_profesional(f.profesional)}."

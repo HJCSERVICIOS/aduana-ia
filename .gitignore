@@ -18,3 +18,4 @@ android/keystore.properties
 *.keystore
 android/secretaria/libs/
 servidor/herramientas/fuentes/
+servidor/anuncios/

@@ -688,6 +688,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                                                config.secretaria_whatsapp, url),
                     "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
                                  "imagen": "/secretaria/recomiendame.png"}}
+        from . import transferencia   # «pásame las llamadas», «no me pases llamadas», «solo pásame a mi familia»
+        dicho = transferencia.responder(ficha, m.texto[:MAX_TEXTO])
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         if ficha.cambio_pendiente:   # contesta a «cambia la regla de…» (aunque sea un «sí» o un «no»)
             from . import cambios
             dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
@@ -1039,6 +1044,34 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             "texto": "✅ Listo, ya veo sus horas ocupadas en Google Calendar y cada cita que agende aparecerá ahí al "
                      "instante. Para desconectarlo, escríbame «desconectar google»."})
         return _pagina("¡Listo!", "Su secretaria ya está conectada a su Google Calendar. Puede cerrar esta ventana.")
+
+    # ---------- transferencia con aviso (transferencia.py): solo Asterisk, desde el propio VPS ----------
+    @r.get("/transferencia/movil", response_class=PlainTextResponse)
+    async def transferencia_movil(req: Request, llamada: str = ""):
+        """El celular al que se pasa ESTA llamada ('' si no hay un intento vigente: Asterisk la devuelve)."""
+        solo_local(req)
+        from . import transferencia
+        p = transferencia.buscar(llamada)
+        if not p or p["estado"] != "llamando":
+            return ""
+        f = await libreta().ficha(p["cliente_id"])
+        return re.sub(r"[^0-9+]", "", f.movil) if f else ""
+
+    @r.get("/transferencia/anuncio", response_class=PlainTextResponse)
+    async def transferencia_anuncio(req: Request, llamada: str = ""):
+        """'anuncios/<id>' si hay audio con el nombre y el motivo; '' = solo el audio fijo."""
+        solo_local(req)
+        import os as _os
+        from . import transferencia
+        p = transferencia.buscar(llamada)
+        return f"anuncios/{llamada}" if p and p.get("anuncio") and _os.path.exists(p["anuncio"]) else ""
+
+    @r.get("/transferencia/resultado", response_class=PlainTextResponse)
+    async def transferencia_resultado(req: Request, llamada: str = "", estado: str = ""):
+        solo_local(req)
+        from . import transferencia
+        p = transferencia.marcar(llamada, re.sub(r"[^A-Za-z]", "", estado)[:20])
+        return p["estado"] if p else ""
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):
