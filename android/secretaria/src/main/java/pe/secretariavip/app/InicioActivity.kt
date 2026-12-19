@@ -1,14 +1,23 @@
 package pe.secretariavip.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Bundle
+import android.text.InputType
+import android.widget.EditText
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import pe.secretariavip.app.voz.EscuchaService
+import pe.secretariavip.app.voz.Modelos
 import kotlin.concurrent.thread
 
 /**
@@ -18,6 +27,8 @@ import kotlin.concurrent.thread
 class InicioActivity : AppCompatActivity() {
     private lateinit var cofre: Cofre
     private lateinit var saludo: TextView
+    private lateinit var vozEstado: TextView
+    private lateinit var vozBoton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,6 +39,12 @@ class InicioActivity : AppCompatActivity() {
         val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(p, p * 2, p, p) }
         saludo = TextView(this).apply { text = "Cargando…"; textSize = 22f }
         raiz.addView(saludo)
+        // Activación por voz: «Secretaria Laura, …» (sherpa-onnx + Whisper dentro del celular)
+        vozEstado = TextView(this).apply { textSize = 17f; setPadding(0, p, 0, p / 3) }
+        vozBoton = Button(this).apply { setOnClickListener { alternarEscucha() } }
+        raiz.addView(vozEstado)
+        raiz.addView(vozBoton)
+        raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
         setContentView(raiz)
@@ -35,7 +52,120 @@ class InicioActivity : AppCompatActivity() {
         actualizar(false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        pintarVoz()
+    }
+
     private fun llave() = cofre.leer(Cofre.LLAVE)
+
+    // ── Activación por voz ────────────────────────────────────────────────────────────────────────────────
+    private fun pintarVoz() {
+        val clave = EscuchaService.palabraClave(this)
+        if (EscuchaService.encendido) {
+            vozEstado.text = "🎙️ Le escucho. Diga «$clave» y su orden. Por ejemplo: «$clave, ¿quién me llamó hoy?»"
+            vozBoton.text = "Apagar la escucha"
+        } else {
+            vozEstado.text = "Llámeme por mi nombre, sin tocar el celular."
+            vozBoton.text = "Encender la escucha"
+        }
+    }
+
+    private fun alternarEscucha() {
+        if (EscuchaService.encendido) {
+            EscuchaService.apagar(this)
+            vozBoton.postDelayed({ pintarVoz() }, 300)
+            return
+        }
+        val faltan = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) faltan += Manifest.permission.POST_NOTIFICATIONS
+        val pedir = faltan.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (pedir.isNotEmpty()) {
+            if (Manifest.permission.RECORD_AUDIO in pedir) {
+                aviso("Necesito el micrófono", "Para oír cuando me llame por mi nombre. Lo que usted dice se " +
+                    "entiende DENTRO de su celular; a la oficina solo llega el texto de sus órdenes.")
+            }
+            requestPermissions(pedir.toTypedArray(), PEDIR_MICROFONO)
+            return
+        }
+        prepararYEncender()
+    }
+
+    override fun onRequestPermissionsResult(codigo: Int, permisos: Array<out String>, resultados: IntArray) {
+        super.onRequestPermissionsResult(codigo, permisos, resultados)
+        if (codigo != PEDIR_MICROFONO) return
+        val mic = permisos.indexOf(Manifest.permission.RECORD_AUDIO)
+        if (mic >= 0 && resultados.getOrNull(mic) == PackageManager.PERMISSION_GRANTED) prepararYEncender()
+        else aviso("Sin micrófono", "Sin ese permiso no puedo oír cuando me llama. Puede darlo después en Ajustes.")
+    }
+
+    /** Lee nombre y modelos del servidor; si falta el nombre lo pide; baja los modelos (una vez) y enciende. */
+    private fun prepararYEncender(conDatosMoviles: Boolean = false): Thread = thread {
+        val r = runCatching { Servidor.get("/app/activacion", llave()) }
+        runOnUiThread {
+            val a = r.getOrElse { e ->
+                if (e is Servidor.Error && e.codigo == 401) volverAEntrar() else aviso("Sin conexión", "Intente de nuevo.")
+                return@runOnUiThread
+            }
+            EscuchaService.guardarActivacion(this, a.optString("palabra", "secretaria"), a.optString("nombre"))
+            val lista = Modelos.leerLista(a.optJSONArray("modelos") ?: org.json.JSONArray())
+            val faltan = Modelos.faltan(this, lista)
+            val datosMoviles = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+            if (faltan > 0 && datosMoviles && !conDatosMoviles) {
+                AlertDialog.Builder(this)
+                    .setTitle("Una sola descarga")
+                    .setMessage("Para entenderle sin internet necesito bajar ${faltan / 1_000_000} MB una sola vez. " +
+                        "Mejor con wifi. ¿Lo bajo ahora con sus datos?")
+                    .setPositiveButton("Sí, ahora") { _, _ -> prepararYEncender(true) }
+                    .setNegativeButton("Espero el wifi", null)
+                    .show()
+                return@runOnUiThread
+            }
+            bajarYEncender(lista)
+        }
+    }
+
+    private fun bajarYEncender(lista: List<Modelos.Archivo>) = thread {
+        val r = runCatching {
+            Modelos.asegurar(this, lista) { hecho, total ->
+                if (total > 0) runOnUiThread { vozEstado.text = "Preparando mis oídos… ${hecho * 100 / total} %" }
+            }
+        }
+        runOnUiThread {
+            r.onSuccess {
+                EscuchaService.encender(this)
+                vozBoton.postDelayed({ pintarVoz() }, 500)
+            }
+            r.onFailure { e ->
+                pintarVoz()
+                aviso("No se pudo preparar", e.message ?: "Intente de nuevo con wifi.")
+            }
+        }
+    }
+
+    private fun pedirNombre(luegoEncender: Boolean) {
+        val campo = EditText(this).apply { hint = "Laura"; inputType = InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        AlertDialog.Builder(this)
+            .setTitle("¿Qué nombre le pone a su secretaria?")
+            .setMessage("Así me presento. Para darme órdenes basta decir «Secretaria», con o sin mi nombre.")
+            .setView(campo)
+            .setPositiveButton("Guardar") { _, _ ->
+                val nombre = campo.text.toString().trim()
+                thread {
+                    val r = runCatching { Servidor.post("/app/nombre-asistente", JSONObject().put("nombre", nombre), llave()) }
+                    runOnUiThread {
+                        r.onSuccess {
+                            EscuchaService.guardarActivacion(this, it.optString("palabra", "secretaria"), it.optString("nombre"))
+                            pintarVoz()
+                            if (luegoEncender) prepararYEncender() else aviso("Listo", it.optString("respuesta"))
+                        }
+                        r.onFailure { e -> aviso("No se guardó", e.message ?: "Intente de nuevo.") }
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
 
     private fun cargar() = thread {
         val r = runCatching { Servidor.get("/app/yo", llave()) }
@@ -84,8 +214,13 @@ class InicioActivity : AppCompatActivity() {
     }
 
     private fun volverAEntrar() {
+        EscuchaService.apagar(this)
         cofre.borrar(Cofre.LLAVE)
         startActivity(Intent(this, EntrarActivity::class.java))
         finish()
+    }
+
+    companion object {
+        private const val PEDIR_MICROFONO = 41
     }
 }

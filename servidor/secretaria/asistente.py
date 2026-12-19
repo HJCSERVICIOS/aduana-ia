@@ -81,3 +81,50 @@ def elegir(f: Ficha, quien: str) -> str:
     if f.asistente == "m":
         return "Listo. Desde ahora le habla su secretario."
     return "Listo."
+
+
+# ── Nombre de la secretaria y activación por voz (Héctor 18-dic 23:53 y 19-dic) ─────────────────────────────
+# Tras elegir mujer u hombre, el cliente le pone NOMBRE («Laura») y ella lo usa al presentarse. En la app la
+# palabra clave es solo «secretaria» / «secretario» al inicio de la frase; el nombre es opcional (Héctor 19-dic).
+# La app escucha con Vosk (lista cerrada) y pasa la orden a texto con Whisper, todo DENTRO del celular.
+PREGUNTA_NOMBRE = "¿Qué nombre le quiere poner a su {secretaria}? Por ejemplo: {ejemplos}."
+EJEMPLOS_MUJER = "Laura, Carmen o Sofía"
+EJEMPLOS_HOMBRE = "Carlos, Martín o Andrés"
+
+# Palabras que no son un nombre: «ponle», «que se llame», «mi secretaria», «se llamará»...
+_RELLENO = {"ponle", "ponerle", "pon", "que", "se", "llame", "llamara", "llama", "de", "nombre", "el", "la",
+            "mi", "su", "secretaria", "secretario", "asistente", "quiero", "quisiera", "como", "a", "le", "lo",
+            "dile", "llamala", "llamalo", "seria", "sera", "este", "esta", "ella", "el", "pues", "bueno", "ya",
+            "me", "gusta", "ponerle", "llamarla", "llamarlo", "si", "no", "y", "gustaria", "elijo", "prefiero", "por", "favor", "un", "una", "va", "ser", "llamarse"}
+
+
+def pregunta_nombre(f: Ficha) -> str:
+    return PREGUNTA_NOMBRE.format(secretaria=secretaria(f), ejemplos=g(f, EJEMPLOS_MUJER, EJEMPLOS_HOMBRE))
+
+
+def leer_nombre(texto: str) -> str | None:
+    """«Que se llame Laura» → «Laura»; «ponle María José» → «María José». Hasta 2 palabras, solo letras."""
+    if re.search(r"\b(no se|no lo se|no tengo idea|despues|todavia|cualquiera|usted elija)\b", _llano(texto)):
+        return None
+    palabras = re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+", texto or "")
+    utiles = [p for p in palabras if _llano(p) not in _RELLENO]
+    if not utiles or len(utiles) > 2 or any(len(p) < 2 for p in utiles):
+        return None
+    return " ".join(p[:1].upper() + p[1:].lower() for p in utiles)
+
+
+def nombre(f: Ficha) -> str:
+    return getattr(f, "nombre_asistente", "") or ""
+
+
+def poner_nombre(f: Ficha, n: str) -> str:
+    """Guarda el nombre y devuelve lo que dice ella. La app de su celular toma el nombre nuevo sola."""
+    f.nombre_asistente = n
+    return (f"{g(f, 'Encantada', 'Encantado')}: desde ahora me llamo {n}. En la app de su celular basta con "
+            f"decir «{secretaria(f).capitalize()}» y su orden.")
+
+
+def activacion(f: Ficha) -> dict:
+    """Lo que la app necesita para despertar: la palabra (secretaria/secretario) y el nombre."""
+    return {"palabra": secretaria(f), "nombre": nombre(f),
+            "frase": f"{secretaria(f)} {nombre(f)}".strip()}

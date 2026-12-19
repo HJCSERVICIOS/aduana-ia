@@ -16,6 +16,7 @@ from typing import Callable
 
 from . import tratamiento
 from .modelos import Ficha
+from . import asistente
 from .asistente import PREGUNTA as PREGUNTA_ASISTENTE, g, su_secretaria
 
 
@@ -489,6 +490,8 @@ respuesta (vuelve a llamar a la herramienta de esa pregunta).
    ¿es correcto su nombre?" → "Excelente."
    "{PREGUNTA_ASISTENTE}" Nada más. Llama a elegir_asistente. Masculina: "Listo. Desde la próxima llamada le
    contesta su secretario." y desde ahí habla de ti en masculino. Femenina: "Listo."
+   "{asistente.pregunta_nombre(ficha)}" Llama a nombre_asistente con el nombre que diga y di la frase que te
+   devuelve (en la app de su celular basta con decir «{asistente.secretaria(ficha).capitalize()}» y su orden).
 2. Profesión: "{guion_profesion}" Acepta cualquiera; «profesión libre» = ninguna.
    Luego la especialidad, UNA sola pregunta y opcional (no a arquitectos ni a profesión libre): "¿Cuál es su
    especialidad?" con ejemplos de su carrera; a empresarios y comerciantes: "¿A qué se dedica su empresa?".

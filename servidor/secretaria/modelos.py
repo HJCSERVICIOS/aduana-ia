@@ -57,6 +57,7 @@ class Ficha:
     tratamiento: str = ""       # señor | señora | señorita | doctora | ingeniero... | "nombre" (solo el nombre)
     genero: str = "m"           # "m" | "f": doctor/doctora, ingeniero/ingeniera
     asistente: str = "f"        # "f" | "m": su asistente es mujer u hombre (voz y textos; Héctor 23:41)
+    nombre_asistente: str = ""  # «Laura»: cómo se llama su secretaria; la app la despierta con «Secretaria Laura»
     especialidad: str = ""     # "cardiólogo", "penalista", "ferretería" (Héctor 16-dic 02:53)
     movil: str = ""             # celular del profesional (para transferir)
     plan: str = PLAN_POR_DEFECTO
