@@ -47,6 +47,11 @@ def _vocabulario(f: Ficha) -> str:
             f"({v.una}).{esp} Respuestas CORTAS y rápidas: una o dos frases, sin rodeos.")
 
 
+def _web(f: Ficha) -> str:
+    from .web_negocio import para_prompt
+    return para_prompt(f)
+
+
 def instrucciones(f: Ficha) -> str:
     faq = "\n".join(f"- {q.get('p', '')} → {q.get('r', '')}" for q in f.preguntas) or "- (ninguna)"
     transferir = {
@@ -107,6 +112,7 @@ QUÉ PUEDES HACER:
    - Datos útiles: {f.datos_utiles or 'ninguno'}
    - Preguntas frecuentes:
 {faq}
+{_web(f)}
 2. {citas}
 3. Tomar mensajes: entiende la INTENCIÓN (para qué llama), pide los datos que hagan falta, un celular
    de retorno y si es urgente → tomar_mensaje con un resumen corto en tercera persona, listo para que

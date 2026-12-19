@@ -643,6 +643,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         r_ = await _documento_pendiente(ficha, m.texto[:MAX_TEXTO], ahora)
         if r_:
             return r_
+        from . import web_negocio   # «aprende de mi web…», su «sí» para guardarlo, «olvida mi web»
+        r_ = await web_negocio.responder(lib, avisos(), ficha, m.texto[:MAX_TEXTO], ahora,
+                                         config.google_api_key or "", voz.MODELO_TEXTO)
+        if r_:
+            return r_
         from . import documentos
         dicho = documentos.activar_por_texto(ficha, m.texto[:MAX_TEXTO])
         if dicho:
@@ -962,6 +967,33 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))
         tareas = await lib.tareas_entre(cliente_id, ahora.date() - timedelta(days=7), ahora.date() + timedelta(days=120))
         return Response(calendario.armar(ficha, citas, tareas, ahora.date()), media_type="text/calendar; charset=utf-8")
+
+    # ---------- web del negocio (web_negocio.py) ----------
+    class LeerWeb(BaseModel):
+        cliente_id: str
+        url: str = ""
+
+    @r.post("/web/leer")
+    async def web_leer(c: LeerWeb, x_token: str | None = Header(default=None)):
+        """Al dar de alta (vendedor o panel): lee la web y le pide al cliente por WhatsApp que la apruebe."""
+        autorizar(x_token)
+        from . import web_negocio
+        ficha = await ficha_o_404(c.cliente_id)
+        ahora = datetime.now(LIMA)
+        r_ = await web_negocio.responder(libreta(), avisos(), ficha, f"aprende de mi web {c.url[:300]}".strip(), ahora,
+                                         config.google_api_key or "", voz.MODELO_TEXTO)
+        if ficha.web_pendiente:
+            await avisos().enviar("secretaria_web_leida", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
+                                                           "texto": r_["respuesta"]})
+        return {"ok": bool(ficha.web_pendiente), "respuesta": r_["respuesta"] if r_ else ""}
+
+    @r.post("/web/actualizar")
+    async def web_actualizar(x_token: str | None = Header(default=None)):
+        """n8n, una vez al mes: relee las webs ya aprobadas y avisa a quien cambió."""
+        autorizar(x_token)
+        from . import web_negocio
+        return await web_negocio.actualizar_todas(libreta(), avisos(), config.google_api_key or "",
+                                                  voz.MODELO_TEXTO, datetime.now(LIMA))
 
     # ---------- Google Calendar (google_calendar.py) ----------
     def _pagina(titulo: str, texto: str, codigo: int = 200):
