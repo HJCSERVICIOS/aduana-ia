@@ -58,7 +58,12 @@ def tanda(numero: str, escenas: list[str], total: int, endpoint: str, ranuras: i
         while en_curso(endpoint) >= ranuras:
             time.sleep(2)
         esc = escenas[i % len(escenas)]
+        antes = en_curso(endpoint)
         lanzar(numero, esc)
+        for _ in range(12):        # espera a que la central la tome (timbra 3-5 s) antes de contar ranuras
+            time.sleep(1.5)
+            if en_curso(endpoint) > antes:
+                break
         log.append((time.time(), numero, esc))
         print(f"  {time.strftime('%H:%M:%S')} {numero} #{i + 1}/{total} {esc}", flush=True)
         time.sleep(cada)
@@ -187,13 +192,18 @@ def informe(desde: float, log_bot: str = "") -> str:
         ok = sum(1 for m in g if not m["fallas"])
         alo = [m["primer_central"] for m in g if m["primer_central"] is not None]
         r = [x for m in g for x in m["respuestas"]]
-        lineas.append(f"| {esc} | {len(g)} | {ok} | {statistics.mean(alo):.1f} | "
+        lineas.append(f"| {esc} | {len(g)} | {ok} | " + (f"{statistics.mean(alo):.1f}" if alo else "—") + " | "
                       + (f"{statistics.mean(r):.1f} / {min(r):.1f} / {max(r):.1f}" if r else "—")
                       + f" | {max(m['encima_max'] for m in g):.1f} | {statistics.mean(m['dur'] for m in g):.1f} |")
     malas = [m for m in filas if m["fallas"]]
+    detalle = ["", "## Detalle por llamada", "", "| Llamada | Dura | Aló | Respuestas (s) | Encima | Silencio máx |", "|---|---|---|---|---|---|"]
+    for m in filas:
+        detalle.append(f"| {m['llamada']} | {m['dur']} | {m['primer_central']} | {' '.join(map(str, m['respuestas']))} | "
+                       f"{m['encima_max']} | {m['silencio_max']} |")
     lineas += ["", f"## Llamadas con fallas ({len(malas)})", ""]
     for m in malas:
         lineas.append(f"- {m['llamada']}: " + "; ".join(m["fallas"]))
+    lineas += detalle
     if log_bot:
         lineas += ["", "## Errores en el registro del bot", "", "```", log_bot[-3000:], "```"]
     return "\n".join(lineas)
