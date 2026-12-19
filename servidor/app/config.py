@@ -69,5 +69,20 @@ class Config:
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
 
+    # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
+    secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
+    secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
+    secretaria_puerto_sip: int = int(os.getenv("SECRETARIA_SIP_PORT", "5072"))
+    # Sin Supabase, las fichas de los clientes se leen de este JSON.
+    secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
+    secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
+    secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
+    # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
+    secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")
+    # WhatsApp de la empresa (para el enlace de recomendación wa.me)
+    secretaria_whatsapp: str = os.getenv("SECRETARIA_WHATSAPP", "")
+    # Cuando exista la app: enlace de Play Store; el enlace «Recomiéndame» llevará ahí (Héctor 23:42)
+    secretaria_url_descarga: str = os.getenv("SECRETARIA_URL_DESCARGA", "")
+
 
 config = Config()

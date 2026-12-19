@@ -18,12 +18,21 @@ Te llaman
                └─ n8n → WhatsApp (avisos, botones, resúmenes) · Supabase (reputación, grabaciones)
 ```
 
+## Secretaria VIP (otro producto, mismo motor)
+
+`servidor/secretaria/` es la secretaria virtual para profesionales: contesta, agenda citas,
+toma mensajes y da recados por contacto. Usa el mismo Asterisk y el mismo portero: el portero
+cuelga a los robots antes de que gasten minutos, y a las personas reales de un cliente con
+Secretaria se las pasa a ella. Detalles en `servidor/secretaria/LEEME.md`. Apagada por defecto
+(`SECRETARIA_RANURAS=0`).
+
 ## Qué hay en cada carpeta
 
 | Carpeta | Qué es |
 |---|---|
 | `servidor/` | Bot de voz en Python: puntaje, personajes, Sala de Espera, grabación, API |
 | `servidor/asterisk/` | Configuración de la central: troncal, extensión del bot, transferencia |
+| `servidor/secretaria/` | Secretaria VIP: recados, agenda, minutos, cruce con el portero |
 | `supabase/` | Tablas, función de reputación y vista de evidencia para INDECOPI |
 | `n8n/` | Flujo para importar: avisos por WhatsApp y botones Sí/No |
 | `android/` | App Kotlin: filtro de llamadas, desvíos, personajes y ajustes |
