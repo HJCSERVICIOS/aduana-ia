@@ -48,3 +48,30 @@ def test_espera_dos_segundos_tras_callarse(monkeypatch):
 
     dur = asyncio.run(caso())
     assert 0.15 < dur < 1.0
+
+
+def test_guion_termina_antes_de_59_s(monkeypatch):
+    """Sin que nadie hable, la risa final termina antes del tiempo que queda."""
+    import time as _t
+    reloj = {"t": 1000.0}
+    monkeypatch.setattr(abuelos.time, "monotonic", lambda: reloj["t"])
+
+    async def dormir(seg):
+        reloj["t"] += max(seg, 0.02)
+    monkeypatch.setattr(abuelos.asyncio, "sleep", dormir)
+    a = Abuelitos(duracion=50)
+    dichos = []
+
+    async def push(frame, direction=None):
+        pass
+    a.push_frame = push
+    orig = a._decir
+
+    async def decir(nombre, cortable=True):
+        dichos.append(nombre)
+        reloj["t"] += abuelos.duracion(nombre)
+        return True
+    a._decir = decir
+    asyncio.run(a._guion())
+    assert dichos[-1].startswith("risa-final")
+    assert reloj["t"] - 1000.0 <= 50.5
