@@ -64,6 +64,9 @@ class DetectorEmergencia(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+FIN_CONFIG_S = 60   # tiempo para leer el resumen y despedirse antes de colgar
+
+
 class SesionSecretaria:
     def __init__(self, cfg: Config, libreta, avisos: Avisos):
         self.cfg, self.libreta, self.avisos = cfg, libreta, avisos
@@ -448,6 +451,8 @@ class SesionSecretaria:
         texto = configuracion.resumen(self.ficha)
         await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
         await p.result_callback({"leer": texto})
+        # Terminó el cuestionario: la central cuelga sola aunque ella olvide llamar a colgar (Héctor 19-dic)
+        self._tarea(self.terminar(demora=FIN_CONFIG_S))
 
     async def h_colgar(self, p: FunctionCallParams):
         await p.result_callback({"estado": "colgando"})

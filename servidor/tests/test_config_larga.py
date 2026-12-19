@@ -7,9 +7,9 @@ from secretaria.modelos import Ficha
 
 
 def test_config_dura_hasta_30_min():
-    assert configuracion.MAX_SEGUNDOS >= 1800
+    assert configuracion.MAX_SEGUNDOS == 1200
     conf = open("asterisk/extensions.conf", encoding="utf-8").read()
-    assert "S(1820)" in conf
+    assert "S(1220)" in conf
 
 
 def test_retomar_configuracion():

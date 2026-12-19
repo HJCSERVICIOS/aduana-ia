@@ -221,7 +221,7 @@ def decir_horario(ficha: Ficha) -> str:
 
 
 POR_CLAVE = {h.clave: h for h in HABILIDADES}
-MAX_SEGUNDOS = 1800  # la configuración dura hasta 30 min (pasa de 10, Héctor 19-dic) y es lo único que no se cobra
+MAX_SEGUNDOS = 1200  # tope de seguridad 20 min (Héctor 19-dic: una simple dura ~11 min; termina al acabar el guion) y es lo único que no se cobra
 
 
 def activar(ficha: Ficha, clave: str, si: bool, hora: str = "") -> str:
