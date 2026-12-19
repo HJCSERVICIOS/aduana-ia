@@ -593,7 +593,9 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
             # Si Google cierra la conexión (~10 min), pipecat reconecta con el «handle» de reanudación.
             context_window_compression=ContextWindowCompressionParams(enabled=True),
         ),
-        inference_on_context_initialization=False,
+        # True: el primer mensaje con run_llm («Saluda ahora») hace hablar a la IA. Con False el saludo
+        # quedaba en el contexto sin respuesta y solo hablaba cuando quien llama decía algo (robot 19-dic).
+        inference_on_context_initialization=True,
     )
     contexto = LLMContext(tools=_esquemas(sesion))
     agregadores = LLMContextAggregatorPair(contexto)
