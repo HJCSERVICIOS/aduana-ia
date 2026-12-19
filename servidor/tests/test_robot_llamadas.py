@@ -30,7 +30,7 @@ def test_mide_respuesta_y_encima(tmp_path):
 def test_dialplan_robot_existe():
     conf = (Path(__file__).resolve().parents[1] / "asterisk/extensions.conf").read_text(encoding="utf-8")
     for esc in ("normal", "hablador", "mudo", "cuelga", "interrumpe", "recado", "cita"):
-        assert f"exten => {esc},10," in conf
+        assert f"exten => {esc},1," in conf
     sonidos = Path(__file__).resolve().parents[1] / "sonidos/robot"
     import re
     for s in set(re.findall(r"aduana/robot/(\w+)", conf)):
