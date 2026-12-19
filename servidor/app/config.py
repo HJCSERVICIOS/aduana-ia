@@ -79,7 +79,9 @@ class Config:
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
     # Abuelitos grabados con turnos de verdad (app/abuelos.py, extensión SIP «abuelos»).
-    abuelos_ranuras: int = int(os.getenv("ABUELOS_RANURAS", "1"))
+    # Llamadas de abuelitos a la vez (sin IA, casi no gastan). Si están todas ocupadas, Asterisk pone la
+    # escena grabada vieja que NO escucha (robot 19-dic: 4 de 160 llamadas). Subir con los clientes.
+    abuelos_ranuras: int = int(os.getenv("ABUELOS_RANURAS", "4"))
     # Interfaz de red del motor SIP. Vacío = la que elija el sistema (en el VPS sale con la
     # IP pública; pjsip.conf la acepta para bot/secretaria). "lo" NO sirve: baresip no registra.
     sip_interfaz: str = os.getenv("SIP_INTERFAZ", "")
