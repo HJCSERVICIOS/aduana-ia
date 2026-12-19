@@ -26,6 +26,7 @@ _TEMAS: tuple[tuple[str, str], ...] = (
     (r"agenda (del dia|de la manana|diaria)|agenda de las", "agenda_manana"),
     (r"resumen", "resumen_noche"),
     (r"recordatorios? de (mis )?llamadas|avisos? antes|aviso de (mis )?llamadas", "recordatorios"),
+    (r"\bfotos?\b|documentos?|recetas?|facturas?|recibos?|citacion", "leer_documentos"),
     (r"\bcitas?\b|reunion|sesion|agenda", "citas"),
     (r"recado", "recados"),
     (r"audio|al instante|aviso inmediato|avisos inmediatos", "aviso_inmediato"),

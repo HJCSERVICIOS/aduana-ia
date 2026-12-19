@@ -157,6 +157,7 @@ REPREGUNTA = {
     "citas": "Se lo explico otra vez: yo manejo su agenda y necesito sus órdenes. Cuando alguien me pida {una}, "
              "¿la reservo yo o se la consulto a usted primero?",
     "enviar_mensajes": "¿Está de acuerdo, sí o no?",
+    "leer_documentos": "¿Activo la lectura de sus fotos, sí o no?",
     "filtro": "¿Las cuelgo automáticamente o las mando al buzón de voz?",
     "bancos": "¿Les pregunto el motivo para su resumen, o las corto?",
     "seguros": "¿Les aplico la misma regla que a los bancos?",

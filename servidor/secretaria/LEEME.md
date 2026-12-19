@@ -370,3 +370,36 @@ la hay (Raúl, Pablo, Jorge…) o la misma voz más grave.
   especialidad y `anotar_pago` con mes.
 - Pendiente en la central: el buzón de verdad debe transcribir el mensaje al colgar (faster-whisper) para
   detectar emergencias y anotar el recado; hoy eso solo está en el simulador.
+
+## Leer fotos de recetas, facturas y citaciones (Héctor 19-dic-2026)
+
+`documentos.py`. El jefe manda por WhatsApp la foto de una receta, una factura o recibo, o una citación, y
+ella la anota. Viene **apagada**: se activa en la configuración («Activo la función para leer las fotos de sus
+recetas, facturas y citaciones…, ¿está de acuerdo?»), escribiendo «activa leer fotos», o con «sí» cuando
+manda una foto y ella se lo ofrece.
+
+- n8n manda **toda** foto del jefe a `POST /secretaria/documento?celular=…` (cuerpo = imagen). Si es una
+  captura de Yape sigue el camino de siempre (`/yape/captura` sigue existiendo).
+- Ella contesta lo que leyó y «¿Está bien?». Con «sí» se guarda; cualquier otra cosa es una corrección
+  («el monto es 150», «vence el 28», «es en Av. Arequipa 123», «todos los meses»). Si falta la dirección de
+  una citación o la fecha de un pago, la pide.
+  - Factura/recibo → recordatorio un día antes del vencimiento (y «todos los meses» → `pagos_mes`).
+  - Citación → «ir» con día, hora y dirección (aviso una hora antes).
+  - Receta → nota con los medicamentos y, si trae, el control. Sin consejos médicos.
+  - Otra cosa → nota en la agenda de hoy.
+- Descuenta 10 s por foto leída.
+- Privacidad (Ley 29733, recetas = datos de salud): la foto solo vive en memoria y no se escribe en disco
+  ni en los registros (solo «documento leído con X en N s → tipo»); lo que espera el «sí» vive en memoria
+  24 h; en el `.ics` una receta sale como «💊 Medicamentos (detalle en su WhatsApp)». Usar la API de Gemini
+  **de pago** (la gratuita puede usar los datos para entrenar).
+
+Cómo se lee (`SECRETARIA_LECTOR_FOTOS`):
+- `gemini` (por defecto): la foto va directo a Gemini Flash-Lite, igual que la captura de Yape.
+- `paddle`: PaddleOCR (Apache 2.0, PP-OCRv5 mobile) saca el texto en el servidor y Gemini solo lo ordena.
+  Instalar aparte: `pip install -r requirements-ocr.txt` (~1,3 GB). `SECRETARIA_OCR_HILOS=2`.
+
+Medido el 19-dic con `python -m herramientas.medir_fotos` (15 fotos inventadas, limitado a 2 núcleos):
+PaddleOCR tarda ~3 s por foto (1,5 s la primera carga), usa ~1,1 GB de RAM y leyó 45 de 45 datos clave,
+incluso con fotos borrosas y chuecas. Ojo: la letra a mano de esas pruebas es de fuentes de computadora,
+mucho más clara que la de un médico de verdad. Gemini falta medirlo con la clave real:
+`GOOGLE_API_KEY=… taskset -c 0,1 python -m herramientas.medir_fotos --gemini` en la VPS.
