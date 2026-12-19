@@ -98,7 +98,10 @@ def medir(base: Path) -> dict | None:
     oye, dice = Path(f"{base}-oye.wav"), Path(f"{base}-dice.wav")
     if not oye.exists() or not dice.exists():
         return None
-    central, robot = niveles(oye), niveles(dice)
+    try:
+        central, robot = niveles(oye), niveles(dice)
+    except (wave.Error, EOFError):      # todavía se está grabando
+        return None
     n = max(len(central), len(robot))
     central += [False] * (n - len(central))
     robot += [False] * (n - len(robot))
