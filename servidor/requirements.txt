@@ -6,3 +6,4 @@ python-dotenv>=1.0
 loguru>=0.7
 pillow>=11
 qrcode>=8
+cryptography>=42        # Apache-2.0/BSD: cifrar el token de Google Calendar

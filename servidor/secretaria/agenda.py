@@ -1,8 +1,8 @@
 """Agenda: horarios libres y reserva de citas.
 
 La secretaria solo ofrece horas dentro del horario de la ficha y que no choquen
-con citas ya tomadas. En producción las citas también se copian al Google
-Calendar del profesional (AgendaGoogle, pendiente: necesita su permiso OAuth).
+con citas ya tomadas NI con lo que el profesional tiene ocupado en su Google Calendar
+(si lo conectó: google_calendar.py). Cada cita reservada se copia a su Google Calendar.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from . import google_calendar
 from .modelos import Cita, Ficha
 
 LIMA = ZoneInfo("America/Lima")
@@ -35,6 +36,7 @@ async def horarios_libres(libreta, ficha: Ficha, desde: datetime, dias: int = 7,
     """Las primeras `maximo` horas libres en los próximos `dias` días."""
     inicio = datetime.combine(desde.date(), datetime.min.time(), LIMA)
     ocupadas = await libreta.citas_entre(ficha.cliente_id, inicio, inicio + timedelta(days=dias))
+    ocupadas += await google_calendar.ocupado(ficha, inicio, inicio + timedelta(days=dias))
     libres: list[datetime] = []
     for i in range(dias):
         libres += huecos_del_dia(ficha, (inicio + timedelta(days=i)).date(), ocupadas, desde)
@@ -44,16 +46,19 @@ async def horarios_libres(libreta, ficha: Ficha, desde: datetime, dias: int = 7,
 
 
 async def reservar(libreta, ficha: Ficha, inicio: datetime, nombre: str, telefono: str = "",
-                   motivo: str = "", ahora: datetime | None = None) -> Cita | None:
-    """Reserva si la hora sigue libre. None si ya no está disponible."""
+                   motivo: str = "", ahora: datetime | None = None, por_confirmar: bool = False) -> Cita | None:
+    """Reserva si la hora sigue libre (también en su Google Calendar). None si ya no está disponible."""
     ahora = ahora or datetime.now(LIMA)
     inicio = inicio if inicio.tzinfo else inicio.replace(tzinfo=LIMA)
     ocupadas = await libreta.citas_entre(ficha.cliente_id, inicio - timedelta(days=1), inicio + timedelta(days=1))
+    ocupadas += await google_calendar.ocupado(ficha, inicio - timedelta(hours=2), inicio + timedelta(hours=2))
     if inicio not in huecos_del_dia(ficha, inicio.date(), ocupadas, ahora):
         return None
     cita = Cita(ficha.cliente_id, inicio, inicio + timedelta(minutes=ficha.minutos_por_cita),
                 nombre=nombre, telefono=telefono, motivo=motivo)
-    return await libreta.guardar_cita(cita)
+    cita = await libreta.guardar_cita(cita)
+    await google_calendar.poner_cita(ficha, cita, por_confirmar)
+    return cita
 
 
 def decir_reloj(t: datetime) -> str:

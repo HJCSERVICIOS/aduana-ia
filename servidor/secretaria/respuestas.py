@@ -20,7 +20,7 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import minutos
 from .aviso_voz import vocativo
@@ -331,7 +331,7 @@ async def pedir_cita(lib, avisos, f: Ficha, nombre: str, numero: str, inicio: da
     Devuelve (cita o None si la hora no está libre, lo que se le dice a quien llama)."""
     from . import agenda
     from .modelos import una_cita
-    cita = await agenda.reservar(lib, f, inicio, nombre, numero, motivo, ahora)
+    cita = await agenda.reservar(lib, f, inicio, nombre, numero, motivo, ahora, por_confirmar=f.agendar != "sola")
     if not cita:
         return None, "Esa hora ya no está libre. ¿Le busco otra?"
     cuando = agenda.decir_hora(cita.inicio)
@@ -384,6 +384,7 @@ async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict
     if _SI_CITA.match(t):
         f.por_confirmar.pop(0)
         from . import agenda
+        await _google_confirmada(lib, f, p)
         cual = una_cita(f).split()[1]
         inicio = datetime.fromisoformat(p["inicio"])
         dicho = f"Su {cual} del {agenda.decir_hora(inicio)} está confirmada."
@@ -404,6 +405,8 @@ async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict
     if _NO_CITA.match(t):
         f.por_confirmar.pop(0)
         await lib.borrar_cita(f.cliente_id, p["cita_id"])
+        from . import google_calendar
+        await google_calendar.quitar_cita(f, p["cita_id"])
         f.por_responder.append({"nombre": p["nombre"], "numero": p["numero"], "mensaje": "pidió " + una_cita(f),
                                 "fecha": p["fecha"], "respuesta": ""})
         await lib.guardar_ficha(f)
@@ -412,6 +415,18 @@ async def _confirmar(lib, avisos, f: Ficha, texto: str, ahora: datetime) -> dict
         await minutos.cobrar_lectura(lib, f, r, ahora, "pregunta de su secretaria")
         return {"respuesta": r, "voz": r}
     return None
+
+
+async def _google_confirmada(lib, f: Ficha, p: dict):
+    """Confirmada: en su Google Calendar se quita el «(por confirmar)»."""
+    from . import google_calendar
+    if not google_calendar.conectado(f):
+        return
+    inicio = datetime.fromisoformat(p["inicio"])
+    cita = next((c for c in await lib.citas_entre(f.cliente_id, inicio, inicio + timedelta(minutes=1))
+                 if str(c.id) == str(p["cita_id"])), None)
+    if cita:
+        await google_calendar.poner_cita(f, cita, por_confirmar=False)
 
 
 # Héctor 22:26: "súper pendiente": con la ventana abierta, cada hora y media le pregunta cómo va.

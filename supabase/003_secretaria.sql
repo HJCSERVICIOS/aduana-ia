@@ -157,6 +157,13 @@ alter table public.secretaria_clientes add column if not exists ultimo_cobro tex
 alter table public.secretaria_clientes add column if not exists ultimo_pago jsonb not null default '{}'::jsonb;
 -- Nombre de su secretaria («Laura»): la app la despierta con «Secretaria Laura» (19-dic)
 alter table public.secretaria_clientes add column if not exists nombre_asistente text default '';
+-- Aprender de la web del negocio (web_negocio.py) y Google Calendar (google_calendar.py), 19-dic.
+-- google_token va CIFRADO por el servidor (Fernet, SECRETARIA_CLAVE_GOOGLE); la tabla ya está cerrada a anon.
+alter table public.secretaria_clientes add column if not exists aprendido_web jsonb not null default '{}'::jsonb;
+alter table public.secretaria_clientes add column if not exists web_pendiente jsonb not null default '{}'::jsonb;
+alter table public.secretaria_clientes add column if not exists google_token text default '';
+alter table public.secretaria_clientes add column if not exists google_calendario text default 'primary';
+alter table public.secretaria_clientes add column if not exists google_desde text default '';
 -- Una sola prueba gratis por doctor (nombre + DNI).
 create unique index if not exists secretaria_clientes_dni on public.secretaria_clientes (dni) where dni <> '';
 
