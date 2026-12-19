@@ -52,8 +52,9 @@ class Medicion:
 
 @dataclass
 class Decision:
-    accion: str  # pasar | colgar | ia | grabado
+    accion: str  # pasar | colgar | ia | grabado (+ secretaria | buzon, ver secretaria/ruteo.py)
     motivo: str
+    spam: bool = False  # el portero lo reconoció como spam (lo usa la Secretaria VIP)
 
 
 def decidir(numero: str, medicion: Medicion, *, emergencias: list[str], lista_blanca: list[str],
@@ -70,8 +71,8 @@ def decidir(numero: str, medicion: Medicion, *, emergencias: list[str], lista_bl
     spam = (numero and numero in lista_negra) or reportes_spam >= REPORTES_SPAM_TROLEO
     if spam:
         if troleos_mes >= tope:
-            return Decision("grabado", f"spam conocido y tope de {tope} troleos IA alcanzado")
-        return Decision("ia", "spam conocido: troleo con IA")
+            return Decision("grabado", f"spam conocido y tope de {tope} troleos IA alcanzado", spam=True)
+        return Decision("ia", "spam conocido: troleo con IA", spam=True)
     return Decision("ia", "persona que habla enseguida: recepción")
 
 

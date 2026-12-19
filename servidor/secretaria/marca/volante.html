@@ -1,0 +1,63 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box} body{margin:0;font-family:"DejaVu Sans",sans-serif}
+#f{width:1080px;height:1920px;background:linear-gradient(160deg,#8e2ba3,#4a145a);color:#fff;padding:70px 70px;position:relative;overflow:hidden}
+.burbuja{position:absolute;border-radius:50%;background:#00cdbe;opacity:.13}
+.av{display:flex;justify-content:center} .av svg{border:10px solid #fff;border-radius:50%}
+h1{font-size:96px;text-align:center;margin:30px 0 0;letter-spacing:1px} h1 span{color:#00cdbe}
+.sub{font-size:44px;text-align:center;margin:18px 40px 40px;line-height:1.25}
+.lista{background:#fff;color:#3a1747;border-radius:36px;padding:34px 44px;font-size:36px;line-height:1.35}
+.lista div{margin:14px 0;display:flex;gap:22px} .lista b{color:#742284} .ic{flex:0 0 56px;text-align:center}
+.prueba{margin:44px auto 0;text-align:center;background:#00cdbe;color:#2b0f35;border-radius:60px;padding:26px 30px;font-size:46px;font-weight:bold;width:88%}
+.pie{text-align:center;font-size:32px;margin-top:34px;opacity:.95}
+</style></head><body><div id="f">
+<div class="burbuja" style="width:520px;height:520px;right:-180px;top:-160px"></div>
+<div class="burbuja" style="width:380px;height:380px;left:-150px;bottom:180px;opacity:.08;background:#fff"></div>
+<div class="av"><svg id="a" xmlns="http://www.w3.org/2000/svg" width="420" height="420" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="fondo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8e2ba3"/><stop offset="1" stop-color="#4a145a"/></linearGradient>
+    <linearGradient id="blusa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e9e1ef"/></linearGradient>
+    <clipPath id="circ"><circle cx="300" cy="300" r="300"/></clipPath>
+  </defs>
+  <g clip-path="url(#circ)">
+    <rect width="420" height="420" fill="url(#fondo)"/>
+    <circle cx="470" cy="120" r="140" fill="#00cdbe" opacity=".18"/>
+    <circle cx="90" cy="520" r="120" fill="#ffffff" opacity=".06"/>
+    <!-- cabello atrás -->
+    <path d="M178 290 C170 170 240 118 305 118 C385 118 438 178 425 300 C420 360 440 400 455 430 L150 430 C168 395 182 350 178 290Z" fill="#2b1631"/>
+    <!-- cuello -->
+    <path d="M268 360 h64 v62 c0 18 -64 18 -64 0z" fill="#d9a07f"/>
+    <!-- saco y blusa -->
+    <path d="M110 600 C120 470 200 425 300 425 C400 425 480 470 490 600Z" fill="#2d1a3a"/>
+    <path d="M250 430 L300 520 L350 430 C335 424 318 421 300 421 C282 421 265 424 250 430Z" fill="url(#blusa)"/>
+    <path d="M300 520 L282 470 L300 452 L318 470Z" fill="#00cdbe"/>
+    <!-- cara -->
+    <ellipse cx="300" cy="275" rx="96" ry="112" fill="#e8b48f"/>
+    <!-- flequillo y peinado -->
+    <path d="M204 262 C200 175 260 140 310 142 C370 144 404 190 398 258 C372 210 330 196 296 196 C262 196 226 214 204 262Z" fill="#2b1631"/>
+    <circle cx="300" cy="140" r="44" fill="#2b1631"/>
+    <!-- ojos -->
+    <path d="M250 282 q14 -12 28 0" stroke="#2b1631" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <path d="M322 282 q14 -12 28 0" stroke="#2b1631" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <!-- mejillas y sonrisa -->
+    <circle cx="245" cy="318" r="16" fill="#f08aa0" opacity=".45"/><circle cx="355" cy="318" r="16" fill="#f08aa0" opacity=".45"/>
+    <path d="M268 330 q32 30 64 0" stroke="#8a2a3c" stroke-width="7" fill="none" stroke-linecap="round"/>
+    <!-- audífono con micrófono -->
+    <path d="M196 270 C196 168 404 168 404 270" stroke="#00cdbe" stroke-width="14" fill="none" stroke-linecap="round"/>
+    <rect x="178" y="250" width="34" height="62" rx="16" fill="#00cdbe"/>
+    <rect x="388" y="250" width="34" height="62" rx="16" fill="#00cdbe"/>
+    <path d="M198 306 C200 352 232 372 268 368" stroke="#00cdbe" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <circle cx="272" cy="367" r="11" fill="#00cdbe"/>
+  </g>
+</svg></div>
+<h1>Secretaria <span>VIP</span></h1>
+<div class="sub">Su secretaria personal contesta cuando usted no puede.<br>En español, con su nombre y su profesión.</div>
+<div class="lista">
+<div><span class="ic">📞</span><span><b>Contesta sus llamadas</b> cuando está en consulta, en obra o sin señal.</span></div>
+<div><span class="ic">📝</span><span><b>Toma recados</b> y entrega los suyos: «Si llama la señora Carmen, dígale que…».</span></div>
+<div><span class="ic">🚨</span><span><b>Emergencias:</b> si alguien dice «emergencia», se la pasa al instante.</span></div>
+<div><span class="ic">⏰</span><span><b>Le recuerda</b> sus llamadas y salidas, y le manda su agenda y su resumen por WhatsApp.</span></div>
+<div><span class="ic">🎙️</span><span><b>Se configura conversando</b>, sin apps ni formularios.</span></div>
+</div>
+<div class="prueba">Pruébela gratis 7 días</div>
+<div class="pie">Planes desde S/59,90 al mes · Pago por Yape</div>
+</div></body></html>

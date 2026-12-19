@@ -18,12 +18,21 @@ Te llaman
                └─ n8n → WhatsApp (avisos, botones, resúmenes) · Supabase (reputación, grabaciones)
 ```
 
+## Secretaria VIP (otro producto, mismo motor)
+
+`servidor/secretaria/` es la secretaria virtual para profesionales: contesta, agenda citas,
+toma mensajes y da recados por contacto. Usa el mismo Asterisk y el mismo portero: el portero
+cuelga a los robots antes de que gasten minutos, y a las personas reales de un cliente con
+Secretaria se las pasa a ella. Detalles en `servidor/secretaria/LEEME.md`. Apagada por defecto
+(`SECRETARIA_RANURAS=0`).
+
 ## Qué hay en cada carpeta
 
 | Carpeta | Qué es |
 |---|---|
 | `servidor/` | Bot de voz en Python: puntaje, personajes, Sala de Espera, grabación, API |
 | `servidor/asterisk/` | Configuración de la central: troncal, extensión del bot, transferencia |
+| `servidor/secretaria/` | Secretaria VIP: recados, agenda, minutos, cruce con el portero |
 | `supabase/` | Tablas, función de reputación y vista de evidencia para INDECOPI |
 | `n8n/` | Flujo para importar: avisos por WhatsApp y botones Sí/No |
 | `android/` | App Kotlin: filtro de llamadas, desvíos, personajes y ajustes |
@@ -50,10 +59,11 @@ Dos niveles de picardía: **Familiar** o **Criollo** (doble sentido leve, siempr
 ### Servidor (VPS)
 ```bash
 cd servidor
-cp .env.example .env          # llenar claves
-# editar asterisk/pjsip.conf y extensions.conf (todo lo que está entre <...>)
+cp .env.example .env          # llenar claves (troncal, números, IP pública)
+python3 herramientas/armar_asterisk.py   # llena las plantillas de asterisk/ con el .env
 docker compose up -d --build        # agrega --profile caddy si el VPS no tiene proxy web
 ```
+- **Claves fuera de GitHub:** `asterisk/*.conf` son plantillas con huecos `<...>`. `armar_asterisk.py` los llena con el `.env` y deja el resultado en `asterisk/generado/` (ignorado por git; carpeta solo para root). Con `--revisar` solo dice qué falta, sin mostrar claves. Cada vez que cambies el `.env`, vuelve a correrlo y reinicia Asterisk.
 - **Blindaje (día 1, antes de conectar la troncal):** `IP_TRONCAL=<ip del proveedor> bash seguridad/instalar.sh` (primero en modo prueba; luego con `APLICAR=si`). Mantiene abiertos los puertos que ya usan otros proyectos del VPS, abre 5060/UDP y 10000–10200/UDP **solo para la troncal**, deja el 8080 cerrado, instala Fail2Ban y el bouncer de CrowdSec. CrowdSec corre en el `docker compose` y lee `logs/asterisk/security`.
 - **VPS compartido:** Aduana puede convivir con otros proyectos en el mismo VPS. Sus contenedores son propios y no tocan los de los demás. Antes de levantarla, revisa que nada más use 5060/UDP, 10000–10200/UDP ni 8080 (`ss -tulnp`).
 - La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
