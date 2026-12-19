@@ -144,6 +144,27 @@ def armar_escena(tema: str = "", rnd: random.Random | None = None, escenas: int 
     return lista
 
 
+# Biblioteca YA GRABADA (voces aprobadas por Héctor, ElevenLabs): sonidos/f01..f40
+# (locuras), j01a/j01b..j40a/j40b (chiste: pregunta y remate) y risa-final-a/b/c
+# (la risa del final, al azar en cada llamada). Las escenas e*/i*/d* del guion
+# todavía no tienen audio, así que la llamada grabada se arma con estas.
+LOCURAS = [f"f{n:02d}" for n in range(1, 41)]
+CHISTES = [(f"j{n:02d}a", f"j{n:02d}b") for n in range(1, 41)]
+RISAS_FINALES = ["risa-final-a", "risa-final-b", "risa-final-c"]
+
+
+def armar_escena_grabada(rnd: random.Random | None = None, locuras: int = 4) -> list[str]:
+    """Llamada con los abuelitos grabados: locuras sueltas, un chiste y la risa final.
+    Todo al azar para que los bots no hallen patrón."""
+    r = rnd or random.Random()
+    elegidas = r.sample(LOCURAS, k=locuras)
+    pregunta, remate = r.choice(CHISTES)
+    pos = r.randint(1, locuras - 1)
+    lista = elegidas[:pos] + [PAUSA, pregunta, PAUSA, remate] + elegidas[pos:]
+    lista.append(r.choice(RISAS_FINALES))
+    return lista
+
+
 def para_playback(ids: list[str]) -> str:
     """Formato de Playback() de Asterisk: aduana/e101&aduana/e102..."""
     return "&".join(f"aduana/{i}" for i in ids)

@@ -26,7 +26,7 @@ from .correlacion import correlador
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
-from .portero import Medicion, armar_escena, contador_troleos, decidir, para_playback
+from .portero import Medicion, armar_escena_grabada, contador_troleos, decidir, para_playback
 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
@@ -144,7 +144,7 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
 async def escena(req: Request, tema: str = ""):
     """Lista de audios de los abuelitos para Playback()."""
     _solo_local(req)
-    return para_playback(armar_escena(tema))
+    return para_playback(armar_escena_grabada())
 
 
 @api.get("/ajustes")
