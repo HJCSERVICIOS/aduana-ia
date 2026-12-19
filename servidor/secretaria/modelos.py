@@ -196,7 +196,7 @@ class Cita:
     id: str = ""
 
 
-APAGADAS_POR_DEFECTO = {"responder_al_toque"}
+APAGADAS_POR_DEFECTO = {"responder_al_toque", "leer_documentos"}   # leer_documentos: Héctor 19-dic
 
 
 def una_cita(ficha: "Ficha") -> str:

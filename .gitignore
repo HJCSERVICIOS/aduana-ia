@@ -17,3 +17,4 @@ android/keystore.properties
 *.jks
 *.keystore
 android/secretaria/libs/
+servidor/herramientas/fuentes/

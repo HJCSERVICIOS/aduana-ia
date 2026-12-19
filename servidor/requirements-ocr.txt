@@ -1,0 +1,3 @@
+# Solo si SECRETARIA_LECTOR_FOTOS=paddle (leer fotos de documentos en el servidor). ~1,3 GB instalado.
+paddlepaddle==3.3.1
+paddleocr==3.8.0

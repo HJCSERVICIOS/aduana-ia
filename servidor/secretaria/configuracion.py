@@ -64,6 +64,10 @@ HABILIDADES: tuple[Habilidad, ...] = (
               "{lo} llama para {la_pichanga} de mañana, yo anoto el mensaje, le pregunto a usted qué quiere "
               "responderle y yo {misma} se lo hago saber. ¿Está de acuerdo?",
               "Mensajes a sus contactos personales", _marcar("enviar_mensajes")),
+    Habilidad("leer_documentos", "Activo la función para leer las fotos de sus recetas, facturas y citaciones que "
+              "me mande por WhatsApp: yo las anoto en su agenda y le recuerdo sus pagos un día antes. La foto no la "
+              "guardo: apenas la leo, la borro. ¿Está de acuerdo?",
+              "Leer las fotos de sus recetas, facturas y citaciones y anotarlas", _marcar("leer_documentos")),
     Habilidad("filtro", "Para evitar interrupciones, puedo bloquear las llamadas de bots de cobranza, call centers, "
               "spam y ventas. Cuando detecte una, ¿le parece bien que cuelgue automáticamente o prefiere que la mande "
               "al buzón de voz?", "Bloquear bots de cobranza, call centers, spam y ventas", _marcar("filtro")),

@@ -31,6 +31,7 @@ from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
+NO_ES_YAPE = "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"
 MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
 TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
 
@@ -453,11 +454,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if len(hallados) != 1:
             return {"respuesta": "Recibí su captura. No encuentro su celular entre nuestros clientes; "
                                  "una persona la revisará y le escribirá."}
+        return await _captura(imagen, tipo, celular)
+
+    async def _captura(imagen: bytes, tipo: str, celular: str) -> dict:
         if not config.google_api_key:
             raise HTTPException(503, "Falta GOOGLE_API_KEY para leer la captura")
+        lib = libreta()
         y = await yape.leer_captura(config.google_api_key, imagen, tipo, voz.MODELO_TEXTO, datetime.now(LIMA))
         if not y:
-            return {"respuesta": "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"}
+            return {"respuesta": NO_ES_YAPE}
         y.celular = normalizar(celular)
         async with candado_pagos:
             await lib.guardar_yapeo(y)
@@ -465,6 +470,61 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if hechos:
             return {"respuesta": hechos[0]["al_doctor"]}
         return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
+
+    @r.post("/documento")
+    async def documento(req: Request, celular: str, x_token: str | None = Header(default=None)):
+        """n8n manda AQUÍ toda foto que el jefe envía por WhatsApp (cuerpo = imagen; Héctor 19-dic).
+
+        Captura de Yape → como siempre (/yape/captura). Receta, factura o citación → si activó la función,
+        ella la lee y contesta lo que entendió con «¿Está bien?» (aún no guarda nada); si no la activó, se lo
+        ofrece. La foto solo vive en memoria: nunca se guarda en disco ni en los registros (Ley 29733)."""
+        from . import documentos
+        autorizar(x_token)
+        tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
+        if tipo not in documentos.TIPOS_IMAGEN:
+            raise HTTPException(415, "Mande el documento como foto (JPG, PNG o WEBP)")
+        imagen = await req.body()
+        if not imagen or len(imagen) > documentos.MAX_IMAGEN:
+            raise HTTPException(413, "Foto vacía o muy grande")
+        lib = libreta()
+        hallados = cobro.identificar(await lib.todas_las_fichas(), celular=normalizar(celular))
+        if len(hallados) != 1:
+            return {"respuesta": "Recibí su foto. No encuentro su celular entre nuestros clientes; "
+                                 "una persona la revisará y le escribirá."}
+        ficha, ahora = hallados[0], datetime.now(LIMA)
+        if not ficha.activa(documentos.HABILIDAD):   # apagada: puede ser su Yape; si no, le ofrecemos activarla
+            r_ = await _captura(imagen, tipo, celular)
+            del imagen
+            if r_["respuesta"] == NO_ES_YAPE:
+                documentos.guardar_pendiente(estado, ficha.cliente_id, ahora)
+                return {"respuesta": documentos.OFERTA}
+            return r_
+        if not config.google_api_key:
+            raise HTTPException(503, "Falta GOOGLE_API_KEY para leer el documento")
+        doc = await documentos.leer(config.google_api_key, imagen, tipo, voz.MODELO_TEXTO, ahora.date())
+        if doc and doc.tipo == "yape":
+            r_ = await _captura(imagen, tipo, celular)
+            del imagen
+            return r_
+        del imagen
+        if not doc:
+            return {"respuesta": "No pude leer esa foto. ¿Me la manda de nuevo, derechita, con buena luz y sin "
+                                 "cortar los bordes?"}
+        texto = documentos.propuesta(doc, ahora.date())
+        documentos.guardar_pendiente(estado, ficha.cliente_id, ahora, doc)
+        _, avisar, seg = await minutos.cobrar_lectura(lib, ficha, texto, ahora, "lectura de una foto",
+                                                      segundos=documentos.SEGUNDOS_POR_FOTO)
+        if avisar:
+            s_ = await minutos.saldo(lib, ficha)
+            await avisos().enviar("secretaria_minutos", {
+                "cliente_id": ficha.cliente_id, "minutos_quedan": s_.queda_s // 60,
+                "texto": await minutos.mensaje_minutos_bajos(lib, ficha, s_, aviso_voz.vocativo(ficha))})
+        return {"respuesta": texto, "segundos": seg}
+
+    async def _documento_pendiente(ficha: Ficha, texto: str, ahora: datetime) -> dict | None:
+        from . import documentos
+        return await documentos.responder(libreta(), avisos(), ficha, texto, ahora, estado,
+                                          config.google_api_key or "", voz.MODELO_TEXTO)
 
     async def _conciliar() -> list[dict]:
         """Cruza cada captura pendiente con un aviso de Yape. Lo que calza se activa solo; lo demás espera."""
@@ -574,6 +634,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                       "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
             agenda_txt = await agenda_de_hoy(lib, ficha, ahora.date()) if ficha.activa("agenda_manana") else ""
             return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
+        # ¿Contesta a «¿Está bien?» de la foto que mandó, o a «¿la activo?»? (antes que el «sí» de la tarjeta)
+        r_ = await _documento_pendiente(ficha, m.texto[:MAX_TEXTO], ahora)
+        if r_:
+            return r_
+        from . import documentos
+        dicho = documentos.activar_por_texto(ficha, m.texto[:MAX_TEXTO])
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         from . import respuestas
         r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
         if r_:   # la dirección de la cita que le pidió la secretaria: con eso le escribe a quien llamó
@@ -784,6 +853,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                     x.nombre = completo
         else:
             from . import cambios, consultas, respuestas
+            r_ = await _documento_pendiente(ficha, texto, ahora)   # «sí» / corrección a la foto, dicho por voz
+            if r_:
+                return {**r_, "voz": re.sub(r"[✅🧾📄💊💳•⚠️]\s*", "", r_["respuesta"]).replace("\n", " ")}
             dicho = await consultas.responder(lib, ficha, texto, ahora)
             if dicho:     # pregunta por sus llamadas: se la lee (y se cobra la lectura)
                 voz_ = re.sub(r"[📋•✅❌📝❗]\s*", "", dicho).replace("\n", " ")
