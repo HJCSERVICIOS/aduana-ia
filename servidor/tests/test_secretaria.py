@@ -1015,7 +1015,7 @@ def test_simulador_recorrido_completo():
         assert r["terminada"]
         textos = " ".join(x["texto"] for x in r["dialogo"])
         assert "Señora Ana Ríos, ¿es correcto su nombre?" in textos and "profesión libre" in textos
-        assert "me llamo Laura" in textos and "«Secretaria Laura»" in textos
+        assert "me llamo Laura" in textos and "decir «Secretaria» y su orden" in textos
         assert "Perfecto, anotado: ingeniera." in textos   # Héctor 23:34: el género lo da su nombre
         assert "¿Cuál es su especialidad?" in textos and "voz masculina o voz femenina" in textos
         assert "¿Me dice su nombre" not in textos and "reuniones" in textos and "No le paso la llamada" in textos
@@ -1639,7 +1639,7 @@ def test_asistente_hombre_o_mujer():
     cs.responder(c, f, "hombre, porque mi esposa es celosa")
     assert f.asistente == "m" and "su secretario" in c.dialogo[-1]["texto"] and "Carlos" in c.dialogo[-1]["texto"]
     cs.responder(c, f, "ponle Martín")
-    assert f.nombre_asistente == "Martín" and "«Secretario Martín»" in c.dialogo[-1]["texto"]
+    assert f.nombre_asistente == "Martín" and "decir «Secretario»" in c.dialogo[-1]["texto"]
     assert "profesión libre" in c.dialogo[-1]["texto"]
     assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
     f.profesional = "el ingeniero Pedro Pérez"

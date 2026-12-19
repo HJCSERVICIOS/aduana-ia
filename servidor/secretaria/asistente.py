@@ -84,9 +84,9 @@ def elegir(f: Ficha, quien: str) -> str:
 
 
 # ── Nombre de la secretaria y activación por voz (Héctor 18-dic 23:53 y 19-dic) ─────────────────────────────
-# Tras elegir mujer u hombre, el cliente le pone NOMBRE («Laura»). Ella lo usa al presentarse y es la palabra
-# para despertarla en la app: «Secretaria Laura, recuérdame llamar a Pedro a las 3». La app escucha con
-# sherpa-onnx (detector de voz Silero) + Whisper DENTRO del celular y busca «secretaria + nombre».
+# Tras elegir mujer u hombre, el cliente le pone NOMBRE («Laura») y ella lo usa al presentarse. En la app la
+# palabra clave es solo «secretaria» / «secretario» al inicio de la frase; el nombre es opcional (Héctor 19-dic).
+# La app escucha con Vosk (lista cerrada) y pasa la orden a texto con Whisper, todo DENTRO del celular.
 PREGUNTA_NOMBRE = "¿Qué nombre le quiere poner a su {secretaria}? Por ejemplo: {ejemplos}."
 EJEMPLOS_MUJER = "Laura, Carmen o Sofía"
 EJEMPLOS_HOMBRE = "Carlos, Martín o Andrés"
@@ -120,8 +120,8 @@ def nombre(f: Ficha) -> str:
 def poner_nombre(f: Ficha, n: str) -> str:
     """Guarda el nombre y devuelve lo que dice ella. La app de su celular toma el nombre nuevo sola."""
     f.nombre_asistente = n
-    return (f"{g(f, 'Encantada', 'Encantado')}: desde ahora me llamo {n}. En la app de su celular puede "
-            f"llamarme diciendo «{secretaria(f).capitalize()} {n}».")
+    return (f"{g(f, 'Encantada', 'Encantado')}: desde ahora me llamo {n}. En la app de su celular basta con "
+            f"decir «{secretaria(f).capitalize()}» y su orden.")
 
 
 def activacion(f: Ficha) -> dict:

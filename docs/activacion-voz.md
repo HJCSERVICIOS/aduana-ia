@@ -1,4 +1,8 @@
-# Activación por voz: «Secretaria + nombre»
+# Activación por voz: «Secretaria» (el nombre es opcional)
+
+**Héctor 19-dic 13:49: la palabra clave es «secretaria» (o «secretario»); el nombre es secundario.** Para no
+despertarse con «la secretaria del colegio llamó», la palabra tiene que ir **al inicio de lo que se dice después
+de una pausa** (se permite «oye», «a ver», «hola» antes). «Mi/su/la secretaria…» no la despierta.
 
 Decidido por Héctor el 19-dic-2026: **Vosk** para la activación (principal) y **Whisper** para la orden y de
 respaldo. Todo dentro del celular. Sirve para cualquier nombre sin entrenar nada.
@@ -11,15 +15,20 @@ respaldo. Todo dentro del celular. Sirve para cualquier nombre sin entrenar nada
 
 1. El cliente enciende la escucha en la app. Queda el aviso fijo **«Secretaria escuchando»** (Android 14 lo exige
    para usar el micrófono, y solo deja encenderlo con la app abierta; tras reiniciar el celular hay que abrir la app).
-2. **Vosk** (`Oreja.kt`, modelo pequeño español 0.42) escucha con una lista cerrada: la frase «secretaria laura»
-   + ~200 palabras parecidas y comunes para descartar trampas + confianza ≥ 0,9 (lo que salió de la prueba).
+2. **Vosk** (`Oreja.kt`, modelo pequeño español 0.42) escucha con una lista cerrada: «secretaria», «secretario»,
+   su nombre y ~200 palabras parecidas y comunes para descartar trampas + confianza ≥ 0,9. Se despierta si la
+   frase EMPIEZA con «secretaria».
 3. **sherpa-onnx (Silero VAD)** corta las frases; **Whisper** solo trabaja cuando Vosk la despertó:
    - Si la orden viene en la misma frase («Secretaria Laura, recuérdame…»), Whisper pasa esa frase a texto y se
      manda lo que va después del nombre.
    - Si solo la llama, suena un tono y la siguiente frase (hasta 8 s) es la orden.
-4. **Respaldo**: si Vosk no conoce el nombre (no está en `graph/words.txt` del modelo) o no carga, Whisper
-   transcribe cada frase y `Despertador.kt` busca «secretaria + nombre» por sonido (Whisper oye «Secretaria en la
-   hora» por «Secretaria Laura» o «Yeceña» por «Yesenia»).
+4. Si después de «secretaria» dice su nombre, se salta; el nombre se compara por sonido (Whisper oye «Secretaria
+   en la hora» por «Secretaria Laura» o «Yeceña» por «Yesenia»).
+5. **Respaldo**: si Vosk no carga, Whisper transcribe cada frase y `Despertador.kt` aplica la misma regla.
+
+Riesgo que queda: una frase que EMPIECE con «Secretaria…» hablando de otra cosa («Secretaria del colegio llamó»)
+sí la despierta. No es grave: ella lee lo que entendió y no hace nada sin orden clara. La prueba de 812 audios
+se hizo con «secretaria laura»; con la palabra sola hay que medir las falsas alarmas otra vez.
 5. Al servidor (`POST /app/orden`) va **solo el texto** de la orden, nunca el audio. El servidor la entiende igual
    que una orden por WhatsApp y ella contesta con la voz del celular y una notificación.
 

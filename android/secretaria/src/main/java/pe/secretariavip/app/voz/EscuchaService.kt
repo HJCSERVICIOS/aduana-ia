@@ -32,13 +32,14 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * «Secretaria Laura, recuérdame llamar a Pedro a las 3.»
+ * «Secretaria, recuérdame llamar a Pedro a las 3.» (o «Secretaria Laura, …»: el nombre es opcional)
  *
  * Servicio en primer plano con el aviso fijo «Secretaria escuchando» (Android 14 solo deja usar el micrófono
  * así, y solo si se enciende con la app abierta). Todo sin internet:
- * - PRINCIPAL: [Oreja] (Vosk, lista cerrada de palabras) decide si oyó «secretaria + nombre». Gasta poco.
- * - La orden la pasa a texto Whisper ([Oido]). Si Vosk no conoce el nombre (o no carga), Whisper hace todo y
- *   [Despertador] busca la frase en el texto (respaldo).
+ * - PRINCIPAL: [Oreja] (Vosk, lista cerrada de palabras) decide si la frase EMPIEZA con «secretaria»
+ *   (el nombre es opcional; Héctor 19-dic). Gasta poco.
+ * - La orden la pasa a texto Whisper ([Oido]). Si Vosk no carga, Whisper hace todo y [Despertador] busca
+ *   «secretaria» al inicio del texto (respaldo).
  * - Si la orden vino en la misma frase, la manda al servidor de una vez.
  * - Si solo la llamó, suena un tono y la SIGUIENTE frase (hasta 8 s) es la orden.
  * Al servidor (POST /app/orden) solo va el TEXTO de la orden, nunca el audio. Ella responde con su voz
@@ -74,6 +75,10 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
             c.getSharedPreferences("voz", Context.MODE_PRIVATE).edit()
                 .putString("palabra", palabra).putString("nombre", nombre).apply()
         }
+
+        fun palabraClave(c: Context): String =
+            (c.getSharedPreferences("voz", Context.MODE_PRIVATE).getString("palabra", "secretaria") ?: "secretaria")
+                .replaceFirstChar { it.uppercase() }
 
         fun frase(c: Context): String {
             val p = c.getSharedPreferences("voz", Context.MODE_PRIVATE)
@@ -166,9 +171,8 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
                     val nombre = p.getString("nombre", "") ?: ""
                     despertador = Despertador(palabra, nombre)
                     oreja?.cerrar()
-                    oreja = if (nombre.isNotBlank() && Oreja.conoce(this, clave)) {
-                        runCatching { Oreja(this, palabra, nombre) }.onFailure { Log.e(TAG, "Vosk no cargó", it) }.getOrNull()
-                    } else null
+                    oreja = runCatching { Oreja(this, palabra, nombre) }
+                        .onFailure { Log.e(TAG, "Vosk no cargó", it) }.getOrNull()
                     Log.i(TAG, if (oreja != null) "Activación con Vosk" else "Activación con Whisper (respaldo)")
                     claveDespertador = clave
                 }
@@ -286,7 +290,7 @@ class EscuchaService : Service(), TextToSpeech.OnInitListener {
         return NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_secretaria)
             .setContentTitle("Secretaria escuchando")
-            .setContentText("Diga «${frase(this).replaceFirstChar { it.uppercase() }}» y su orden. El audio no sale del celular.")
+            .setContentText("Diga «${palabraClave(this)}» y su orden. El audio no sale del celular.")
             .setOngoing(true)
             .setContentIntent(abrirApp())
             .addAction(0, "Apagar", apagar)

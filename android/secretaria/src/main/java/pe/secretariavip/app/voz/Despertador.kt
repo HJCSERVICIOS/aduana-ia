@@ -3,66 +3,65 @@ package pe.secretariavip.app.voz
 import java.text.Normalizer
 
 /**
- * Decide si una frase (ya pasada a texto por Whisper) es «secretaria + nombre» y separa la orden.
+ * Decide si una frase (ya pasada a texto) es para ella y separa la orden.
  *
- * Whisper dentro del celular se equivoca con los nombres: en las pruebas oyó «Secretaria en la hora» por
- * «Secretaria Laura» y «Secretaría de Yeceña» por «Secretaria Yesenia». Por eso se compara por SONIDO
- * (c/s/z, ll/y, b/v, sin h ni tildes) y se aceptan 1 o 2 letras distintas según lo largo del nombre.
+ * Héctor 19-dic: la palabra clave es «secretaria» (o «secretario»); el nombre es secundario, cada cliente le
+ * pone el que quiera. Para no despertarse con «la secretaria del colegio llamó», la palabra tiene que ir AL
+ * INICIO de la frase (se permite «oye», «hola», «a ver» antes). Si después viene su nombre, se salta.
+ *
+ * Whisper se equivoca con los nombres («Secretaria en la hora» por «Secretaria Laura», «Yeceña» por «Yesenia»):
+ * por eso el nombre se compara por SONIDO (c/s/z, ll/y, b/v, sin h ni tildes).
  * Sin Android: se prueba con JUnit (DespertadorTest).
  */
 class Despertador(palabra: String, nombre: String) {
-    /** null = no era para ella. orden = lo que dijo después del nombre ("" = solo la llamó). */
+    /** null = no era para ella. orden = lo que dijo después de «secretaria (nombre)» ("" = solo la llamó). */
     data class Llamado(val orden: String)
 
     private val palabraSonido = sonido(palabra.ifBlank { "secretaria" }).dropLast(1)  // «secretari»: a u o
     private val nombreSonido = sonido(nombre)
 
-    val listo: Boolean get() = nombreSonido.length >= 2
-
     fun revisar(texto: String): Llamado? {
-        if (!listo) return null
         val palabras = Regex("[\\p{L}\\p{N}]+").findAll(texto).toList()
-        for ((i, p) in palabras.withIndex()) {
-            val s = sonido(p.value)
-            if (s.length < palabraSonido.length - 1 || distancia(s.take(palabraSonido.length), palabraSonido) > 2) continue
+        var i = 0
+        while (i < palabras.size && i < 3 && sonido(palabras[i].value) in SALUDOS) i++
+        if (i >= palabras.size || !esClave(palabras[i].value)) return null
+        return Llamado(ordenDesde(texto, palabras, i))
+    }
+
+    /**
+     * Vosk ya confirmó que la llamaron; Whisper transcribió esa misma frase. Devuelve la orden aunque Whisper
+     * haya puesto algo antes («Y secretaria…»). "" = solo la llamó (o Whisper no la oyó: suena el tono).
+     */
+    fun ordenTrasLlamado(texto: String): String {
+        revisar(texto)?.let { return it.orden }
+        val palabras = Regex("[\\p{L}\\p{N}]+").findAll(texto).toList()
+        val i = palabras.indexOfFirst { esClave(it.value) }
+        return if (i < 0) "" else ordenDesde(texto, palabras, i)
+    }
+
+    private fun esClave(p: String): Boolean {
+        val s = sonido(p)
+        return s.length >= palabraSonido.length - 1 && s.length <= palabraSonido.length + 3 &&
+            distancia(s.take(palabraSonido.length), palabraSonido) <= 2
+    }
+
+    /** Lo que va después de la palabra clave (y del nombre, si lo dijo). */
+    private fun ordenDesde(texto: String, palabras: List<MatchResult>, i: Int): String {
+        var ultima = palabras[i]
+        val resto = palabras.drop(i + 1).take(4)
+        if (nombreSonido.length >= 2 && resto.isNotEmpty()) {
             // lo que viene después de «secretaria», junto y por sonido: «en la hora» → «enlaora»
-            val resto = palabras.drop(i + 1).take(4)
-            if (resto.isEmpty()) continue
             var junto = ""
             val finDePalabra = mutableListOf<Int>()   // dónde termina cada palabra dentro de «junto»
             for (r in resto) {
                 junto += sonido(r.value)
                 finDePalabra += junto.length
             }
-            val fin = buscarNombre(junto) ?: continue
-            // la orden empieza en la primera palabra que termina después del nombre
-            val k = finDePalabra.indexOfFirst { it >= fin }
-            val ultima = resto[k.coerceAtLeast(0)]
-            val orden = texto.substring(ultima.range.last + 1).trim().trimStart(',', '.', ';', ':', '!', '?', '¡', '¿', ' ')
-            return Llamado(orden.trim())
+            buscarNombre(junto)?.let { fin -> ultima = resto[finDePalabra.indexOfFirst { it >= fin }.coerceAtLeast(0)] }
         }
-        return null
-    }
-
-    /**
-     * Vosk ya confirmó que la llamaron; Whisper transcribió esa misma frase. Devuelve lo que dijo DESPUÉS del
-     * nombre (la orden), aunque Whisper haya entendido mal el nombre. "" = solo la llamó.
-     */
-    fun ordenTrasLlamado(texto: String): String {
-        revisar(texto)?.let { return it.orden }
-        val palabras = Regex("[\\p{L}\\p{N}]+").findAll(texto).toList()
-        val i = palabras.indexOfFirst {
-            val s = sonido(it.value)
-            s.length >= palabraSonido.length - 1 && distancia(s.take(palabraSonido.length), palabraSonido) <= 2
-        }
-        if (i < 0) return ""
-        val saltar = i + 1 + palabrasDelNombre
-        if (saltar >= palabras.size) return ""
-        return texto.substring(palabras[saltar - 1].range.last + 1).trim()
+        return texto.substring(ultima.range.last + 1).trim()
             .trimStart(',', '.', ';', ':', '!', '?', '¡', '¿', ' ').trim()
     }
-
-    private val palabrasDelNombre = nombre.split(" ").count { it.isNotBlank() }.coerceAtLeast(1)
 
     /** ¿El nombre está al principio de «junto» (saltando hasta 3 letras como «de», «en»)? Devuelve dónde acaba. */
     private fun buscarNombre(junto: String): Int? {
@@ -84,6 +83,9 @@ class Despertador(palabra: String, nombre: String) {
     }
 
     companion object {
+        /** Lo que se puede decir antes de «secretaria» (por sonido). «la», «mi», «su» NO: hablan DE ella. */
+        private val SALUDOS = setOf("oye", "oie", "oiga", "ola", "a", "ber", "ya", "bueno", "eh", "e", "mira", "ei", "ay", "ai")
+
         /** Cómo suena, sin tildes ni mayúsculas: «Yeceña» → «yesena», «Llanos» → «yanos», «Hugo» → «ugo». */
         fun sonido(t: String): String {
             var s = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD)

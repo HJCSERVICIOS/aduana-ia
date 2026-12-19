@@ -23,11 +23,27 @@ class DespertadorTest {
     @Test fun hablarDeOtraSecretariaNoLaDespierta() =
         assertNull(laura.revisar("La secretaria del colegio llamó a Laura ayer."))
 
-    @Test fun otroNombreNoLaDespierta() = assertNull(laura.revisar("secretaria Carmen ¿Quién me llamó hoy?"))
+    // Héctor 19-dic: la clave es «secretaria»; el nombre es secundario.
+    @Test fun otroNombreIgualLaDespierta() =
+        assertEquals("Carmen ¿Quién me llamó hoy?", laura.revisar("secretaria Carmen ¿Quién me llamó hoy?")?.orden)
+
+    @Test fun soloSecretariaConOrden() =
+        assertEquals("quién llamó hoy?", laura.revisar("Secretaria, ¿quién llamó hoy?")?.orden)
+
+    @Test fun hablarDeSuSecretariaNoLaDespierta() {
+        assertNull(laura.revisar("Mi secretaria es muy buena"))
+        assertNull(laura.revisar("Su secretaria me dijo que viniera"))
+        assertNull(laura.revisar("Ya hablé con la secretaria"))
+        assertNull(laura.revisar("La Secretaría de Salud mandó un oficio"))
+    }
+
+    @Test fun secretoNoEsSecretaria() = assertNull(laura.revisar("Secreto, no le digas a nadie"))
+
+    @Test fun aVerSecretaria() = assertEquals("anota esto", laura.revisar("A ver, secretaria, anota esto")?.orden)
 
     @Test fun sinSecretariaNoLaDespierta() = assertNull(laura.revisar("Laura, ¿ya llegó la señora Carmen?"))
 
-    @Test fun nombreSoloSinSecretariaNiNombre() = assertNull(laura.revisar("secretaria"))
+    @Test fun soloLaPalabra() = assertEquals("", laura.revisar("secretaria")?.orden)
 
     @Test fun yeseniaMalEscrito() {
         val y = Despertador("secretaria", "Yesenia")
@@ -43,7 +59,8 @@ class DespertadorTest {
         "quién llamó",
         Despertador("secretaria", "María José").revisar("secretaria maría josé quién llamó")?.orden)
 
-    @Test fun sinNombreConfiguradoNoEscucha() = assertNull(Despertador("secretaria", "").revisar("secretaria laura"))
+    @Test fun sinNombreConfiguradoIgualEscucha() =
+        assertEquals("laura anota", Despertador("secretaria", "").revisar("secretaria laura anota")?.orden)
 
     @Test fun sonido() {
         assertEquals("yesena", Despertador.sonido("Yeceña"))

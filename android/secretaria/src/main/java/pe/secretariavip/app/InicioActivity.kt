@@ -61,9 +61,9 @@ class InicioActivity : AppCompatActivity() {
 
     // ── Activación por voz ────────────────────────────────────────────────────────────────────────────────
     private fun pintarVoz() {
-        val frase = EscuchaService.frase(this).replaceFirstChar { it.uppercase() }
+        val clave = EscuchaService.palabraClave(this)
         if (EscuchaService.encendido) {
-            vozEstado.text = "🎙️ Le escucho. Diga «$frase» y su orden."
+            vozEstado.text = "🎙️ Le escucho. Diga «$clave» y su orden. Por ejemplo: «$clave, ¿quién me llamó hoy?»"
             vozBoton.text = "Apagar la escucha"
         } else {
             vozEstado.text = "Llámeme por mi nombre, sin tocar el celular."
@@ -108,10 +108,6 @@ class InicioActivity : AppCompatActivity() {
                 return@runOnUiThread
             }
             EscuchaService.guardarActivacion(this, a.optString("palabra", "secretaria"), a.optString("nombre"))
-            if (a.optString("nombre").isBlank()) {
-                pedirNombre(true)
-                return@runOnUiThread
-            }
             val lista = Modelos.leerLista(a.optJSONArray("modelos") ?: org.json.JSONArray())
             val faltan = Modelos.faltan(this, lista)
             val datosMoviles = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
@@ -151,7 +147,7 @@ class InicioActivity : AppCompatActivity() {
         val campo = EditText(this).apply { hint = "Laura"; inputType = InputType.TYPE_TEXT_FLAG_CAP_WORDS }
         AlertDialog.Builder(this)
             .setTitle("¿Qué nombre le pone a su secretaria?")
-            .setMessage("Me va a llamar así: «Secretaria Laura, recuérdame…».")
+            .setMessage("Así me presento. Para darme órdenes basta decir «Secretaria», con o sin mi nombre.")
             .setView(campo)
             .setPositiveButton("Guardar") { _, _ ->
                 val nombre = campo.text.toString().trim()

@@ -12,6 +12,10 @@ import java.text.Normalizer
  * Activación PRINCIPAL (decidido por Héctor el 19-dic tras la prueba): Vosk, modelo pequeño en español
  * (vosk-model-small-es-0.42, Apache 2.0), con una LISTA CERRADA de palabras.
  *
+ * La palabra clave es «secretaria» (o «secretario»); el nombre es secundario (Héctor 19-dic 13:49). Para no
+ * despertarse con «la secretaria del colegio», tiene que ser la PRIMERA palabra de lo que dijo después de una
+ * pausa (Vosk separa por pausas), con «oye», «a ver», «hola» permitidos antes.
+ *
  * Prueba con 812 audios: 97 % de aciertos en silencio, 87 % con ruido, 0,8 % de falsas alarmas y ninguna en
  * 45 min de conversación. Dos cosas que la prueba enseñó y aquí se respetan:
  * - La lista NO puede ser solo «secretaria laura» (se activaba con el 41 % de las trampas: «la secretaria
@@ -40,33 +44,21 @@ class Oreja(c: Context, palabra: String, nombre: String) {
         private fun llano(t: String) = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"), "").trim()
 
-        /** ¿Vosk conoce todas las palabras de la frase? Si no («Yuliana» rara), se usa Whisper de respaldo. */
-        fun conoce(c: Context, frase: String): Boolean {
-            val lista = File(Modelos.carpetaVosk(c), "graph/words.txt")
-            if (!lista.isFile) return true   // modelos sin lista: se confía
-            val buscadas = frase.split(" ").filter { it.isNotBlank() }.map { it.lowercase() }.toMutableSet()
-            lista.bufferedReader().useLines { lineas ->
-                for (l in lineas) {
-                    buscadas.remove(l.substringBefore(' '))
-                    if (buscadas.isEmpty()) return true
-                }
-            }
-            return buscadas.isEmpty()
-        }
+        private val ANTES = setOf("oye", "hola", "a", "ver", "ya", "bueno", "mire", "oiga")
 
-        fun gramatica(frase: String): String {
-            val propias = frase.split(" ").map { llano(it) }.toSet()
-            val resto = (PARECIDAS + COMUNES).filter { llano(it) !in propias || it == "secretaria" || it == "secretario" }
-            return JSONArray((listOf(frase) + resto.distinct() + "[unk]")).toString()
+        /** Lista cerrada: las dos palabras clave, su nombre (si Vosk lo conoce) y las parecidas para descartar. */
+        fun gramatica(nombre: String): String {
+            val propias = nombre.split(" ").filter { it.isNotBlank() }.map { llano(it) }
+            val lista = (listOf("secretaria", "secretario") + propias + PARECIDAS + COMUNES + ANTES).distinct()
+            return JSONArray(lista + "[unk]").toString()
         }
     }
 
-    private val frase = "$palabra $nombre".lowercase().trim()
-    private val palabrasFrase = frase.split(" ").filter { it.isNotBlank() }.map { llano(it) }
     private val modelo = Model(Modelos.carpetaVosk(c).absolutePath)
-    private val rec = Recognizer(modelo, Oido.MUESTREO.toFloat(), gramatica(frase)).apply { setWords(true) }
+    private val rec = Recognizer(modelo, Oido.MUESTREO.toFloat(), gramatica(nombre)).apply { setWords(true) }
+    private val clave = llano(palabra.ifBlank { "secretaria" }).dropLast(1)   // «secretari»: secretaria y secretario
 
-    /** Recibe audio crudo del micrófono. true = acaba de oír «secretaria + nombre» con confianza ≥ 0,9. */
+    /** Recibe audio crudo del micrófono. true = la frase que acaba de terminar EMPIEZA con «secretaria». */
     fun oyo(crudo: ShortArray, n: Int): Boolean {
         if (!rec.acceptWaveForm(crudo, n)) return false
         return revisar(rec.result)
@@ -74,14 +66,12 @@ class Oreja(c: Context, palabra: String, nombre: String) {
 
     private fun revisar(json: String): Boolean {
         val palabras = JSONObject(json).optJSONArray("result") ?: return false
-        val lista = (0 until palabras.length()).map { palabras.getJSONObject(it) }
-        val k = palabrasFrase.size
-        for (i in 0..lista.size - k) {
-            val tramo = lista.subList(i, i + k)
-            if (tramo.map { llano(it.optString("word")) } == palabrasFrase &&
-                tramo.all { it.optDouble("conf", 0.0) >= CONFIANZA }) return true
-        }
-        return false
+        var i = 0
+        while (i < palabras.length() && i < 3 && llano(palabras.getJSONObject(i).optString("word")) in ANTES) i++
+        if (i >= palabras.length()) return false
+        val w = palabras.getJSONObject(i)
+        val dicha = llano(w.optString("word"))
+        return (dicha == clave + "a" || dicha == clave + "o") && w.optDouble("conf", 0.0) >= CONFIANZA
     }
 
     fun cerrar() {
