@@ -18,3 +18,4 @@ android/secretaria/build/
 android/keystore.properties
 *.jks
 *.keystore
+android/secretaria/libs/

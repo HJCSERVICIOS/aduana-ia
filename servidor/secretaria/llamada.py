@@ -345,6 +345,19 @@ class SesionSecretaria:
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"decir": dicho, "nota": "la voz nueva se oye desde la próxima llamada"})
 
+    async def h_nombre_asistente(self, p: FunctionCallParams):
+        from . import asistente
+        if not self._es_jefe():
+            await p.result_callback({"error": "no autorizado"})
+            return
+        n = asistente.leer_nombre(p.arguments.get("nombre", ""))
+        if not n:
+            await p.result_callback({"error": "no entendí el nombre", "decir": asistente.pregunta_nombre(self.ficha)})
+            return
+        dicho = asistente.poner_nombre(self.ficha, n)
+        await self.libreta.guardar_ficha(self.ficha)
+        await p.result_callback({"decir": dicho})
+
     async def h_funcion(self, p: FunctionCallParams):
         """Lo que contestó a una función del guion (o «cambia la regla de los bancos: córtalos»)."""
         if not self._es_jefe():
@@ -474,6 +487,9 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
                                                               "('' si no tiene)"}}, [], handler=s.h_trato),
         FunctionSchema("elegir_asistente", "Solo con el jefe: ¿voz masculina o femenina para su asistente?", {
             "voz": {"type": "string", "enum": ["masculina", "femenina"]}}, ["voz"], handler=s.h_asistente),
+        FunctionSchema("nombre_asistente", "Solo con el jefe: el nombre que le pone a su secretaria (Laura, Carlos…).", {
+            "nombre": {"type": "string", "description": "Solo el nombre, 1 o 2 palabras"}}, ["nombre"],
+            handler=s.h_nombre_asistente),
         FunctionSchema("configurar_funcion", "Solo con el jefe: guarda lo que contestó a una función del guion, o un "
                        "cambio que pide («cambia la regla de los bancos»). Devuelve la frase corta que debes decir.", {
             "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE) + [

@@ -111,7 +111,7 @@ class _SinAvisos:
 # Lo único que se acepta al dar de alta una ficha por la API (lista blanca contra «mass assignment»).
 # Plan VIP, fechas de pago o de prueba, minutos, referidos... los pone SOLO el servidor.
 CAMPOS_ALTA = {"cliente_id", "negocio", "profesional", "saludo", "rubro", "profesion", "nombre", "tratamiento",
-               "genero", "asistente", "especialidad", "movil", "horario", "minutos_por_cita", "direccion",
+               "genero", "asistente", "nombre_asistente", "especialidad", "movil", "horario", "minutos_por_cita", "direccion",
                "datos_utiles", "preguntas", "web", "transferir", "vendedor", "dni", "plan",
                "modo_aviso", "configurada"}
 
@@ -829,12 +829,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         """El jefe le habla a su secretaria (botón o tarjeta «Darle órdenes»). Ella entiende, pregunta el
         apellido si falta o si hay varios con ese nombre, y le LEE todo lo que anotó (Héctor 15-dic: para
         que no diga después que no funciona). Esa lectura descuenta minutos."""
+        autorizar(x_token)
+        return await orden_del_jefe(await ficha_o_404(o.cliente_id), o.texto)
+
+    async def orden_del_jefe(ficha: Ficha, texto_dicho: str) -> dict:
+        """Lo mismo para el WhatsApp, el simulador y la app (activación «Secretaria + nombre»)."""
         from .ordenes import Orden
         from .ordenes_simples import interpretar as sin_ia
-        autorizar(x_token)
         lib = libreta()
-        ficha = await ficha_o_404(o.cliente_id)
         ahora = datetime.now(LIMA)
+        o = OrdenVoz(cliente_id=ficha.cliente_id, texto=texto_dicho)
         trato = aviso_voz.vocativo(ficha)
         texto = " ".join((o.texto or "").split())[:MAX_TEXTO]
         esperando = estado.setdefault("_falta_apellido", {})
@@ -899,6 +903,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 "cliente_id": ficha.cliente_id, "minutos_quedan": s.queda_s // 60,
                 "texto": await minutos.mensaje_minutos_bajos(lib, ficha, s, aviso_voz.vocativo(ficha))})
         return {"respuesta": lectura, "voz": lectura, "segundos": seg}
+
+    estado["orden_del_jefe"] = orden_del_jefe   # la usa la app (api_app.py: /app/orden)
 
     @r.post("/nota-voz")
     async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):

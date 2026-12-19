@@ -4,6 +4,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Para instalar sus propias actualizaciones (ya que no estamos en Play Store) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Activación por voz «Secretaria + nombre» (sherpa-onnx + Whisper DENTRO del celular).
+         Android 14 exige servicio en primer plano tipo «microphone» con aviso fijo. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- allowBackup=false: los datos de pacientes no se copian a backups ni a otro celular.
          networkSecurityConfig: solo HTTPS y solo certificados del sistema. -->
@@ -26,6 +33,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".InicioActivity" android:exported="false" />
+
+        <service
+            android:name=".voz.EscuchaService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Recibe el resultado del instalador de actualizaciones -->
         <receiver android:name=".Actualizador$Resultado" android:exported="false" />
