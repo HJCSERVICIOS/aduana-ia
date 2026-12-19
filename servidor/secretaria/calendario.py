@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from .modelos import Ficha
@@ -53,6 +54,9 @@ def armar(f: Ficha, citas: list, tareas: list, hoy: date) -> str:
         lineas += _evento(f"cita-{c.id}", f"{cual}: {c.nombre}{nota}", f"DTSTART:{_utc(c.inicio)}",
                           f"DTEND:{_utc(c.fin)}", alarma="-PT1H", descripcion=" · ".join(x for x in (c.motivo, c.telefono) if x))
     for t in tareas:
+        if t.texto.startswith("💊"):   # receta = dato de salud (Ley 29733): Google no ve el detalle (documentos.py)
+            t = replace(t, texto="💊 Control médico (detalle en su WhatsApp)" if t.tipo == "ir"
+                        else "💊 Medicamentos (detalle en su WhatsApp)", lugar="")
         if t.hora:
             h, m = (int(x) for x in t.hora.split(":"))
             ini = datetime(t.fecha.year, t.fecha.month, t.fecha.day, h, m, tzinfo=timezone(timedelta(hours=-5)))
