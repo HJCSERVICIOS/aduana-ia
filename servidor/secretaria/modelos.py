@@ -71,6 +71,13 @@ class Ficha:
     preguntas: list[dict] = field(default_factory=list)
     # Web o perfil de Google Maps: de ahí se arma la ficha sola al dar de alta (como Rosie)
     web: str = ""
+    # Lo que la secretaria aprendió de esa web (web_negocio.py): {"fecha", "texto", "preguntas", "huella"}.
+    aprendido_web: dict = field(default_factory=dict)
+    web_pendiente: dict = field(default_factory=dict)   # lo leído, esperando su «sí» para guardarlo
+    # Google Calendar conectado (google_calendar.py). El token va CIFRADO; nunca sale por la API.
+    google_token: str = ""
+    google_calendario: str = "primary"
+    google_desde: str = ""
     # Quién puede pasar al celular del profesional: "nadie" | "contactos" | "urgentes"
     transferir: str = "urgentes"
     aviso_del_dia: str = ""     # "Estoy viajando a Chiclayo en avión; aterrizo a las 9 de la noche"

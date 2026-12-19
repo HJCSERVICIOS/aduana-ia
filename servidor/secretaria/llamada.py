@@ -73,6 +73,7 @@ class SesionSecretaria:
         self.citas: list[str] = []
         self.mensajes: list[dict] = []
         self.transferida = False
+        self.vuelta = False     # la llamada volvió: el profesional no contestó o marcó 2
         self.jefe = False
         self.jefe_verificado = False
         self.nombre = ""        # quien llama, para el resumen diario
@@ -100,11 +101,25 @@ class SesionSecretaria:
             await self.worker.queue_frame(EndFrame())
 
     # ---------- al entrar la llamada ----------
-    async def preparar(self, cliente_id: str, numero: str):
+    async def preparar(self, cliente_id: str, numero: str, vuelta: str = ""):
         self.numero = numero
         self.ficha = await self.libreta.ficha(cliente_id)
         if not self.ficha:
             return
+        if vuelta:   # se intentó pasar la llamada y el profesional no contestó (o marcó 2)
+            from . import transferencia
+            antes = transferencia.buscar(vuelta)
+            if antes and antes["cliente_id"] == self.ficha.cliente_id:
+                self.vuelta, self.nombre = True, antes.get("nombre", "")
+                await self.decir_sistema(instrucciones(self.ficha), responder=False)
+                await self.decir_sistema(
+                    f"VUELVE LA LLAMADA de {self.nombre or 'quien llamó'}: intentaste pasarla y {self.ficha.profesional} "
+                    "no pudo contestar. NO saludes de nuevo ni pidas el nombre: di en una frase que en este momento no "
+                    f"pudo atender, y toma el mensaje con tomar_mensaje (motivo que dio: {antes.get('motivo') or 'no dijo'}). "
+                    "No vuelvas a transferir.", responder=False)
+                saldo = await minutos.saldo(self.libreta, self.ficha)
+                self._tarea(self.corte(saldo.segundos_para_llamada()))
+                return
         ahora = datetime.now(LIMA)
         if es_el_jefe(self.ficha, numero):
             self.jefe, self.nombre = True, self.ficha.profesional
@@ -206,20 +221,37 @@ class SesionSecretaria:
         await p.result_callback({"ok": bool(r)})
 
     async def h_transferir(self, p: FunctionCallParams):
+        """Transferencia CON AVISO (transferencia.py): WhatsApp + «marque 1»; si no contesta, vuelve aquí."""
+        from . import transferencia
         directo = es_pase_directo_por_nombre(self.ficha, self.nombre) if self.nombre else None
+        if self.vuelta:
+            await p.result_callback({"error": "ya se intentó y no pudo contestar; toma el mensaje"})
+            return
         if not self.ficha.movil or (self.ficha.transferir == "nadie" and not directo):
             await p.result_callback({"error": "este cliente no recibe transferencias; toma mensaje"})
             return
-        await p.result_callback({"estado": "transfiriendo"})
+        motivo = " ".join(str(p.arguments.get("motivo") or "").split())[:160]
+        datos = transferencia.registrar(self.id, self.ficha.cliente_id, self.nombre, motivo, self.numero)
+        await p.result_callback({"estado": "transfiriendo", "dile": "Un momento, por favor, le comunico."})
         self.transferida = True
-        await asyncio.sleep(1.5)
+        self._tarea(self.avisos.enviar("secretaria_transferencia", {
+            "cliente_id": self.ficha.cliente_id, "celular": self.ficha.movil, "nombre": self.nombre,
+            "celular_de_quien_llamo": self.numero, "texto": transferencia.texto_whatsapp(self.ficha, datos)}))
+        anuncio = asyncio.create_task(transferencia.grabar_anuncio(
+            self.id, transferencia.frase_anuncio(self.ficha, datos), voz_piper(self.ficha)))
+        await asyncio.sleep(1.5)            # que alcance a decir «le comunico»
+        try:
+            datos["anuncio"] = await asyncio.wait_for(anuncio, timeout=2)
+        except asyncio.TimeoutError:
+            pass                            # sin nombre en voz: va el audio fijo
         error = await self.transport.sip_refer({
-            "toEndPoint": f"sip:profesional-{self.ficha.cliente_id}@127.0.0.1",
+            "toEndPoint": f"sip:avisar-{self.id}@127.0.0.1",
             "sipHeaders": {"X-Aduana-Origen": self.numero, "X-Aduana-Llamada": self.id},
         })
         if error:
             logger.error(f"[{self.id}] Falló la transferencia: {error}")
             self.transferida = False
+            transferencia.marcar(self.id, "fallo")
             await self.decir_sistema("La transferencia falló. Discúlpate y toma el mensaje.")
 
     async def avisar_al_instante(self, m: dict):
@@ -417,6 +449,7 @@ class SesionSecretaria:
                   + [f"recado entregado ({x})" for x in self.entregados] + [f"cita {x}" for x in self.citas]
                   + [(f"de {m['empresa']}, " if m.get("empresa") else "") + f"mensaje: {m.get('resumen') or m['mensaje']}"
                      for m in self.mensajes] + (["te pasé la llamada"] if self.transferida else [])
+                  + (["no pudiste contestar cuando te la pasé"] if self.vuelta else [])
                   + ([f"órdenes: {len(self.ordenes_jefe)}"] if self.jefe else []))
         await self.libreta.registrar_llamada(LlamadaDia(
             self.ficha.cliente_id, datetime.now(LIMA), self.numero, "jefe" if self.jefe else "secretaria",
@@ -461,7 +494,9 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
         }, ["nombre_completo"], handler=s.h_identificar),
         FunctionSchema("recado_entregado", "Marca un recado como ya entregado.",
                        {"id": {"type": "string"}}, ["id"], handler=s.h_entregado),
-        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional.", {}, [],
+        FunctionSchema("transferir_al_profesional", "Pasa la llamada al celular del profesional: él oye quién es y "
+                       "decide (1 = habla, 2 = mensaje). Si no contesta, la llamada vuelve contigo.", {
+                           "motivo": {"type": "string", "description": "Para qué llama, en pocas palabras"}}, [],
                        handler=s.h_transferir),
         FunctionSchema("verificar_clave", "Solo con el jefe: revisa su clave.", {"clave": {"type": "string"}},
                        ["clave"], handler=s.h_clave),
@@ -549,7 +584,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
         cab = llamada.get("sipHeaders", {}) or {}
         numero = normalizar(cab.get("X-Aduana-Origen") or llamada.get("sipFrom", ""))
         cliente = cab.get("X-Secretaria-Cliente", "")
-        await sesion.preparar(cliente, numero)
+        await sesion.preparar(cliente, numero, vuelta=cab.get("X-Secretaria-Vuelta", ""))
         if not sesion.ficha:
             logger.error(f"Secretaria: llamada sin ficha de cliente ({cliente!r}); se rechaza para que Asterisk siga")
             await connection.reject(480)
@@ -560,7 +595,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
 
     @transport.event_handler("on_client_connected")
     async def al_conectar(_t, _p):
-        await sesion.decir_sistema("Saluda ahora.")
+        await sesion.decir_sistema("Habla ahora." if sesion.vuelta else "Saluda ahora.")
 
     @transport.event_handler("on_client_disconnected")
     async def al_colgar(_t, _p):

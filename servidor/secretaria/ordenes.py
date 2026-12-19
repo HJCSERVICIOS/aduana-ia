@@ -146,11 +146,13 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
                 continue
             inicio = datetime.combine(f, h, LIMA)
             fin = inicio + timedelta(minutes=ficha.minutos_por_cita)
-            if await libreta.citas_entre(ficha.cliente_id, inicio, fin):
-                hechas.append(f"⚠️ Ya hay una cita el {agenda.decir_hora(inicio)}; no agendé a {o.nombre}.")
+            from . import google_calendar
+            if await libreta.citas_entre(ficha.cliente_id, inicio, fin) or await google_calendar.ocupado(ficha, inicio, fin):
+                hechas.append(f"⚠️ Ya tiene algo el {agenda.decir_hora(inicio)}; no agendé a {o.nombre}.")
                 continue
             # El jefe manda: puede agendar fuera del horario de atención.
-            await libreta.guardar_cita(Cita(ficha.cliente_id, inicio, fin, o.nombre, numero, o.texto))
+            cita = await libreta.guardar_cita(Cita(ficha.cliente_id, inicio, fin, o.nombre, numero, o.texto))
+            await google_calendar.poner_cita(ficha, cita, por_confirmar=False)
             hechas.append(f"Cita con {o.nombre} el {agenda.decir_hora(inicio)}.")
         elif o.tipo == "esperar" and o.nombre:
             # "que me llame mañana a las 3" / "me va a llamar Pepita": cuando llame, se la paso (solo ese día).

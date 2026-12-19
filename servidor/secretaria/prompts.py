@@ -47,12 +47,21 @@ def _vocabulario(f: Ficha) -> str:
             f"({v.una}).{esp} Respuestas CORTAS y rápidas: una o dos frases, sin rodeos.")
 
 
+def _web(f: Ficha) -> str:
+    from .web_negocio import para_prompt
+    return para_prompt(f)
+
+
 def instrucciones(f: Ficha) -> str:
     faq = "\n".join(f"- {q.get('p', '')} → {q.get('r', '')}" for q in f.preguntas) or "- (ninguna)"
     transferir = {
         "nadie": "Nunca pases llamadas: toma mensaje.",
         "contactos": "Pasa la llamada solo si el servidor te dice que es un contacto conocido.",
         "urgentes": "Pasa la llamada solo si el servidor te dice que es un contacto conocido (pase directo). Lo urgente se AVISA, no se pasa.",
+        "consultar": (f"Si quien llama pide hablar con {f.profesional} (y ya tienes su nombre y apellido confirmados y el "
+                      "motivo), di «Déjeme ver si puede atenderle, un momento» y llama a transferir_al_profesional con el "
+                      "motivo: le preguntaré en vivo. Si no puede, la llamada vuelve contigo y tomas el mensaje. "
+                      "Una emergencia NO se pasa: se avisa."),
     }.get(f.transferir, "Toma mensaje.")
     from .asistente import es_hombre, la_asistente
     saludo = f.saludo or f"Buenos días (o tardes/noches), soy {la_asistente(f)} {de_profesional(f.profesional)}."
@@ -107,6 +116,7 @@ QUÉ PUEDES HACER:
    - Datos útiles: {f.datos_utiles or 'ninguno'}
    - Preguntas frecuentes:
 {faq}
+{_web(f)}
 2. {citas}
 3. Tomar mensajes: entiende la INTENCIÓN (para qué llama), pide los datos que hagan falta, un celular
    de retorno y si es urgente → tomar_mensaje con un resumen corto en tercera persona, listo para que

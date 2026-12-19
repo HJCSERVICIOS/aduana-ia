@@ -116,6 +116,11 @@ CAMPOS_ALTA = {"cliente_id", "negocio", "profesional", "saludo", "rubro", "profe
                "modo_aviso", "configurada"}
 
 
+def _google_ofrecer(ficha: Ficha) -> bool:
+    from . import google_calendar
+    return google_calendar.disponible() and not ficha.google_token
+
+
 def precio_de(plan: str = "", recarga: str = "") -> float:
     return RECARGAS[recarga]["precio"] if recarga else PLANES[plan]["precio"]
 
@@ -638,6 +643,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         r_ = await _documento_pendiente(ficha, m.texto[:MAX_TEXTO], ahora)
         if r_:
             return r_
+        from . import web_negocio   # «aprende de mi web…», su «sí» para guardarlo, «olvida mi web»
+        r_ = await web_negocio.responder(lib, avisos(), ficha, m.texto[:MAX_TEXTO], ahora,
+                                         config.google_api_key or "", voz.MODELO_TEXTO)
+        if r_:
+            return r_
         from . import documentos
         dicho = documentos.activar_por_texto(ficha, m.texto[:MAX_TEXTO])
         if dicho:
@@ -647,12 +657,28 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         r_ = await respuestas.responder(lib, avisos(), ficha, m.texto, ahora, libre=False)
         if r_:   # la dirección de la cita que le pidió la secretaria: con eso le escribe a quien llamó
             return r_
+        if re.fullmatch(r"(conectar|conecta|conectame|vincular|enlazar) (mi |el |con )?(google|google calendar|calendario de google)[.!?]*",
+                        m.texto.strip().lower()):
+            from . import google_calendar
+            if google_calendar.disponible():
+                return {"respuesta": google_calendar.textos(ficha, google_calendar.enlace_conectar(
+                    ficha.cliente_id, config.api_token))}
+            m.texto = "calendario"   # sin Google configurado en el servidor: el calendario .ics de siempre
+        if re.fullmatch(r"(desconectar|desconecta|quitar|desvincular) (mi |el )?(google|google calendar|calendario de google)[.!?]*",
+                        m.texto.strip().lower()):
+            from . import google_calendar
+            await google_calendar.revocar(ficha)
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": "✅ Desconecté su Google Calendar. Ya no veo sus horas ni pongo citas ahí. "
+                                 "Su calendario de solo lectura sigue funcionando (escríbame «calendario»)."}
         if re.fullmatch(r"(mi )?(calendario|agenda en (mi )?calendario|google calendar)[.!?]*", m.texto.strip().lower()):
             from . import calendario
             url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token)
             return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
                                  f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
-                                 "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo."}
+                                 "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo." + (
+                                     "\n\n¿Quiere que además vea sus horas ocupadas y le ponga cada cita al instante? "
+                                     "Escríbame «conectar google»." if _google_ofrecer(ficha) else "")}
         if re.fullmatch(r"(recomendar|recomendarte|recomendarla|recomi[eé]ndame|compartir|compartirte|referir|"
                         r"quiero recomendarte|invitar a un amigo)[.!?]*", m.texto.strip().lower()):
             from . import referidos
@@ -662,6 +688,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                                                config.secretaria_whatsapp, url),
                     "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
                                  "imagen": "/secretaria/recomiendame.png"}}
+        from . import transferencia   # «pásame las llamadas», «no me pases llamadas», «solo pásame a mi familia»
+        dicho = transferencia.responder(ficha, m.texto[:MAX_TEXTO])
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         if ficha.cambio_pendiente:   # contesta a «cambia la regla de…» (aunque sea un «sí» o un «no»)
             from . import cambios
             dicho = cambios.responder(ficha, m.texto[:MAX_TEXTO], ahora.date())
@@ -941,6 +972,106 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))
         tareas = await lib.tareas_entre(cliente_id, ahora.date() - timedelta(days=7), ahora.date() + timedelta(days=120))
         return Response(calendario.armar(ficha, citas, tareas, ahora.date()), media_type="text/calendar; charset=utf-8")
+
+    # ---------- web del negocio (web_negocio.py) ----------
+    class LeerWeb(BaseModel):
+        cliente_id: str
+        url: str = ""
+
+    @r.post("/web/leer")
+    async def web_leer(c: LeerWeb, x_token: str | None = Header(default=None)):
+        """Al dar de alta (vendedor o panel): lee la web y le pide al cliente por WhatsApp que la apruebe."""
+        autorizar(x_token)
+        from . import web_negocio
+        ficha = await ficha_o_404(c.cliente_id)
+        ahora = datetime.now(LIMA)
+        r_ = await web_negocio.responder(libreta(), avisos(), ficha, f"aprende de mi web {c.url[:300]}".strip(), ahora,
+                                         config.google_api_key or "", voz.MODELO_TEXTO)
+        if ficha.web_pendiente:
+            await avisos().enviar("secretaria_web_leida", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
+                                                           "texto": r_["respuesta"]})
+        return {"ok": bool(ficha.web_pendiente), "respuesta": r_["respuesta"] if r_ else ""}
+
+    @r.post("/web/actualizar")
+    async def web_actualizar(x_token: str | None = Header(default=None)):
+        """n8n, una vez al mes: relee las webs ya aprobadas y avisa a quien cambió."""
+        autorizar(x_token)
+        from . import web_negocio
+        return await web_negocio.actualizar_todas(libreta(), avisos(), config.google_api_key or "",
+                                                  voz.MODELO_TEXTO, datetime.now(LIMA))
+
+    # ---------- Google Calendar (google_calendar.py) ----------
+    def _pagina(titulo: str, texto: str, codigo: int = 200):
+        from fastapi.responses import HTMLResponse
+        from html import escape
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                            f"<title>Secretaria VIP</title><body style='font-family:sans-serif;max-width:30em;"
+                            f"margin:3em auto;padding:0 1em'><h2>{escape(titulo)}</h2><p>{escape(texto)}</p>",
+                            status_code=codigo, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+    @r.get("/google/conectar")
+    async def google_conectar(e: str = ""):
+        """El enlace que llegó por WhatsApp: si la firma es buena, lleva a la pantalla de permisos de Google."""
+        from fastapi.responses import RedirectResponse
+        from . import google_calendar
+        if not google_calendar.disponible():
+            return _pagina("No disponible", "La conexión con Google Calendar todavía no está activa.", 503)
+        if not google_calendar.leer_estado(e, config.api_token):
+            return _pagina("Enlace vencido", "Pídale a su secretaria uno nuevo: escríbale «conectar google».", 400)
+        return RedirectResponse(google_calendar.url_google(e), status_code=302,
+                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+    @r.get("/google/vuelta")
+    async def google_vuelta(state: str = "", code: str = "", error: str = ""):
+        """Google vuelve aquí con el código. Se canjea, se guarda CIFRADO y se avisa por WhatsApp."""
+        from . import google_calendar
+        cliente_id = google_calendar.leer_estado(state, config.api_token)
+        if not cliente_id or not google_calendar.disponible():
+            return _pagina("Enlace vencido", "Pídale a su secretaria uno nuevo: escríbale «conectar google».", 400)
+        if error or not code:
+            return _pagina("No se conectó", "No aceptó el permiso. Puede intentarlo de nuevo cuando quiera.", 200)
+        ficha = await libreta().ficha(cliente_id)
+        if not ficha:
+            return _pagina("Enlace vencido", "Pídale a su secretaria uno nuevo.", 400)
+        token = await google_calendar.canjear_codigo(code[:512])
+        if not token:
+            return _pagina("No se conectó", "Google no dio los dos permisos (ver horas ocupadas y poner citas). "
+                                            "Inténtelo de nuevo y deje marcadas las dos casillas.", 400)
+        google_calendar.guardar_conexion(ficha, token, datetime.now(LIMA))
+        await libreta().guardar_ficha(ficha)
+        await avisos().enviar("secretaria_google_conectado", {
+            "cliente_id": ficha.cliente_id, "celular": ficha.movil,
+            "texto": "✅ Listo, ya veo sus horas ocupadas en Google Calendar y cada cita que agende aparecerá ahí al "
+                     "instante. Para desconectarlo, escríbame «desconectar google»."})
+        return _pagina("¡Listo!", "Su secretaria ya está conectada a su Google Calendar. Puede cerrar esta ventana.")
+
+    # ---------- transferencia con aviso (transferencia.py): solo Asterisk, desde el propio VPS ----------
+    @r.get("/transferencia/movil", response_class=PlainTextResponse)
+    async def transferencia_movil(req: Request, llamada: str = ""):
+        """El celular al que se pasa ESTA llamada ('' si no hay un intento vigente: Asterisk la devuelve)."""
+        solo_local(req)
+        from . import transferencia
+        p = transferencia.buscar(llamada)
+        if not p or p["estado"] != "llamando":
+            return ""
+        f = await libreta().ficha(p["cliente_id"])
+        return re.sub(r"[^0-9+]", "", f.movil) if f else ""
+
+    @r.get("/transferencia/anuncio", response_class=PlainTextResponse)
+    async def transferencia_anuncio(req: Request, llamada: str = ""):
+        """'anuncios/<id>' si hay audio con el nombre y el motivo; '' = solo el audio fijo."""
+        solo_local(req)
+        import os as _os
+        from . import transferencia
+        p = transferencia.buscar(llamada)
+        return f"anuncios/{llamada}" if p and p.get("anuncio") and _os.path.exists(p["anuncio"]) else ""
+
+    @r.get("/transferencia/resultado", response_class=PlainTextResponse)
+    async def transferencia_resultado(req: Request, llamada: str = "", estado: str = ""):
+        solo_local(req)
+        from . import transferencia
+        p = transferencia.marcar(llamada, re.sub(r"[^A-Za-z]", "", estado)[:20])
+        return p["estado"] if p else ""
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):
