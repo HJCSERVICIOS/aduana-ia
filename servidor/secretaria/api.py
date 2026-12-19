@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 import re
 
 from dataclasses import asdict
@@ -21,11 +23,11 @@ from app.almacen import normalizar
 from app.config import config
 
 from . import asistente, aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
-from .pagos import aplicar_pago
+from .pagos import PagoRepetido, aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
-from .modelos import PLANES, RECARGAS, Ficha, Recado
+from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
@@ -50,6 +52,7 @@ class Mensaje(BaseModel):
 class Recarga(BaseModel):
     cliente_id: str
     paquete: str
+    operacion: str = ""   # n.º de operación del Yape: obligatorio, para no sumar dos veces el mismo pago
 
 
 class NuevoVendedor(BaseModel):
@@ -105,9 +108,24 @@ class _SinAvisos:
         pass
 
 
+# Lo único que se acepta al dar de alta una ficha por la API (lista blanca contra «mass assignment»).
+# Plan VIP, fechas de pago o de prueba, minutos, referidos... los pone SOLO el servidor.
+CAMPOS_ALTA = {"cliente_id", "negocio", "profesional", "saludo", "rubro", "profesion", "nombre", "tratamiento",
+               "genero", "asistente", "especialidad", "movil", "horario", "minutos_por_cita", "direccion",
+               "datos_utiles", "preguntas", "web", "transferir", "vendedor", "dni", "plan",
+               "modo_aviso", "configurada"}
+
+
+def precio_de(plan: str = "", recarga: str = "") -> float:
+    return RECARGAS[recarga]["precio"] if recarga else PLANES[plan]["precio"]
+
+
 def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     """estado["libreta"] la pone main.py al arrancar."""
     r = APIRouter(prefix="/secretaria")
+    # Un solo pago a la vez: dos avisos de Yape o dos confirmaciones en paralelo no pueden activar
+    # el mismo pago dos veces (ataque de «race condition»). La API corre en un solo proceso.
+    candado_pagos = estado.setdefault("candado_pagos", asyncio.Lock())
 
     def libreta():
         if estado.get("libreta") is None:
@@ -148,6 +166,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
         """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
         autorizar(x_token)
+        f = {k: v for k, v in f.items() if k in CAMPOS_ALTA}   # lo demás se ignora (lista blanca)
+        if PLANES.get(f.get("plan") or PLAN_POR_DEFECTO, {}).get("precio"):
+            raise HTTPException(403, "Un plan pagado se activa solo con un pago confirmado (/secretaria/pagos)")
         await _registrar(f)
         return {"ok": True}
 
@@ -181,7 +202,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
             if not ficha.prueba_desde:
                 ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
-        nueva = await libreta().ficha(ficha.cliente_id) is None
+        if await libreta().ficha(ficha.cliente_id) is not None:
+            # El alta nunca pisa una ficha existente (así nadie reinicia su prueba ni cambia su plan).
+            raise HTTPException(409, "Ese cliente ya existe")
+        nueva = True
         await libreta().guardar_ficha(ficha)
         if nueva:   # la primera imagen que recibe: su secretaria y los 3 pasos para empezar
             await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
@@ -335,6 +359,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, f"Recarga desconocida. Hay: {list(RECARGAS)}")
         if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
             raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
+        if pg.monto + 0.005 < precio_de(pg.plan, pg.recarga):
+            raise HTTPException(400, f"El monto no alcanza: cuesta {minutos.soles(precio_de(pg.plan, pg.recarga))}")
         lib = libreta()
         if not pg.cliente_id:   # ¿quién pagó? por celular o por nombre y apellido
             hallados = cobro.identificar(await lib.todas_las_fichas(), celular=pg.yape_celular, nombre=pg.yape_nombre)
@@ -345,10 +371,14 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                    for f in hallados]})
             pg.cliente_id = hallados[0].cliente_id
         ficha = await ficha_o_404(pg.cliente_id)
-        if pg.operacion and await lib.pago_existe(pg.operacion):
-            raise HTTPException(409, "Ese pago de Yape ya se registró")
-        return await aplicar_pago(lib, avisos(), ficha, plan=pg.plan, recarga=pg.recarga, monto=pg.monto,
-                                  operacion=pg.operacion, ahora=datetime.now(LIMA))
+        async with candado_pagos:
+            if pg.operacion and await lib.pago_existe(pg.operacion):
+                raise HTTPException(409, "Ese pago de Yape ya se registró")
+            try:
+                return await aplicar_pago(lib, avisos(), ficha, plan=pg.plan, recarga=pg.recarga, monto=pg.monto,
+                                          operacion=pg.operacion, ahora=datetime.now(LIMA))
+            except PagoRepetido:
+                raise HTTPException(409, "Ese pago de Yape ya se registró")
 
     @r.get("/cobro/{cliente_id}/tarjeta.png")
     async def tarjeta_cobro(cliente_id: str, x_token: str | None = Header(default=None)):
@@ -387,7 +417,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         """El celular de cobro de la empresa reenvía aquí cada aviso de Yape/Plin (Notification Forwarder,
         como en Dark Kitchen). Se guarda una sola vez y se cruza con las capturas de los doctores."""
         bearer = (authorization or "").removeprefix("Bearer ").strip() if authorization else ""
-        autorizar(x_token or x_api_key or bearer or k or None)
+        dado = x_token or x_api_key or bearer or k or ""
+        # El celular de cobro usa su PROPIA clave (YAPE_TOKEN), que solo sirve aquí: si lo pierden, no
+        # pueden activar planes ni tocar fichas. API_TOKEN se sigue aceptando mientras se cambia.
+        if not (config.yape_token and dado and hmac.compare_digest(dado, config.yape_token)):
+            autorizar(dado or None)
         titulo, cuerpo, paquete = a.todo()
         paquete = paquete or x_notification_package or ""
         ms = a.timestamp_ms or a.postTime
@@ -399,9 +433,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not y:
             return {"ok": True, "ignorado": True}   # no es plata que entra (te pide, promo...) o no hay monto
         lib = libreta()
-        if not await lib.guardar_yapeo(y):
-            return {"ok": True, "repetido": True}
-        hechos = await _conciliar()
+        async with candado_pagos:
+            if not await lib.guardar_yapeo(y):
+                return {"ok": True, "repetido": True}
+            hechos = await _conciliar()
         return {"ok": True, "monto": y.monto, "nombre": y.nombre, "conciliados": hechos}
 
     @r.post("/yape/captura")
@@ -429,8 +464,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not y:
             return {"respuesta": NO_ES_YAPE}
         y.celular = normalizar(celular)
-        await lib.guardar_yapeo(y)
-        hechos = await _conciliar()
+        async with candado_pagos:
+            await lib.guardar_yapeo(y)
+            hechos = await _conciliar()
         if hechos:
             return {"respuesta": hechos[0]["al_doctor"]}
         return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
@@ -522,9 +558,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             if pedido:
                 await lib.marcar_cobro_pagado(pedido)
             tipo, cual = compra
-            hechos.append(await aplicar_pago(lib, avisos(), ficha, plan=cual if tipo == "plan" else "",
-                                             recarga=cual if tipo == "recarga" else "", monto=cap.monto,
-                                             operacion=operacion, ahora=datetime.now(LIMA)))
+            try:
+                hechos.append(await aplicar_pago(lib, avisos(), ficha, plan=cual if tipo == "plan" else "",
+                                                 recarga=cual if tipo == "recarga" else "", monto=cap.monto,
+                                                 operacion=operacion, ahora=datetime.now(LIMA)))
+            except PagoRepetido:
+                continue
         return hechos
 
     estado["conciliar"] = _conciliar   # el simulador lo usa tras una captura escrita a mano
@@ -557,10 +596,17 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         """Lo llama el panel (o n8n) cuando el pago de la recarga se confirmó."""
         autorizar(x_token)
         ficha = await ficha_o_404(rc.cliente_id)
-        try:
-            s = await minutos.recargar(libreta(), ficha, rc.paquete)
-        except ValueError as e:
-            raise HTTPException(400, str(e))
+        if rc.paquete not in RECARGAS:
+            raise HTTPException(400, f"Paquete desconocido. Hay: {list(RECARGAS)}")
+        if not rc.operacion.strip():
+            raise HTTPException(400, "Falta el número de operación del Yape (cada pago suma una sola vez)")
+        lib = libreta()
+        async with candado_pagos:   # el mismo pago, mandado dos veces o en paralelo, suma una sola vez
+            if await lib.pago_existe(rc.operacion) or not await lib.registrar_pago(
+                    ficha.cliente_id, "recarga_" + rc.paquete, RECARGAS[rc.paquete]["precio"],
+                    datetime.now(LIMA), [], rc.operacion):
+                raise HTTPException(409, "Ese pago ya se registró")
+            s = await minutos.recargar(lib, ficha, rc.paquete)
         r = RECARGAS[rc.paquete]
         await avisos().enviar("secretaria_recarga_hecha", {
             "cliente_id": ficha.cliente_id,

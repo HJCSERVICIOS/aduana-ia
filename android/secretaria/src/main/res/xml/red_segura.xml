@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo HTTPS, y solo certificados que vienen con Android (no los que instale el usuario o un
+     programa espía). No fijamos el certificado (pinning) porque Let's Encrypt lo cambia cada 90 días:
+     la APK misma ya viaja firmada y la verificamos aparte. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
