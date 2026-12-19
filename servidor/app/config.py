@@ -72,6 +72,8 @@ class Config:
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
+    # Abuelitos grabados con turnos de verdad (app/abuelos.py, extensión SIP «abuelos»).
+    abuelos_ranuras: int = int(os.getenv("ABUELOS_RANURAS", "1"))
     # Interfaz de red del motor SIP. Vacío = la que elija el sistema (en el VPS sale con la
     # IP pública; pjsip.conf la acepta para bot/secretaria). "lo" NO sirve: baresip no registra.
     sip_interfaz: str = os.getenv("SIP_INTERFAZ", "")
@@ -101,7 +103,8 @@ class Config:
         tope de llamadas son de todo el proceso, no de cada ranura. Si una ranura
         pide otros valores, pipecat la tumba ("SIP runtime is already up...").
         """
-        total = self.llamadas_simultaneas + self.secretaria_ranuras + self.secretario_ranuras
+        total = (self.llamadas_simultaneas + self.secretaria_ranuras + self.secretario_ranuras
+                 + self.abuelos_ranuras)
         return {"net_interface": self.sip_interfaz or None, "sip_port": self.sip_puerto_local,
                 "max_concurrent_calls": max(2, total)}
 

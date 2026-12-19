@@ -200,6 +200,9 @@ async def principal():
     estado["avisos"] = avisos
     servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
+    if config.abuelos_ranuras > 0:
+        from .abuelos import atender_una_llamada as atender_abuelos
+        ranuras += [bucle_ranura(200 + i, almacen, avisos, atender_abuelos) for i in range(config.abuelos_ranuras)]
     if config.secretaria_ranuras > 0:
         from secretaria.llamada import atender_una_llamada as atender_secretaria
         estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas)
