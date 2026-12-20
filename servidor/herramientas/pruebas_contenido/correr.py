@@ -85,6 +85,11 @@ class Mundo:
         self.avisos = Capturador()
         self.estado = {"libreta": self.lib, "avisos": self.avisos}
         app = FastAPI()
+
+        @app.exception_handler(Exception)
+        async def _error(_req, exc):   # que el informe diga POR QUÉ falló (cuota de Gemini, etc.)
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"detail": f"{type(exc).__name__}: {str(exc)[:160]}"}, status_code=500)
         app.include_router(crear_router(self.estado, lambda *_: None, lambda *_: None))
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://p", timeout=120)
 
