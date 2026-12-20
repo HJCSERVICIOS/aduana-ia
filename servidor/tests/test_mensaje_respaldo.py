@@ -25,3 +25,14 @@ def test_no_duplica_si_ya_anoto_ni_con_solo_alo():
     s.mensajes = [{"mensaje": "x"}]
     s.mensaje_de_respaldo()
     assert len(s.mensajes) == 1
+
+
+# --- 20-dic, pruebas de contenido: «agenda» por WhatsApp y preguntas «¿llamó X?» ---
+
+def test_consulta_llamo_nombre_y_urgente():
+    from secretaria import consultas
+    assert consultas.es_consulta("¿Llamó Ernesto García?")
+    assert consultas.es_consulta("¿Llamó alguien urgente?")
+    assert consultas.es_consulta("¿Cuántas llamadas tuve hoy?")
+    assert not consultas.es_consulta("Llamó a Pedro y dile que venga")
+    assert not consultas.es_consulta("Si me llama Carmen Suárez dile que su sentencia sale el jueves")

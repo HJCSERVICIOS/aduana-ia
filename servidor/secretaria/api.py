@@ -633,7 +633,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         ficha.timbrazo = ""      # ya escribió: no hace falta el segundo timbrazo
         await lib.guardar_ficha(ficha)
         if respondio_timbrazo:   # le dimos el timbrazo y escribió: ahora le pedimos su agenda, ya gratis
-            from .resumen import agenda_de_hoy, enviar_tarjeta_ordenes
+            from .resumen import enviar_tarjeta_ordenes   # agenda_de_hoy ya viene de arriba (importarla aquí rompía «agenda»)
             await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
             pedido = (f"{aviso_voz.vocativo(ficha)}, buenos días. Por favor, dígame su agenda de hoy: sus "
                       "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
