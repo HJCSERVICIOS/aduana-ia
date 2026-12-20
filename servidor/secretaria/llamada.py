@@ -59,8 +59,10 @@ class DetectorEmergencia(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame) and es_emergencia(frame.text, getattr(self.sesion.ficha, 'rubro', '')):
-            self.sesion._tarea(self.sesion.emergencia(frame.text))
+        if isinstance(frame, TranscriptionFrame):
+            self.sesion.dicho.append(frame.text.strip())
+            if es_emergencia(frame.text, getattr(self.sesion.ficha, 'rubro', '')):
+                self.sesion._tarea(self.sesion.emergencia(frame.text))
         await self.push_frame(frame, direction)
 
 
@@ -77,6 +79,7 @@ class SesionSecretaria:
         self.entregados: list[str] = []
         self.citas: list[str] = []
         self.mensajes: list[dict] = []
+        self.dicho: list[str] = []   # lo que dijo quien llama (transcripción), por si la IA no anota el mensaje
         self.transferida = False
         self.vuelta = False     # la llamada volvió: el profesional no contestó o marcó 2
         self.jefe = False
@@ -459,11 +462,26 @@ class SesionSecretaria:
         self._tarea(self.terminar(demora=3.0))
 
     # ---------- cierre ----------
+    def mensaje_de_respaldo(self):
+        """Robot 20-dic: a veces la IA se despedía SIN llamar a tomar_mensaje ni agendar_cita y el recado se
+        perdía. Si quien llamó habló y no quedó nada anotado, se guarda lo que dijo, tal cual."""
+        if self.jefe or self.configurando or self.mensajes or self.citas or self.transferida or self.entregados:
+            return
+        texto = " ".join(t for t in self.dicho if t).strip()
+        if len(texto.split()) < 4:      # solo «aló» o nada: no hay recado
+            return
+        self.mensajes.append({"nombre": self.nombre, "mensaje": texto[:800], "urgente": False,
+                              "celular": self.numero, "empresa": "", "motivo": "",
+                              "resumen": "(anotado de lo que dijo) " + texto[:300], "automatico": True})
+
     async def cerrar(self):
         for t in list(self._tareas):
             t.cancel()
         if not self.ficha:
             return
+        self.mensaje_de_respaldo()
+        logger.info(f"Secretaria anotó: nombre={self.nombre!r} citas={self.citas} mensajes="
+                    f"{[(m.get('nombre'), m.get('celular'), m.get('mensaje'), m.get('automatico', False)) for m in self.mensajes]}")
         duracion = time.monotonic() - self.inicio
         # Héctor 15-dic 8:06: todo se cobra, MENOS la llamada para configurar la secretaria por voz.
         cobrable = 0 if self.configurando else duracion
