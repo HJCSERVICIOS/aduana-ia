@@ -33,5 +33,7 @@ def test_dialplan_robot_existe():
         assert f"exten => {esc},1," in conf
     sonidos = Path(__file__).resolve().parents[1] / "sonidos/robot"
     import re
-    for s in set(re.findall(r"aduana/robot/(\w+)", conf)):
+    for s in set(re.findall(r"aduana/robot/(\w+)(?!\$)", conf)) - {"j"}:
         assert (sonidos / f"{s}.wav").exists(), s
+    for i in range(1, 36):   # respuestas del jefe que configura (robot-jefe)
+        assert (sonidos / f"j{i:02d}.wav").exists(), i
