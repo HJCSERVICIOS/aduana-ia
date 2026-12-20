@@ -260,6 +260,8 @@ async def un_documento(caso) -> dict:
         doc, lectura = None, f"ERROR {type(e).__name__}: {e}"
     seg = time.perf_counter() - t0
     fallas = revisar_doc(doc, tipo, esp, lectura)
+    if lectura.startswith("ERROR"):
+        fallas.append(lectura[:200])
     leido = {k: getattr(doc, k) for k in ("tipo", "emisor", "monto", "vence", "fecha", "hora")} if doc else {}
     if doc and doc.medicamentos:
         leido["medicamentos"] = [x["nombre"] for x in doc.medicamentos]
@@ -435,10 +437,11 @@ async def principal(solo: set[str]):
     if not os.getenv("GOOGLE_API_KEY"):
         sys.exit("Falta GOOGLE_API_KEY")
     areas: dict[str, list[dict]] = {}
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(int(os.getenv("PRUEBAS_EN_PARALELO", "1")))
 
     async def lim(coro):
         async with sem:
+            await asyncio.sleep(float(os.getenv("PRUEBAS_PAUSA", "1.5")))   # el plan gratis de Gemini limita por minuto
             for intento in range(3):
                 try:
                     return await coro()

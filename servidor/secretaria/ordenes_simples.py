@@ -20,6 +20,8 @@ from datetime import date, datetime, timedelta
 
 from .ordenes import Orden
 
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "setiembre", "octubre",
+         "noviembre", "diciembre"]
 DIAS = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
 
 
@@ -61,6 +63,15 @@ def _fecha(t: str, hoy: date) -> str:
             return (hoy + timedelta(days=dias)).isoformat()
     if re.search(r"\bhoy\b", s):
         return hoy.isoformat()
+    # «el 2 de enero», «para el 28 de diciembre», «el 5/1» (si ya pasó este año, es del siguiente)
+    m = re.search(r"\b(\d{1,2})\s+de\s+(" + "|".join(MESES) + r")\b", s) or re.search(r"\b(\d{1,2})/(\d{1,2})\b", s)
+    if m:
+        mes = MESES.index(m.group(2)) + 1 if m.group(2) in MESES else int(m.group(2))
+        try:
+            d = date(hoy.year, mes, int(m.group(1)))
+            return (d if d >= hoy else date(hoy.year + 1, mes, int(m.group(1)))).isoformat()
+        except ValueError:
+            return ""
     return ""
 
 
@@ -95,7 +106,14 @@ def interpretar(texto: str, ahora: datetime) -> list[Orden]:
         m = re.search(r"si\s+(?:me\s+)?llama(?:\s+(?:el|la|el senor|la senora|la senorita|el doctor|la doctora))?\s+(.+?)[, ]+\s*(?:dile|digale|dele|avisale|avisele|comunicale)\s+que\s+(.+)", f, re.I) \
             or re.search(r"si\s+(?:me\s+)?llama(?:\s+(?:el|la))?\s+(.+?)[, ]+\s*(?:dile|dígale|dele|avísale|avísele|comunícale)\s+que\s+(.+)", f, re.I)
         if m:
-            ordenes.append(Orden("recado", nombre=_nombre(m.group(1)), texto=m.group(2).strip(" .")))
+            texto = m.group(2).strip(" .")
+            # «…dile que me espere, que yo lo llamo el lunes a las 10» → recado + llamar
+            ml = re.search(r"[,;]?\s*(?:y\s+)?(?:que\s+)?yo\s+(?:la|lo|le)\s+(?:llamo|llamar[eé])\b(.*)$", texto, re.I)
+            quien = _nombre(m.group(1))
+            ordenes.append(Orden("recado", nombre=quien, texto=texto))
+            if ml:
+                ordenes.append(Orden("llamar", nombre=quien, texto=f"llamar a {quien}", fecha=_fecha(ml.group(1), hoy),
+                                     hora=_hora(ml.group(1))))
             continue
         # "dile a la señora María que recoja sus pruebas el jueves y que me llame mañana a las 3 de la tarde"
         m = re.search(r"\b(?:dile|d[ií]gale|av[ií]sale|av[ií]sele|com[uú]nicale|com[uú]n[ií]quele)\s+(?:a\s+)?"
@@ -129,9 +147,8 @@ def interpretar(texto: str, ahora: datetime) -> list[Orden]:
         m = re.search(r"(?:recu[eé]rdame|recordarme|tengo que|debo)\s+llamar\s+a\s+(.+)", f, re.I)
         if m:
             quien = _nombre(m.group(1))
-            ordenes.append(Orden("llamar", nombre=quien, texto=f"llamar a {quien}" + (
-                f" {_sin_tiempo(m.group(1)[len(quien):])}" if _sin_tiempo(m.group(1)[len(quien):]) else ""),
-                fecha=_fecha(f, hoy), hora=_hora(f)))
+            ordenes.append(Orden("llamar", nombre=quien, texto=f"llamar a {_sin_tiempo(m.group(1)).strip(' .')}",
+                                 fecha=_fecha(f, hoy), hora=_hora(f)))
             continue
         m = re.search(r"(?:recu[eé]rdame|tengo que|debo)\s+ir\s+(?:a|al)\s+(.+)", f, re.I)
         if m:
@@ -146,6 +163,9 @@ def interpretar(texto: str, ahora: datetime) -> list[Orden]:
         if m:
             num = "".join(re.findall(r"\d", m.group(1)))
             ordenes.append(Orden("pase_directo", nombre=_nombre(m.group(1)), numero=num[-9:] if len(num) >= 9 else ""))
+            continue
+        if re.search(r"^(?:por favor\s+)?(?:borra|quita|elimina|cancela|saca)(?:r|me)?\s+(?:el\s+)?aviso\b", b):
+            ordenes.append(Orden("aviso", texto=""))
             continue
         if re.search(r"\b(hoy no atiendo|estoy (?:de viaje|en|viajando)|no estoy disponible|avisa(?:le)? a todos)\b", b):
             hora = ""

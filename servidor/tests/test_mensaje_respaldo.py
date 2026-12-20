@@ -42,3 +42,30 @@ def test_consulta_en_la_manana_no_busca_a_en():
     from secretaria import consultas
     assert consultas._nombre_buscado(consultas._llano("¿Quién me llamó en la mañana?")) == ""
     assert consultas._nombre_buscado(consultas._llano("¿Llamó Ernesto García?")) == "ernesto garcia"
+
+
+def test_ordenes_sin_ia_20_dic():
+    from datetime import datetime
+    from secretaria.agenda import LIMA
+    from secretaria.ordenes_simples import interpretar
+    a = datetime(2026, 12, 19, 23, 0, tzinfo=LIMA)
+    o = interpretar("El 2 de enero tengo que ir al banco a renovar la tarjeta.", a)
+    assert o[0].fecha == "2027-01-02"
+    o = interpretar("Si llama Roberto Chávez dile que me espere, que yo lo llamo el lunes a las 10.", a)
+    assert [x.tipo for x in o] == ["recado", "llamar"] and (o[1].fecha, o[1].hora) == ("2026-12-21", "10:00")
+    o = interpretar("Mañana tengo que llamar a la clínica San Pablo para confirmar la operación.", a)
+    assert "clínica" in o[0].texto and "San Pablo a San Pablo" not in o[0].texto
+    o = interpretar("Borra el aviso, ya regresé.", a)
+    assert o[0].tipo == "aviso" and o[0].texto == ""
+
+
+def test_hermanos_con_pase_directo_no_se_pisan():
+    import asyncio
+    from secretaria.libreta import LibretaMemoria
+    from secretaria.modelos import Ficha
+    from secretaria.ordenes import Orden, aplicar
+    f = Ficha(cliente_id="x", negocio="", profesional="el doctor Luis Ramos", nombre="Luis Ramos")
+    asyncio.run(aplicar(LibretaMemoria([f]), f, [Orden("pase_directo", nombre="María Ramos (hija)"),
+                                                 Orden("pase_directo", nombre="Juan Ramos (hijo)"),
+                                                 Orden("trato", texto="Luis")]))
+    assert len(f.pase_directo) == 2 and f.tratamiento == "nombre"
