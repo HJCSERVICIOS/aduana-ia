@@ -205,6 +205,14 @@ CONTROL = ("Recuerde que usted tiene el control total. Si en el futuro desea cam
            "actualizaré al instante.")
 
 
+def cierre(ficha: Ficha) -> str:
+    """Lo último que dice la secretaria al terminar la configuración (va en la respuesta de terminar_configuracion
+    para que no se lo salte: en la prueba del 20-dic Gemini se saltó el control y la privacidad)."""
+    lista = g(ficha, "lista", "listo")
+    return (f"{CONTROL} {privacidad(ficha)} Perfecto. Le acabo de enviar un resumen de toda esta configuración a su "
+            f"WhatsApp. ¡Su asistente virtual está {lista}! Que tenga un excelente día.")
+
+
 def privacidad(ficha: Ficha) -> str:
     from .guion import vocab
     quienes = "pacientes, clientes" if vocab(ficha).contactos == "pacientes" else "clientes, contactos"
@@ -338,6 +346,17 @@ def responder(ficha: Ficha, clave: str, texto: str) -> str | None:
         if re.search(r"llame|espere|cuando|telefono", t):
             ficha.recados_whatsapp = False
             return "Perfecto: se los doy cuando llamen."
+        return None
+    if clave == "pagos_modo":     # «¿ahora o de a pocos cada mañana?» (20-dic: por voz no se guardaba)
+        if re.search(r"poco|cada manana|de a 3|de a tres|despues|otro dia|mas adelante|mananas", t):
+            ficha.modo_recordatorios = "pocos"
+            return "Entendido: cada mañana le pregunto tres o cuatro."
+        if re.search(r"ahora|ya|de una|configuremos|uno por uno", t) or sn:
+            ficha.modo_recordatorios = "ahora"
+            return "Perfecto, vamos ahora."
+        if sn is False:
+            ficha.habilidades["pagos"] = False
+            return "Entendido, no le recuerdo pagos."
         return None
     if clave in ("vehiculo", "hijos", "independiente"):     # triaje de recordatorios
         if sn is None and re.search(r"\b(tengo|trabajo|soy|tenemos|independiente|empresa)\b", t):
@@ -499,9 +518,9 @@ respuesta (vuelve a llamar a la herramienta de esa pregunta).
 2. Profesión: "{guion_profesion}" Acepta cualquiera; «profesión libre» = ninguna.
    Luego la especialidad, UNA sola pregunta y opcional (no a arquitectos ni a profesión libre): "¿Cuál es su
    especialidad?" con ejemplos de su carrera; a empresarios y comerciantes: "¿A qué se dedica su empresa?".
-   Llama a elegir_trato (profesión, especialidad). "¿Cómo quiere que se le denomine? Por ejemplo: doctor, ingeniero,
-   licenciado, señor, o solo su nombre." y LEE el saludo que te devuelve: "Así voy a contestar sus llamadas: ...
-   ¿Le parece bien?".
+   SIEMPRE pregunta (no lo supongas): "¿Cómo quiere que se le denomine? Por ejemplo: doctor, ingeniero,
+   licenciado, señor, o solo su nombre." Con su respuesta llama a elegir_trato (profesión, especialidad, tratamiento)
+   y LEE el saludo que te devuelve: "Así voy a contestar sus llamadas: ... ¿Le parece bien?".
 3. "Perfecto. Ahora le cuento lo que sé hacer." Presenta cada función, EN ESTE ORDEN, con su pregunta:
 {ofertas}
    Con su respuesta llama a configurar_funcion (clave, respuesta = lo que dijo, en sus palabras) y di la frase
@@ -513,13 +532,14 @@ respuesta (vuelve a llamar a la herramienta de esa pregunta).
    forma independiente, tiene empresa o empleados?" (llama a configurar_funcion con claves vehiculo, hijos,
    independiente). Si elige AHORA, pregunta por bloques (una pregunta por bloque, solo los que le tocan) y anota
    con anotar_pago (dia, texto, mes si es anual): casa, familia, vehículo, negocio, salud, bancos. «No tengo» =
-   no aplica. Si elige DE A POCOS, dile que cada mañana le preguntará 3 o 4. Luego pídele un cumpleaños o dos
+   no aplica. Con lo que elija (ahora o de a pocos) llama a configurar_funcion con clave pagos_modo. Si elige DE A
+   POCOS, dile que cada mañana le preguntará 3 o 4. Luego pídele un cumpleaños o dos
    (anotar_cumpleanos). Cierra con: "Y el sueldo de su {secretaria} se lo recuerdo yo {sola}, unos días antes."
 5. "{EMERGENCIAS}" "{recordatorio_agenda(ficha)}" "Antes de finalizar, ¿hay alguna instrucción, recado o
    pendiente específico que quiera dejarme anotado desde ya?" (tómala con dar_ordenes) "¿Algo más o damos por
-   terminada la configuración?" Antes de despedirte: "{CONTROL}" "{privacidad(ficha)}"
-6. Llama a terminar_configuracion: "Perfecto. Le acabo de enviar un resumen de toda esta configuración a su
-   WhatsApp. ¡Su asistente virtual está {lista}! Que tenga un excelente día." y llama a colgar.
+   terminada la configuración?"
+6. Llama a terminar_configuracion y LEE COMPLETO lo que te devuelve en «decir» (el control total, la
+   confidencialidad y la despedida: Héctor lo exige); después llama a colgar.
 Si en medio te da una orden (un recado, un pendiente), tómala con dar_ordenes y vuelve donde estabas.""" + retomar(ficha)
 
 

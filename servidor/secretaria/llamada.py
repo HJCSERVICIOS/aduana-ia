@@ -418,7 +418,8 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         clave, respuesta = p.arguments.get("clave", ""), p.arguments.get("respuesta", "")
-        if clave not in configuracion.POR_CLAVE and clave not in ("recados_modo", "vehiculo", "hijos", "independiente"):
+        if clave not in configuracion.POR_CLAVE and clave not in ("recados_modo", "pagos_modo", "vehiculo", "hijos",
+                                                                       "independiente"):
             await p.result_callback({"error": f"clave desconocida; hay: {', '.join(configuracion.POR_CLAVE)}"})
             return
         dicho = configuracion.responder(self.ficha, clave, respuesta)
@@ -453,7 +454,7 @@ class SesionSecretaria:
         await self.libreta.guardar_ficha(self.ficha)
         texto = configuracion.resumen(self.ficha)
         await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
-        await p.result_callback({"leer": texto})
+        await p.result_callback({"decir": configuracion.cierre(self.ficha), "resumen_enviado_por_whatsapp": texto})
         # Terminó el cuestionario: la central cuelga sola aunque ella olvide llamar a colgar (Héctor 19-dic)
         self._tarea(self.terminar(demora=FIN_CONFIG_S))
 
@@ -569,7 +570,7 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
         FunctionSchema("configurar_funcion", "Solo con el jefe: guarda lo que contestó a una función del guion, o un "
                        "cambio que pide («cambia la regla de los bancos»). Devuelve la frase corta que debes decir.", {
             "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE) + [
-                "recados_modo", "vehiculo", "hijos", "independiente"]},
+                "recados_modo", "pagos_modo", "vehiculo", "hijos", "independiente"]},
             "respuesta": {"type": "string", "description": "Lo que dijo, en sus palabras"}},
             ["clave", "respuesta"], handler=s.h_funcion),
         FunctionSchema("activar_habilidad", "Solo con el jefe: activa o apaga una habilidad tras su sí o no.", {
