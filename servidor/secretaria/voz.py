@@ -90,7 +90,7 @@ async def interpretar(api_key: str, ficha: Ficha, ahora: datetime, *, texto: str
     if not partes:
         return []
     cliente = genai.Client(api_key=api_key)
-    r = await cliente.aio.models.generate_content(
+    r = await generar(cliente,
         model=MODELO_TEXTO, contents=partes,
         config=types.GenerateContentConfig(system_instruction=instruccion(ficha, ahora),
                                            response_mime_type="application/json", response_schema=ESQUEMA,
@@ -98,6 +98,10 @@ async def interpretar(api_key: str, ficha: Ficha, ahora: datetime, *, texto: str
     )
     ordenes = leer_respuesta(r.text)
     if texto:
+        from .ordenes_simples import _hora as hora_dicha
+        con_hora = [o for o in ordenes if o.tipo in ("llamar", "ir", "hacer", "cita") and not o.hora]
+        if len(con_hora) == 1 and hora_dicha(texto):
+            con_hora[0].hora = hora_dicha(texto)
         from .ordenes_simples import _fecha, _hora
         sin_fecha = [o for o in ordenes if o.tipo in ("llamar", "ir", "hacer", "cita") and not _es_fecha(o.fecha)]
         if len(sin_fecha) == 1:
@@ -112,3 +116,18 @@ def _es_fecha(t: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+async def generar(cliente, intentos: int = 3, **kw):
+    """generate_content con reintentos: Gemini a veces responde 503 (mucha demanda) o 429 (cuota por minuto).
+    En las pruebas del 20-dic eso hizo fallar 8 de 170 sin reintento."""
+    import asyncio
+    for i in range(intentos):
+        try:
+            return await cliente.aio.models.generate_content(**kw)
+        except Exception as e:  # noqa: BLE001
+            codigo = getattr(e, "code", None) or getattr(e, "status_code", None)
+            if codigo not in (429, 500, 503) or i == intentos - 1:
+                raise
+            logger.warning(f"Secretaria: Gemini {codigo}, reintento {i + 1}")
+            await asyncio.sleep(2 * 3 ** i)    # 2 s, 6 s

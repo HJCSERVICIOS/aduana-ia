@@ -34,8 +34,16 @@ _HORA = re.compile(r"\ba\s+la(?:s)?\s+(\d{1,2})(?::|\.|\s+y\s+)?(\d{2}|media|cua
                    re.IGNORECASE)
 
 
+_NUMEROS = {"una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8,
+            "nueve": 9, "diez": 10, "once": 11, "doce": 12}
+
+
 def _hora(t: str) -> str:
-    m = _HORA.search(_llano(t))
+    # «a la una de la tarde», «a las doce del día» → con cifras
+    t = re.sub(r"(?i)\b(a\s+las?)\s+(" + "|".join(_NUMEROS) + r")\b", lambda m: f"{m.group(1)} {_NUMEROS[m.group(2).lower()]}",
+               _llano(t))
+    t = re.sub(r"\bdel dia\b", "", t)
+    m = _HORA.search(t)
     if not m:
         return ""
     h = int(m.group(1))

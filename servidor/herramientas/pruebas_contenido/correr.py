@@ -247,7 +247,8 @@ def revisar_doc(doc, tipo: str, esp: dict, lectura: str) -> list[str]:
         fallas.append(f"no encontró «{esp['med']}»")
     # lo que la secretaria le dice (y le lee por voz): tiene que traer el dato clave
     lt = llano(lectura)
-    if "monto" in esp and str(esp["monto"]).split("|")[0].split(".")[0] not in lt.replace(",", ""):
+    cifras = re.sub(r"[.,\s]", "", lt)          # «S/1.240,80» (formato peruano) → «124080»
+    if "monto" in esp and not any(x.split(".")[0] in cifras for x in str(esp["monto"]).split("|")):
         fallas.append("la lectura no dice el monto")
     if "med" in esp and esp["med"] not in lt:
         fallas.append("la lectura no nombra el medicamento")

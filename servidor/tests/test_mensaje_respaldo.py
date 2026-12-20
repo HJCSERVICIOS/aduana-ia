@@ -69,3 +69,36 @@ def test_hermanos_con_pase_directo_no_se_pisan():
                                                  Orden("pase_directo", nombre="Juan Ramos (hijo)"),
                                                  Orden("trato", texto="Luis")]))
     assert len(f.pase_directo) == 2 and f.tratamiento == "nombre"
+
+
+def test_hora_en_palabras_y_reintento_gemini():
+    import asyncio
+    from secretaria.ordenes_simples import _hora
+    from secretaria.voz import generar
+    assert _hora("Mañana a la una de la tarde tengo almuerzo") == "13:00"
+    assert _hora("el viernes a las doce del día") == "12:00"
+
+    class Error503(Exception):
+        code = 503
+
+    class Modelos:
+        n = 0
+
+        async def generate_content(self, **kw):
+            Modelos.n += 1
+            if Modelos.n == 1:
+                raise Error503()
+            return "ok"
+
+    class Cliente:
+        class aio:
+            models = Modelos()
+
+    import secretaria.voz as v
+    dormir = asyncio.sleep
+    v_asyncio = __import__("asyncio")
+    v_asyncio.sleep = lambda *_: dormir(0)
+    try:
+        assert asyncio.run(generar(Cliente, model="x", contents=[])) == "ok"
+    finally:
+        v_asyncio.sleep = dormir
