@@ -10,12 +10,12 @@ from datetime import date, datetime, timedelta
 
 from .modelos import Ficha
 
-_PIDE = re.compile(r"^(?:y |ya |oye |dime |)(?:llamo|ha llamado|volvio a llamar) (?!a |al |para |alguien)\w+|cuantas llamadas|llamo alguien|resumen|quien(es)? (me )?(ha |han )?llam|(tengo|hay) (alguna |algun |algunas |algunos )?"
+_PIDE = re.compile(r"^(?:y |ya |oye |dime |)(?:llamo|ha llamado|volvio a llamar) (?!a |al |para |en |por |de |esta |este |alguien)\w+|cuantas llamadas|llamo alguien|resumen|quien(es)? (me )?(ha |han )?llam|(tengo|hay) (alguna |algun |algunas |algunos )?"
                    r"(llamada|mensaje|recado)|me (ha |han )?llamad|alguien (me )?(ha )?llam|"
                    r"(las )?llamadas (de|del) (la manana|la tarde|la noche|hoy|ayer|dia)|(ha|han) llamado|"
                    r"(me )?llamo (el|la) (senor|senora|senorita|doctor|doctora|ingeniero|ingeniera)\b")
 _TITULOS = r"senor|senora|senorita|doctor|doctora|ingeniero|ingeniera|licenciado|licenciada|abogado|abogada|don|dona"
-_NO_NOMBRE = {"la", "el", "hoy", "ayer", "manana", "tarde", "noche", "dia", "nadie", "alguien", "mi", "su", "las",
+_NO_NOMBRE = {"en", "por", "de", "a", "al", "esta", "este", "la", "el", "hoy", "ayer", "manana", "tarde", "noche", "dia", "nadie", "alguien", "mi", "su", "las",
               "los", "y", "si", "que", "una", "un", "alguna", "algun"}
 
 

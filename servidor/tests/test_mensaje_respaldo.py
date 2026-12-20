@@ -36,3 +36,9 @@ def test_consulta_llamo_nombre_y_urgente():
     assert consultas.es_consulta("¿Cuántas llamadas tuve hoy?")
     assert not consultas.es_consulta("Llamó a Pedro y dile que venga")
     assert not consultas.es_consulta("Si me llama Carmen Suárez dile que su sentencia sale el jueves")
+
+
+def test_consulta_en_la_manana_no_busca_a_en():
+    from secretaria import consultas
+    assert consultas._nombre_buscado(consultas._llano("¿Quién me llamó en la mañana?")) == ""
+    assert consultas._nombre_buscado(consultas._llano("¿Llamó Ernesto García?")) == "ernesto garcia"

@@ -16,7 +16,7 @@ from .agenda import decir_hora
 from .modelos import Ficha
 from .ordenes import TIPOS, Orden
 
-MODELO_TEXTO = os.getenv("SECRETARIA_MODELO_TEXTO", "gemini-flash-lite-latest")
+MODELO_TEXTO = os.getenv("SECRETARIA_MODELO_TEXTO", "gemini-3.5-flash-lite")   # 20-dic: «gemini-flash-lite-latest» ya no existe (404)
 
 INSTRUCCION = """\
 Eres la secretaria de {profesional} ({negocio}). Tu jefe te da órdenes. Conviértelas en una lista JSON.
