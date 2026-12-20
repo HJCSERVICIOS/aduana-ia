@@ -117,7 +117,10 @@ class Config:
                  + self.abuelos_ranuras)
         return {"net_interface": self.sip_interfaz or None, "sip_port": self.sip_puerto_local,
                 "expose_headers": CABECERAS_SIP,
-                "max_concurrent_calls": max(2, total)}
+                "max_concurrent_calls": max(2, total),
+                # Sin registro: Asterisk tiene la dirección fija de cada extensión (pjsip.conf). Con registro, el
+                # contacto compartido por las ranuras se perdía entre llamadas (robot 20-dic: 6 de cada 10 al buzón).
+                "reg_interval": 0}
 
 
 config = Config()
