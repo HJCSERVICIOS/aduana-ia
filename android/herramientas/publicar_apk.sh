@@ -38,4 +38,4 @@ json.dump({"version_codigo": int(codigo), "version_nombre": nombre, "sha256": sh
 PY
 echo "Listo: versión $nombre ($codigo), sha256 $sha"
 echo "Subir $salida/ a la VPS (servidor/descargas/) con scp. El enlace para WhatsApp es:"
-echo "  https://aduana.paenchanchar.com/app/descargar"
+echo "  https://secretaria.paenchanchar.com/app/descargar"

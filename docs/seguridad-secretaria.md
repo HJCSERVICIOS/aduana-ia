@@ -28,8 +28,8 @@ La seguridad de la app de Android en sí está en [seguridad-apk.md](seguridad-a
    y `SECRETARIA_CLAVE_DATOS`. **Guardar copia de `SECRETARIA_CLAVE_DATOS` en el gestor de claves: si se pierde, lo cifrado no se recupera.**
 2. Borrar `CLAVE_PRUEBA`, volver a correr `herramientas/armar_asterisk.py` y cerrar los puertos de ensayo en los dos firewalls.
 3. SQL en el proyecto de Supabase de Secretaria, en orden: `003`, `007`, `008`, `011`, `012`, `014`, `013`.
-4. La VPS usa el Caddy de Chatwoot, no nuestro `Caddyfile`: copiarle el bloque de rutas (`@app`, `@secretaria`, `@api` y el
-   `respond 404` final) y poner la IP de ese Caddy en `PROXY_CONFIABLE`. Si se publica el dominio entero, quedan a la vista las rutas internas.
+4. La VPS usa el Caddy de Chatwoot, no nuestro `Caddyfile`: crear el DNS `secretaria.paenchanchar.com` y copiarle los dos bloques, uno por dominio (con su
+   `respond 404` final), y poner la IP de ese Caddy en `PROXY_CONFIABLE`. Si se publica el dominio entero, quedan a la vista las rutas internas.
 5. n8n: en el Webhook, Authentication → Header Auth con la cabecera `X-Aduana-Clave`. Enviar por WhatsApp los eventos
    `app_codigo`, `app_entrada`, `app_cuenta_borrada`, `secretaria_por_borrar` y `secretaria_clave_bloqueada`. El `cliente_id` sale del número
    verificado del WhatsApp, nunca del texto.

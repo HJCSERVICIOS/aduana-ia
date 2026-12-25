@@ -29,7 +29,7 @@ android {
         versionCode = 3          // subirlo en CADA versión: la app solo acepta versiones mayores
         versionName = "0.3.0"
         // Solo HTTPS y solo nuestro servidor
-        buildConfigField("String", "SERVIDOR", "\"https://aduana.paenchanchar.com\"")
+        buildConfigField("String", "SERVIDOR", "\"https://secretaria.paenchanchar.com\"")
     }
 
     signingConfigs {

@@ -38,7 +38,7 @@ Nunca: subir el .jks a GitHub, a la VPS o a un chat; firmar en GitHub Actions co
 
 ## 4. Descarga e instalación del cliente
 
-- Enlace único: `https://aduana.paenchanchar.com/app/descargar` (luego, dominio propio de la marca).
+- Enlace único: `https://secretaria.paenchanchar.com/app/descargar` (luego, dominio propio de la marca).
 - La página explica en 5 pasos «Permitir de esta fuente» y el aviso de Play Protect.
 - Primera vez: lo acompaña el visitador médico. Xiaomi/Redmi a veces pide desactivar «análisis de apps»: no se pide eso; si bloquea, se escala a soporte.
 

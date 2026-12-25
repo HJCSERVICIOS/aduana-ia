@@ -9,6 +9,7 @@ import os
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -639,3 +640,24 @@ def test_activar_guarda_la_sesion_para_despues_de_un_reinicio(clave):
     accesos._sesiones.clear()
     h = {"Authorization": f"Bearer {r.json()['llave']}"}
     assert cli.post("/app/desafiliar", json={"confirmo": True}, headers=h).json()["devolucion"] == 75.9
+
+
+def test_los_dos_negocios_no_se_mezclan():
+    """Héctor 25-dic: son dos aplicaciones distintas. Cada una con su dominio, su paquete y su base."""
+    raiz = Path(__file__).resolve().parents[2]
+    caddy = (raiz / "servidor/Caddyfile").read_text(encoding="utf-8")
+    aduana, secretaria = caddy.split("# ---------- Aduana IA ----------")[1].split("# ---------- Secretaria VIP ----------")
+    assert "/app/*" not in aduana and "/vender " not in aduana and "/secretaria" not in aduana
+    assert not any(r in secretaria for r in ("/plan", "/bromas", "/ventas", "/vendedor", "/panel", "/ajustes"))
+    ajena = {"android/secretaria/src/main": r"aduana|abuelit|chacota|trole", "ios/Secretaria": r"aduana|abuelit|chacota|trole",
+             "servidor/public": r"aduana|abuelit|chacota|trole", "android/app/src/main": r"secretaria ?vip|secretariavip",
+             "ios/Aduana": r"secretaria ?vip|secretariavip", "servidor/ventas_web": r"secretaria ?vip|secretariavip",
+             "servidor/legal": r"secretaria ?vip|secretariavip"}
+    for carpeta, marca in ajena.items():
+        textos = [a for a in (raiz / carpeta).rglob("*") if a.suffix in (".kt", ".xml", ".swift", ".html", ".plist")]
+        assert textos, carpeta
+        assert not [a.name for a in textos if re.search(marca, a.read_text(encoding="utf-8"), re.I)], carpeta
+    gradle = (raiz / "android/secretaria/build.gradle.kts").read_text(encoding="utf-8")
+    assert "https://secretaria." in gradle and "aduana" not in gradle.lower()
+    main = (raiz / "servidor/app/main.py").read_text(encoding="utf-8")
+    assert "crear_libreta(config.secretaria_supabase_url, config.secretaria_supabase_key" in main

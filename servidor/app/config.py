@@ -116,7 +116,7 @@ class Config:
     secretaria_guardado: str = os.getenv("SECRETARIA_GUARDADO", "")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
-    # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
+    # Dirección pública (HTTPS) para el enlace del calendario: https://secretaria.paenchanchar.com
     secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")
     # WhatsApp de la empresa (para el enlace de recomendación wa.me)
     secretaria_whatsapp: str = os.getenv("SECRETARIA_WHATSAPP", "")
