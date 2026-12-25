@@ -43,6 +43,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         ajustes = Ajustes(this)
 
+        findViewById<Button>(R.id.btnPlan).setOnClickListener {
+            startActivity(Intent(this, PlanesActivity::class.java))
+        }
         findViewById<Button>(R.id.btnRol).setOnClickListener { solicitarRol() }
         findViewById<Button>(R.id.btnContactos).setOnClickListener {
             pedirContactos.launch(Manifest.permission.READ_CONTACTS)
@@ -61,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refrescarEstado()
+        refrescarPlan()
         findViewById<TextView>(R.id.registro).text =
             ajustes.registro().joinToString("\n").ifEmpty { "Todavía no hay llamadas filtradas." }
     }
@@ -126,6 +130,17 @@ class MainActivity : AppCompatActivity() {
                 "No se pudo conectar al servidor: ${e.message}"
             }
             runOnUiThread { aviso(resultado) }
+        }
+    }
+
+    /** Muestra lo último que se supo del plan y lo actualiza con la central si se puede. */
+    private fun refrescarPlan() {
+        val pintar = { findViewById<TextView>(R.id.miPlan).text = Planes.resumen(ajustes.plan()) }
+        pintar()
+        val central = Central(ajustes)
+        if (!central.conectada) return
+        thread {
+            if (runCatching { central.plan() }.isSuccess) runOnUiThread { pintar() }
         }
     }
 

@@ -69,6 +69,11 @@ class Config:
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
 
+    # Planes de Aduana (planes.py). Sin Supabase se guardan en este archivo.
+    planes_guardado: str = os.getenv("PLANES_GUARDADO", "datos/planes.json")
+    # Clave SOLO para confirmar pagos (/plan/activar). Nunca va en la app. Vacía = nadie activa.
+    planes_token: str = os.getenv("PLANES_TOKEN", "")
+
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre

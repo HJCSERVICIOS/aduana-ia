@@ -16,7 +16,7 @@ import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
@@ -26,7 +26,8 @@ from .correlacion import correlador
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
-from .portero import Medicion, armar_escena, contador_troleos, decidir, para_playback
+from .planes import PlanInvalido, crear_almacen_planes, planes
+from .portero import Medicion, armar_escena, decidir, para_playback
 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
@@ -59,6 +60,18 @@ class Rechazo(BaseModel):
 
 class Decision(BaseModel):
     decision: str  # "si" | "no"
+
+
+class EleccionPlan(BaseModel):
+    plan: str
+    acepta_reglas: bool = False
+
+
+class PagoConfirmado(BaseModel):
+    usuario_id: str
+    plan: str
+    vence: datetime
+    operacion: str = Field(min_length=6, max_length=200)  # id del pago: enciende un solo plan
 
 
 class Ajustes(BaseModel):
@@ -115,7 +128,7 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
         numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms),
         emergencias=config.emergencias, lista_blanca=config.lista_blanca,
         lista_negra=config.lista_negra, reportes_spam=reportes,
-        troleos_mes=contador_troleos.usados(usuario),
+        troleo=await planes.troleo(usuario),
     )
     # Secretaria VIP: si el dueño del número la tiene, la persona real va con ella.
     ficha = saldo = None
@@ -136,6 +149,8 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
             # El celular verá el número de la central (evita bucles): por WhatsApp le decimos quién es.
             await estado["avisos"].enviar("secretaria_directo", {"cliente_id": ficha.cliente_id, "numero": numero,
                                                                  "quien": d.motivo.removeprefix("pase directo: ")})
+    if d.accion == "grabado":
+        await planes.contar(usuario, "grabado")
     logger.info(f"Portero {numero or 'oculto'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
     return para_dialplan(d, ficha)
 
@@ -172,6 +187,36 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
     return {"ok": True, "cambios": cambios}
 
 
+@api.get("/plan")
+async def ver_plan(x_token: str | None = Header(default=None)):
+    _autorizar(x_token)
+    return await planes.estado(config.titular_id)
+
+
+@api.post("/plan")
+async def elegir_plan(cuerpo: EleccionPlan, x_token: str | None = Header(default=None)):
+    """La app elige. Un plan pagado queda pendiente: aquí nunca se enciende."""
+    _autorizar(x_token)
+    try:
+        await planes.elegir(config.titular_id, cuerpo.plan, cuerpo.acepta_reglas)
+    except PlanInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return await planes.estado(config.titular_id)
+
+
+@api.post("/plan/activar")
+async def activar_plan(cuerpo: PagoConfirmado, x_token_planes: str | None = Header(default=None)):
+    """Pago confirmado. Pide PLANES_TOKEN; el API_TOKEN de la app aquí no sirve."""
+    esperado = config.planes_token
+    if not esperado or not x_token_planes or not hmac.compare_digest(x_token_planes.encode(), esperado.encode()):
+        raise HTTPException(status_code=401, detail="Token inválido")
+    try:
+        await planes.activar(cuerpo.usuario_id, cuerpo.plan, cuerpo.vence, cuerpo.operacion)
+    except PlanInvalido as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return await planes.estado(cuerpo.usuario_id)
+
+
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
 api.include_router(router_app(estado))
 
@@ -194,6 +239,7 @@ async def principal():
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     estado["almacen"] = almacen
+    planes.almacen = crear_almacen_planes(config.supabase_url, config.supabase_key, config.planes_guardado)
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook)

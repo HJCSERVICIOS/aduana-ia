@@ -31,7 +31,7 @@ from .correlacion import Resultado as Suscriptor, correlador
 from .horario import horario_prohibido
 from .emergencias import es_emergencia
 from .personajes import PERSONAJES, PERSONAJE_POR_DEFECTO
-from .portero import contador_troleos
+from .planes import planes
 from .prompts import INSTRUCCION_POR_ACCION, instrucciones_sistema, mensaje_sistema
 from .puntaje import (
     Accion,
@@ -200,13 +200,18 @@ class SesionLlamada:
 
         if r.accion == Accion.PIRATA:
             usuario = (self.suscriptor and self.suscriptor.usuario_id) or self.cfg.titular_id
-            if not contador_troleos.queda(usuario):
-                # Tope del mes: los abuelitos grabados toman la llamada, sin IA.
-                logger.info(f"[{self.id}] Tope de troleos IA alcanzado: pasa a los abuelitos grabados")
+            troleo = await planes.troleo(usuario)
+            if troleo == "colgar":
+                logger.info(f"[{self.id}] Sin troleadas en su plan: se despide y cuelga")
+                await params.result_callback({"accion": "colgar", "instruccion": "Di que no está interesado, despídete en una frase y llama a colgar."})
+                return
+            await planes.contar(usuario, troleo)
+            if troleo == "grabado":
+                # Se acabaron las troleadas en vivo del plan: siguen los abuelitos grabados, sin IA.
+                logger.info(f"[{self.id}] Pasa a los abuelitos grabados")
                 await params.result_callback({"estado": "pasando a los abuelitos"})
                 self._tarea(self._pasar_a_grabados())
                 return
-            contador_troleos.sumar(usuario)
             self._tarea(self._limite_troleo())
         await params.result_callback({"accion": r.accion.value, "instruccion": INSTRUCCION_POR_ACCION[r.accion]})
 

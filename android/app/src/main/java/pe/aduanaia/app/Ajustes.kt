@@ -59,6 +59,13 @@ class Ajustes(context: Context) {
         get() = p.getString("token", "")!!
         set(v) = p.edit().putString("token", v.trim()).apply()
 
+    /** Última respuesta de la central sobre el plan, para mostrarla sin internet. */
+    var planGuardado: String
+        get() = p.getString("plan_estado", "")!!
+        set(v) = p.edit().putString("plan_estado", v).apply()
+
+    fun plan(): EstadoPlan? = planGuardado.ifEmpty { null }?.let { runCatching { Central.leer(it) }.getOrNull() }
+
     /** Últimas 50 decisiones del filtro, para mostrarlas en pantalla. */
     fun anotar(numero: String, veredicto: Veredicto) {
         val arr = JSONArray(p.getString("registro", "[]"))

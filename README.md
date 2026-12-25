@@ -145,12 +145,15 @@ Llamada desviada → Asterisk contesta con un "¿aló?" grabado (Don Teófilo o 
        └─ pregunta a /portero (solo desde el VPS) → pasar | colgar | ia | grabado
             ├─ colgar:  nadie habla, o habla tarde (marcador predictivo)  ← el 98 %
             ├─ ia:      persona que habla enseguida → bot (recepción o troleo)
-            ├─ grabado: spam conocido y ya se usaron los 15 troleos IA del mes
+            ├─ grabado: spam conocido y ya se usaron las troleadas en vivo del plan
             └─ pasar:   emergencias y lista blanca → celular
 ```
 
 - **Sin IA en el portero:** todo pasa en Asterisk con `BackgroundDetect` y audios del disco. Si el servidor no responde, la llamada va al bot y, si el bot tampoco está, al celular.
-- **Tope:** 15 troleos con IA por usuario al mes (`app/portero.py`). Si el bot decide trolear y el tope ya se usó, pasa la llamada a `abuelitos-<tema>` y Asterisk reproduce una escena grabada armada al azar por `/escena` (corte a los 60 s). El contador vive en memoria por ahora; con varios servidores irá a Valkey.
+- **Tope según el plan** (`app/planes.py`): Básico 10, Plus 30 y Full 60 troleadas en vivo al mes; luego siguen los abuelitos grabados (`abuelitos-<tema>`, escena al azar por `/escena`, corte a los 60 s). La prueba son 7 días y 2 grabadas. Sin plan activo, al spam se le cuelga.
+- **Elegir no es pagar:** la app elige con `POST /plan` y un plan pagado queda `pendiente`. Solo lo enciende `POST /plan/activar` con `X-Token-Planes: PLANES_TOKEN`, que no va en la app. El cobro aún no está programado; mientras tanto, la línea de prueba se enciende a mano desde la VPS:
+  `curl -X POST 127.0.0.1:8080/plan/activar -H "X-Token-Planes: $PLANES_TOKEN" -H "Content-Type: application/json" -d '{"usuario_id":"<OWNER_ID>","plan":"full","vence":"2027-12-31T23:59:59-05:00","operacion":"linea-de-prueba"}'`
+- **Dónde se guarda:** tablas de `supabase/004_planes.sql`, o `servidor/datos/planes.json` si no hay Supabase.
 - **Guion:** `servidor/guion/guion.csv` (58 frases). Se genera con `python -m herramientas.generar_voces` (Inworld TTS o grabaciones propias) y queda en `servidor/sonidos/`, montado en Asterisk como `aduana/<id>`. **No se graba hasta que Héctor apruebe el guion.**
 - **Por calibrar con llamadas reales:** `MS_HABLO_TARDE` (4 s) en `app/portero.py`.
 

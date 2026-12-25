@@ -24,6 +24,21 @@
             android:text="@string/lema"
             android:textSize="14sp" />
 
+        <!-- Mi plan -->
+        <TextView style="@style/Titulo" android:text="Mi plan" />
+
+        <TextView
+            android:id="@+id/miPlan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnPlan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ver planes" />
+
         <!-- 1. Activar -->
         <TextView style="@style/Titulo" android:text="1. Activar el filtro" />
 
