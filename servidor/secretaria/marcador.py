@@ -28,7 +28,11 @@ import uuid
 
 from loguru import logger
 
-CARPETA_SALIENTES = os.getenv("SECRETARIA_SALIENTES_DIR", "/srv/salientes")
+CARPETA_LLAMADAS = os.getenv("SECRETARIA_LLAMADAS_DIR", "/srv/llamadas")
+# Asterisk toma TODO archivo que aparezca en salientes/ (también los a medio escribir): se escribe en tmp/
+# (mismo montaje, para que el cambio de carpeta sea instantáneo) y recién ahí se mueve.
+CARPETA_SALIENTES = os.path.join(CARPETA_LLAMADAS, "salientes")
+CARPETA_TMP = os.path.join(CARPETA_LLAMADAS, "tmp")
 CARPETA_FRASES = os.path.join(os.getenv("SECRETARIA_ANUNCIOS_DIR", "/srv/anuncios"), "marcar")
 TOPE_DIA = int(os.getenv("SECRETARIA_MARCAR_TOPE_DIA", "15"))
 ESPACIO_MISMO_NUMERO_S = 600
@@ -126,6 +130,7 @@ class Marcador:
 def escribir_call_file(ident: str, destino: str, timbre: int) -> str:
     """Archivo que Asterisk toma de su carpeta outgoing. Se escribe aparte y se mueve (Asterisk lo lee entero)."""
     os.makedirs(CARPETA_SALIENTES, exist_ok=True)
+    os.makedirs(CARPETA_TMP, exist_ok=True)
     contenido = (f"Channel: Local/{destino}@salida-central\n"
                  f"CallerID: \"Mi Secretaria\" <{os.getenv('NUMERO_ADUANA', '')}>\n"
                  "MaxRetries: 0\n"
@@ -134,7 +139,7 @@ def escribir_call_file(ident: str, destino: str, timbre: int) -> str:
                  f"Setvar: __MARCAR_ID={ident}\n"
                  f"Setvar: __MARCAR_TIMBRE={timbre}\n"
                  "Archive: no\n")
-    tmp = os.path.join(CARPETA_SALIENTES, f".{ident}.tmp")
+    tmp = os.path.join(CARPETA_TMP, f"{ident}.call")
     with open(tmp, "w") as fh:
         fh.write(contenido)
     os.chmod(tmp, 0o666)

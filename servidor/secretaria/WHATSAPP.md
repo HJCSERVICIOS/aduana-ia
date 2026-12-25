@@ -29,6 +29,6 @@ verificación, suscribir «messages». Lo que sale (avisos) va directo del servi
 ## Buzón y central
 - Al colgar en el buzón, Asterisk llama a `/secretaria/buzon/listo`; se transcribe con Gemini y se anota.
 - Saludo del buzón: uno por cliente, con su nombre y la voz Piper de su secretaria (`anuncios/buzon/`).
-- La central marca dejando un «call file» en `servidor/salientes` (= `/var/spool/asterisk/outgoing`).
-  Asterisk corre como usuario `asterisk`: la carpeta debe ser escribible por él (`chmod 777 servidor/salientes`).
+- La central marca dejando un «call file» en `servidor/llamadas/salientes` (= `/var/spool/asterisk/outgoing`);
+  lo arma antes en `llamadas/tmp`. Las dos carpetas deben ser escribibles por Asterisk (`chmod 777`).
   Sin `TRONCAL_USUARIO` no marca nada.
