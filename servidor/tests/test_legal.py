@@ -78,3 +78,10 @@ def test_casilla_y_recuadro_de_grabacion():
     assert re.sub(r"\(legal:\w+\)", "", ios) == android
     cuerpo = (main.LEGAL / "privacidad.html").read_text("utf-8").split("<main>")[1]
     assert cuerpo.index('id="grabacion"') < cuerpo.index('id="responsable"')
+
+
+def test_los_plazos_de_borrado_de_la_politica_son_los_del_servidor():
+    env = (RAIZ / "servidor/.env.example").read_text("utf-8")
+    texto = (main.LEGAL / "privacidad.html").read_text("utf-8")
+    for var in ("GRABACIONES_DIAS", "GRABACIONES_DIAS_EVIDENCIA"):
+        assert f"{re.search(rf'^{var}=(\d+)', env, re.M)[1]} días" in texto
