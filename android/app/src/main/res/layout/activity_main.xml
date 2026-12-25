@@ -24,6 +24,28 @@
             android:text="@string/lema"
             android:textSize="14sp" />
 
+        <!-- Mi plan -->
+        <TextView style="@style/Titulo" android:text="Mi plan" />
+
+        <TextView
+            android:id="@+id/miPlan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnPlan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Ver planes" />
+
+        <Button
+            android:id="@+id/btnActivar"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activar con mi código" />
+
         <!-- 1. Activar -->
         <TextView style="@style/Titulo" android:text="1. Activar el filtro" />
 
@@ -33,6 +55,29 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:textSize="15sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/aceptoLegal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="false"
+                android:minWidth="48dp"
+                android:minHeight="48dp" />
+
+            <TextView
+                android:id="@+id/textoLegal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="15sp" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btnRol"
@@ -142,6 +187,34 @@
             android:layout_height="wrap_content"
             android:inputType="numberDecimal" />
 
+        <!-- Bromas a contactos: solo tras aceptar la responsabilidad -->
+        <TextView style="@style/Titulo" android:text="Bromas a mis contactos 😂" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/broma_ayuda"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/listaBromas"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnElegirBroma"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Elegir a quién hacerle una broma" />
+
+        <Button
+            android:id="@+id/btnQuitarBroma"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Quitar una broma" />
+
         <!-- 4. Reglas -->
         <TextView style="@style/Titulo" android:text="4. Reglas" />
 
@@ -203,5 +276,28 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:textSize="13sp" />
+
+        <!-- Legal: siempre a la mano (lo piden Google Play y Apple) -->
+        <TextView style="@style/Titulo" android:text="Legal" />
+
+        <TextView
+            android:id="@+id/verTerminos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:text="📄 Términos y Condiciones"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/verPrivacidad"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:text="🔒 Política de Privacidad"
+            android:textSize="17sp" />
     </LinearLayout>
 </ScrollView>

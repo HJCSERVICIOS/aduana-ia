@@ -7,16 +7,16 @@ from pathlib import Path
 from app.config import EMERGENCIAS_PERU
 from app.portero import (
     DESPEDIDAS, ESCENAS, INTERRUPCIONES, OFRECIMIENTO, PAR_NO_ESTAMOS, PAUSA, SALUDOS, CUELGUES,
-    ContadorTroleos, Medicion, armar_escena, decidir, para_playback,
+    Medicion, armar_escena, decidir, para_playback,
 )
 
 RAIZ = Path(__file__).resolve().parents[1]
 
 
-def d(numero="999111222", hablo=True, ms=1500, reportes=0, troleos=0, negra=(), blanca=()):
+def d(numero="999111222", hablo=True, ms=1500, reportes=0, troleo="ia", negra=(), blanca=()):
     return decidir(numero, Medicion(hablo, ms), emergencias=list(EMERGENCIAS_PERU),
                    lista_blanca=list(blanca), lista_negra=list(negra),
-                   reportes_spam=reportes, troleos_mes=troleos).accion
+                   reportes_spam=reportes, troleo=troleo).accion
 
 
 def test_nadie_habla_se_cuelga():
@@ -38,19 +38,12 @@ def test_emergencia_y_lista_blanca_pasan_aunque_callen():
     assert d(numero="988777666", hablo=False, blanca=["988777666"]) == "pasar"
 
 
-def test_spam_conocido_se_trolea_hasta_el_tope():
-    assert d(reportes=2, troleos=14) == "ia"
-    assert d(reportes=2, troleos=15) == "grabado"
-    assert d(negra=["999111222"], troleos=20) == "grabado"
-
-
-def test_contador_por_usuario_y_mes():
-    c = ContadorTroleos()
-    for _ in range(15):
-        c.sumar("ana", "2026-12")
-    assert c.usados("ana", "2026-12") == 15
-    assert c.usados("ana", "2027-01") == 0
-    assert c.usados("beto", "2026-12") == 0
+def test_spam_conocido_sigue_el_plan():
+    for troleo in ("ia", "grabado", "colgar"):
+        assert d(reportes=2, troleo=troleo) == troleo
+        assert d(negra=["999111222"], troleo=troleo) == troleo
+    # Quien no es spam conocido pasa a recepción aunque el plan no tenga troleadas.
+    assert d(troleo="colgar") == "ia"
 
 
 def test_escena_al_azar_y_bien_formada():
