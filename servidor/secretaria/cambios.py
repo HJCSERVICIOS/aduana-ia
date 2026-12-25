@@ -88,7 +88,7 @@ def responder(ficha: Ficha, texto: str, hoy: date) -> str | None:
                 "de que no está disponible; tomo los recados y se los agendo. Las emergencias le llegan igual. "
                 + ("Vuelvo a atender sola ese día." if hasta else "Cuando regrese, escríbame «ya volví»."))
     m = _BORRA.match(t)
-    if m and not re.search(r"\brecados?\b|\bcita\b|\breunion\b|\bpendiente", m.group(1)):
+    if m and not re.search(r"\brecados?\b|\bcita\b|\breunion\b|\bpendiente|\baviso\b", m.group(1)):
         return _borrar(ficha, m.group(1))
     m = _CAMBIA.match(t)
     if m:

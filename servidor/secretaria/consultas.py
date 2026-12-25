@@ -10,12 +10,12 @@ from datetime import date, datetime, timedelta
 
 from .modelos import Ficha
 
-_PIDE = re.compile(r"resumen|quien(es)? (me )?(ha |han )?llam|(tengo|hay) (alguna |algun |algunas |algunos )?"
+_PIDE = re.compile(r"^(?:y |ya |oye |dime |)(?:llamo|ha llamado|volvio a llamar) (?!a |al |para |en |por |de |esta |este |alguien)\w+|cuantas llamadas|llamo alguien|resumen|quien(es)? (me )?(ha |han )?llam|(tengo|hay) (alguna |algun |algunas |algunos )?"
                    r"(llamada|mensaje|recado)|me (ha |han )?llamad|alguien (me )?(ha )?llam|"
                    r"(las )?llamadas (de|del) (la manana|la tarde|la noche|hoy|ayer|dia)|(ha|han) llamado|"
                    r"(me )?llamo (el|la) (senor|senora|senorita|doctor|doctora|ingeniero|ingeniera)\b")
 _TITULOS = r"senor|senora|senorita|doctor|doctora|ingeniero|ingeniera|licenciado|licenciada|abogado|abogada|don|dona"
-_NO_NOMBRE = {"la", "el", "hoy", "ayer", "manana", "tarde", "noche", "dia", "nadie", "alguien", "mi", "su", "las",
+_NO_NOMBRE = {"en", "por", "de", "a", "al", "esta", "este", "la", "el", "hoy", "ayer", "manana", "tarde", "noche", "dia", "nadie", "alguien", "mi", "su", "las",
               "los", "y", "si", "que", "una", "un", "alguna", "algun"}
 
 
@@ -71,8 +71,12 @@ async def responder(libreta, ficha: Ficha, texto: str, ahora: datetime) -> str |
     todas = [x for x in await libreta.llamadas_del_dia(ficha.cliente_id, dia)
              if x.accion not in ("spam", "recordatorio", "jefe")]
     en_rango = [x for x in todas if desde <= x.hora.hour < hasta]
+    if re.search(r"\burgente", t):   # «¿llamó alguien urgente?»
+        en_rango = [x for x in en_rango if x.urgente]
+        cuando = "urgentes " + cuando
     lineas = []
-    quiere_resumen = bool(re.search(r"resumen|quien(es)?|llamadas (de|del)|tengo (alguna |algunas )?llamadas", t))
+    quiere_resumen = bool(re.search(r"resumen|quien(es)?|llamadas (de|del)|tengo (alguna |algunas )?llamadas|cuantas|"
+                                    r"alguien", t))
     buscado = _nombre_buscado(t)
     if quiere_resumen or not buscado:
         if en_rango:

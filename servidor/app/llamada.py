@@ -18,12 +18,12 @@ from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
 from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
-from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.sip.connection import SIPConnection
 from pipecat.transports.sip.transport import SIPParams, SIPTransport
 from pipecat.workers.runner import WorkerRunner
 
+from .gemini_perezoso import GeminiPerezoso as GeminiLiveLLMService
 from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
 from .config import Config
@@ -393,8 +393,7 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         user=cfg.sip_usuario,
         domain=cfg.sip_dominio,
         password=cfg.sip_password,
-        sip_port=cfg.sip_puerto_local,
-        max_concurrent_calls=max(2, cfg.llamadas_simultaneas),
+        **cfg.ajustes_sip(),
     )
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
     personaje = PERSONAJES.get(cfg.personaje, PERSONAJES[PERSONAJE_POR_DEFECTO])
@@ -409,7 +408,9 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
             language=cfg.idioma,
             system_instruction=instrucciones_sistema(cfg.titular_nombre, personaje.clave, cfg.nivel_picardia),
         ),
-        inference_on_context_initialization=False,
+        # True: el primer mensaje con run_llm («Saluda ahora») hace hablar a la IA. Con False el saludo
+        # quedaba en el contexto sin respuesta y solo hablaba cuando quien llama decía algo (robot 19-dic).
+        inference_on_context_initialization=True,
     )
     contexto = LLMContext(tools=_esquemas(sesion))
     agregadores = LLMContextAggregatorPair(contexto)
@@ -427,7 +428,8 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         grabadora,
         agregadores.assistant(),
     ])
-    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000),
+                            idle_timeout_secs=None)
     sesion.worker = worker
 
     @transport.connection.event_handler("incoming")
@@ -454,6 +456,7 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
             await connection.reject(603)
             await worker.queue_frame(EndFrame())
             return
+        await llm.conectar()
         await connection.answer()
 
     @transport.event_handler("on_client_connected")
@@ -480,7 +483,9 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
             logger.debug(f"Ranura {ranura}: sin llamadas, se recicla la sesión")
             await worker.queue_frame(EndFrame())
 
-    reciclaje = asyncio.create_task(reciclar())
+    # Ya no se recicla la ranura: Gemini se conecta recién al entrar la llamada, y al
+    # reciclar se borraba el registro SIP compartido de las otras ranuras (llamadas sin contestar).
+    reciclaje = asyncio.create_task(asyncio.sleep(0))
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
     logger.info(f"Ranura {ranura} lista, esperando llamada…")
