@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import time
 import uuid
@@ -23,6 +24,8 @@ from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.sip.connection import SIPConnection
 from pipecat.transports.sip.transport import SIPParams, SIPTransport
 from pipecat.workers.runner import WorkerRunner
+
+from comun import grabaciones
 
 from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
@@ -200,12 +203,11 @@ class SesionLlamada:
 
         if r.accion == Accion.PIRATA:
             usuario = (self.suscriptor and self.suscriptor.usuario_id) or self.cfg.titular_id
-            troleo = await planes.troleo(usuario)
+            troleo = await planes.tomar(usuario)
             if troleo == "colgar":
                 logger.info(f"[{self.id}] Sin troleadas en su plan: se despide y cuelga")
                 await params.result_callback({"accion": "colgar", "instruccion": "Di que no está interesado, despídete en una frase y llama a colgar."})
                 return
-            await planes.contar(usuario, troleo)
             if troleo == "grabado":
                 # Se acabaron las troleadas en vivo del plan: siguen los abuelitos grabados, sin IA.
                 logger.info(f"[{self.id}] Pasa a los abuelitos grabados")
@@ -372,13 +374,15 @@ class SesionLlamada:
             logger.error(f"[{self.id}] No se pudo mandar a revisión: {e}")
 
 
-def _guardar_wav(ruta: str, audio: bytes, rate: int, canales: int):
-    os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    with wave.open(ruta, "wb") as w:
+def _guardar_wav(ruta: str, audio: bytes, rate: int, canales: int) -> bool:
+    """Guarda el audio ya cifrado. False si no hay clave: no queda grabación."""
+    en_memoria = io.BytesIO()
+    with wave.open(en_memoria, "wb") as w:
         w.setnchannels(canales)
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes(audio)
+    return grabaciones.guardar(ruta, en_memoria.getvalue())
 
 
 REINICIO_SIN_LLAMADAS_S = 9 * 60  # la sesión de Gemini Live no debe quedar abierta y ociosa mucho rato
@@ -470,9 +474,9 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
     @grabadora.event_handler("on_audio_data")
     async def al_audio(_proc, audio, rate, canales):
         if audio:
-            ruta = os.path.join(cfg.carpeta_grabaciones, f"{sesion.id}.wav")
-            _guardar_wav(ruta, audio, rate, canales)
-            ruta_audio["ruta"] = ruta
+            ruta = os.path.join(cfg.carpeta_grabaciones, f"{sesion.id}{grabaciones.EXT}")
+            if _guardar_wav(ruta, audio, rate, canales):
+                ruta_audio["ruta"] = ruta
 
     async def reciclar():
         await asyncio.sleep(REINICIO_SIN_LLAMADAS_S)
