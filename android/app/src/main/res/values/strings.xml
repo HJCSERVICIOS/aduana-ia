@@ -3,4 +3,12 @@
     <string name="app_name">Aduana IA</string>
     <string name="lema">Tus llamadas pasan por aduana. Los molestosos, por el pirata.</string>
     <string name="ayuda_desvio">Cuando rechazo a un desconocido, el operador lo desvía a la Aduana. Toca un botón, se abre el marcador con el código listo y presiona llamar. Prueba con tu operador: no todos lo permiten igual.</string>
+
+    <!-- Bromas a contactos. broma_version y broma_texto deben ser IGUALES a servidor/app/bromas.py.
+         Si cambia el texto, subir la versión en los dos lados: todos tendrán que aceptar de nuevo. -->
+    <string name="broma_version" translatable="false">2026-12-25</string>
+    <string name="broma_texto">Quiero que Aduana le haga una broma telefónica a esta persona de mis contactos. Acepto que yo soy el único responsable de la broma y de sus consecuencias, y que yo soy responsable de usar los datos de esa persona (su nombre, su número y la grabación de su llamada) para hacerla. No la usaré para acosar ni amenazar, y la quitaré si esa persona me lo pide.</string>
+    <string name="broma_casilla">He leído esto y acepto la responsabilidad por la broma y por el uso de los datos de esta persona.</string>
+    <string name="broma_boton">Acepto la responsabilidad</string>
+    <string name="broma_ayuda">Tus contactos siempre suenan normal. Si quieres hacerle una broma a uno, elígelo y acepta la responsabilidad. Sin eso, la Aduana no trolea a ningún contacto.</string>
 </resources>

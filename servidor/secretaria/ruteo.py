@@ -7,8 +7,9 @@ tiene Secretaria VIP, este módulo ajusta la decisión:
   ------------------+----------------------------------------+------------------
   pasar (emergencia | —                                      | pasar (igual)
    o lista blanca)  |                                        |
-  cualquiera        | número en su lista de pase directo     | directo: a su celular, sin IA
   cualquiera        | llama el propio profesional            | secretaria (modo jefe)
+  broma aceptada    | también tiene Aduana                   | troleo (igual)
+  cualquiera        | número en su lista de pase directo     | directo: a su celular, sin IA
   colgar (robot)    | —                                      | colgar: no gasta minutos
   ia/grabado (spam) | también tiene Aduana                   | troleo (igual)
                     | solo Secretaria                        | colgar
@@ -45,6 +46,8 @@ def rutear(d: Decision, ficha: Ficha | None, saldo: Saldo | None, numero: str = 
         return d
     if es_el_jefe(ficha, numero):
         return Decision("secretaria", "llama el profesional: modo jefe")
+    if d.broma and ficha.tiene("aduana"):
+        return d    # broma a un contacto, aceptada por el suscriptor (app/bromas.py)
     p = es_pase_directo_por_numero(ficha, numero)
     if p:
         return Decision("directo", f"pase directo: {p.get('nombre', '')}")

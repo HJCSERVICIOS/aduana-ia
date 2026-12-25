@@ -6,8 +6,15 @@ import org.junit.Test
 class FiltroTest {
     private fun entrada(
         numero: String?, contacto: Boolean = false, aduana: String = "014567890",
-        negra: Set<String> = emptySet(), s500: Boolean = false,
-    ) = EntradaFiltro(numero, contacto, aduana, negra, s500)
+        negra: Set<String> = emptySet(), s500: Boolean = false, broma: Boolean = false,
+    ) = EntradaFiltro(numero, contacto, aduana, negra, s500, broma)
+
+    @Test fun contactoVaALaAduanaSoloConBromaAceptada() {
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("999111222", contacto = true, negra = setOf("999111222"))))
+        assertEquals(Veredicto.A_LA_ADUANA, Filtro.decidir(entrada("999111222", contacto = true, broma = true)))
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("999111222", contacto = true, broma = true, aduana = "")))
+        assertEquals(Veredicto.PASA, Filtro.decidir(entrada("105", contacto = true, broma = true)))
+    }
 
     @Test fun contactoPasa() = assertEquals(Veredicto.PASA, Filtro.decidir(entrada("+51999111222", contacto = true)))
 

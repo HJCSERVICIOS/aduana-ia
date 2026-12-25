@@ -55,15 +55,24 @@ class Decision:
     accion: str  # pasar | colgar | ia | grabado (+ secretaria | buzon, ver secretaria/ruteo.py)
     motivo: str
     spam: bool = False  # el portero lo reconoció como spam (lo usa la Secretaria VIP)
+    broma: bool = False  # contacto con broma aceptada por el suscriptor (ver bromas.py)
 
 
 def decidir(numero: str, medicion: Medicion, *, emergencias: list[str], lista_blanca: list[str],
             lista_negra: list[str], reportes_spam: int, troleos_mes: int,
-            tope: int = TOPE_TROLEOS_IA_MES) -> Decision:
+            tope: int = TOPE_TROLEOS_IA_MES, broma: bool = False, contacto: bool = False) -> Decision:
+    """broma: el suscriptor aceptó la responsabilidad de trolear a este número.
+    contacto: la app avisó que llama uno de sus contactos; sin broma aceptada no se trolea."""
     if es_emergencia(numero, emergencias):
         return Decision("pasar", "emergencia")
+    if broma:
+        if troleos_mes >= tope:
+            return Decision("grabado", f"broma aceptada y tope de {tope} troleos IA alcanzado", broma=True)
+        return Decision("ia", "broma a contacto, aceptada por el suscriptor", broma=True)
     if numero and numero in lista_blanca:
         return Decision("pasar", "lista blanca")
+    if contacto:
+        return Decision("ia", "contacto sin broma aceptada: recepción, nunca troleo")
     if not medicion.hablo:
         return Decision("colgar", "nadie habló en 6 s")
     if medicion.ms_hasta_frase >= MS_HABLO_TARDE:

@@ -142,6 +142,34 @@
             android:layout_height="wrap_content"
             android:inputType="numberDecimal" />
 
+        <!-- Bromas a contactos: solo tras aceptar la responsabilidad -->
+        <TextView style="@style/Titulo" android:text="Bromas a mis contactos 😂" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/broma_ayuda"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/listaBromas"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnElegirBroma"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Elegir a quién hacerle una broma" />
+
+        <Button
+            android:id="@+id/btnQuitarBroma"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Quitar una broma" />
+
         <!-- 4. Reglas -->
         <TextView style="@style/Titulo" android:text="4. Reglas" />
 

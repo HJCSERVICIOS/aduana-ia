@@ -69,7 +69,7 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Para las bromas a contactos, ejecutar también `supabase/005_bromas_contactos.sql`. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.
@@ -82,6 +82,16 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 1. Tocar "Hacer de Aduana mi filtro de llamadas" y "Permitir leer mis contactos".
 2. Escribir el número de la Aduana y activar el desvío.
 3. Elegir personaje y picardía, y tocar "Guardar y enviar al servidor".
+
+## Bromas a contactos: primero se acepta la responsabilidad
+Los contactos siempre suenan normal y nunca se trolean, salvo que el suscriptor elija a esa persona en la app
+(sección "Bromas a mis contactos"), marque la casilla y toque **Acepto la responsabilidad**: por la broma y por el uso
+de los datos de esa persona.
+- La aceptación es **por persona** y se guarda en el servidor con fecha, versión y texto exacto (`bromas_contactos`). Sin Supabase vive en memoria: al reiniciar se pierde y la broma deja de hacerse.
+- El candado está en el servidor (`app/bromas.py`), no solo en la app. Si no se puede comprobar la aceptación, no hay broma.
+- Si un contacto sin broma aceptada llega a la Aduana (no contestaste), la IA lo atiende o toma el mensaje. Para saberlo, la app avisa `POST /contacto` con el número de esa llamada; se recuerda 2 minutos y no se guarda. La lista de contactos nunca se envía.
+- La broma a un contacto no marca su número como spam ni va a Radio Chacota.
+- El texto está en `app/bromas.py` y en `strings.xml`. Si cambia, hay que subir la versión en ambos y todos vuelven a aceptar.
 
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.

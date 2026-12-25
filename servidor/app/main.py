@@ -16,12 +16,14 @@ import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
+from .bromas import TEXTO_ACEPTACION, VERSION_TEXTO, broma_permitida, contactos_llamando
 from .config import TOPE_MINUTOS_TROLEO, config
 from .correlacion import correlador
+from .emergencias import es_emergencia
 
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
@@ -55,6 +57,16 @@ def _autorizar(token: str | None):
 
 class Rechazo(BaseModel):
     numero: str = ""  # "" si era número oculto
+
+
+class AceptarBroma(BaseModel):
+    numero: str
+    acepto: StrictBool  # tiene que ser true: el botón «Acepto la responsabilidad»
+    version: str        # versión del texto que se le mostró
+
+
+class NumeroContacto(BaseModel):
+    numero: str
 
 
 class Decision(BaseModel):
@@ -100,6 +112,56 @@ async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     return {"ok": True}
 
 
+def _numero_de_contacto(numero: str) -> str:
+    n = normalizar(numero) if len(numero) <= 30 else ""
+    if not 6 <= len(n) <= 15:
+        raise HTTPException(status_code=400, detail="Número inválido")
+    return n
+
+
+@api.post("/contacto")
+async def contacto(cuerpo: NumeroContacto, x_token: str | None = Header(default=None)):
+    """La app avisa: el que está llamando es un contacto. Si la llamada se desvía a la
+    Aduana (no contestó), no se le trolea salvo broma aceptada. No se guarda en disco."""
+    _autorizar(x_token)
+    if len(cuerpo.numero) > 30:
+        raise HTTPException(status_code=400, detail="numero demasiado largo")
+    contactos_llamando.avisar(config.titular_id, cuerpo.numero)
+    return {"ok": True}
+
+
+@api.post("/bromas/aceptar")
+async def aceptar_broma(cuerpo: AceptarBroma, x_token: str | None = Header(default=None)):
+    """El suscriptor acepta la responsabilidad de la broma a UN contacto."""
+    _autorizar(x_token)
+    if not cuerpo.acepto:
+        raise HTTPException(status_code=400, detail="Sin aceptar la responsabilidad no se puede hacer la broma")
+    if cuerpo.version != VERSION_TEXTO:
+        raise HTTPException(status_code=409, detail="El texto de aceptación cambió: actualiza la app y acepta de nuevo")
+    numero = _numero_de_contacto(cuerpo.numero)
+    if es_emergencia(numero, config.emergencias):
+        raise HTTPException(status_code=400, detail="A un número de emergencia no se le hacen bromas")
+    try:
+        await estado["almacen"].aceptar_broma(config.titular_id, numero, VERSION_TEXTO, TEXTO_ACEPTACION)
+    except Exception as e:
+        logger.error(f"No se guardó la aceptación de broma: {e}")
+        raise HTTPException(status_code=503, detail="No se pudo guardar tu aceptación; intenta de nuevo")
+    return {"ok": True}
+
+
+@api.post("/bromas/quitar")
+async def quitar_broma(cuerpo: NumeroContacto, x_token: str | None = Header(default=None)):
+    _autorizar(x_token)
+    try:
+        await estado["almacen"].quitar_broma(config.titular_id, _numero_de_contacto(cuerpo.numero))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"No se quitó la broma: {e}")
+        raise HTTPException(status_code=503, detail="No se pudo quitar la broma; intenta de nuevo")
+    return {"ok": True}
+
+
 @api.get("/portero", response_class=PlainTextResponse)
 async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
                   diversion: str = "", history: str = ""):
@@ -116,6 +178,8 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
         emergencias=config.emergencias, lista_blanca=config.lista_blanca,
         lista_negra=config.lista_negra, reportes_spam=reportes,
         troleos_mes=contador_troleos.usados(usuario),
+        broma=await broma_permitida(estado["almacen"], usuario, numero),
+        contacto=contactos_llamando.es_contacto(usuario, numero),
     )
     # Secretaria VIP: si el dueño del número la tiene, la persona real va con ella.
     ficha = saldo = None

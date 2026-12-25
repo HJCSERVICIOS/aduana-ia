@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
             ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, personajes.map { it.second })
 
         cargar()
+        Bromas(this, ajustes)
     }
 
     override fun onResume() {
