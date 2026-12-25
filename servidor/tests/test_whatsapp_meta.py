@@ -181,3 +181,11 @@ def test_nota_de_voz_del_jefe_se_baja_de_meta_y_va_a_nota_voz():
 def test_firma():
     assert firma_valida("k", b"abc", "sha256=" + hmac.new(b"k", b"abc", hashlib.sha256).hexdigest())
     assert not firma_valida("", b"abc", "sha256=x") and not firma_valida("k", b"abc", "")
+
+
+def test_bienvenida_resumen_y_cobro_usan_su_plantilla():
+    falsa, puente, _, _ = armar_todo([ficha()])   # nunca escribió: todo va con plantilla
+    for ev in ("secretaria_bienvenida", "secretaria_resumen_diario", "secretaria_cobro"):
+        asyncio.run(puente.al_aviso(ev, {"cliente_id": "doc-1", "texto": "hola"}))
+    assert [m["template"]["name"] for m in falsa.mensajes()] == \
+        ["secretaria_bienvenida", "secretaria_resumen", "secretaria_cobro"]

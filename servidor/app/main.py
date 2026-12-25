@@ -237,7 +237,8 @@ async def principal():
         meta = WhatsAppMeta.desde_env()
         interno = httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://interno",
                                     headers={"x-token": config.api_token}, timeout=120.0)
-        estado["whatsapp"] = Puente(meta, estado["libreta"], interno)
+        from secretaria.marcador import Marcador
+        estado["whatsapp"] = Puente(meta, estado["libreta"], interno, central=Marcador(estado["libreta"]).marcar)
         avisos.oyentes.append(estado["whatsapp"].al_aviso)
         logger.info("WhatsApp de la Secretaria: " + ("Meta conectado" if meta.activo else
                                                      "SIN claves de Meta (los avisos no salen)"))

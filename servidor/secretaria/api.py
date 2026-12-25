@@ -132,6 +132,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     # el mismo pago dos veces (ataque de «race condition»). La API corre en un solo proceso.
     candado_pagos = estado.setdefault("candado_pagos", asyncio.Lock())
 
+    def estado_lib():
+        return estado.get("libreta")
+
     def libreta():
         if estado.get("libreta") is None:
             raise HTTPException(503, "Secretaria apagada")
@@ -1095,6 +1098,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         from . import transferencia
         p = transferencia.marcar(llamada, re.sub(r"[^A-Za-z]", "", estado)[:20])
         return p["estado"] if p else ""
+
+    @r.get("/marcar/resultado", response_class=PlainTextResponse)
+    async def marcar_resultado(req: Request, id: str = "", estado: str = ""):
+        """Asterisk cuenta cómo terminó una llamada que hizo la central (secretaria/marcador.py)."""
+        solo_local(req)
+        from . import marcador
+        return await marcador.resultado(estado_lib(), id, re.sub(r"[^A-Za-z]", "", estado)[:20])
 
     @r.get("/buzon/saludo", response_class=PlainTextResponse)
     async def buzon_saludo(req: Request, cliente: str = ""):

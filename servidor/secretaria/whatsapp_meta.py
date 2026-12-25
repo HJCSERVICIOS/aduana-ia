@@ -39,6 +39,25 @@ MAX_PIE = 1024
 MAX_PARAMETRO = 1000   # Meta corta las variables de plantilla largas
 
 
+# Plantillas que hay que aprobar en Meta (todas con UNA variable {{1}} en medio del texto; Meta no deja una
+# variable al inicio ni al final). Héctor 25-dic: primero bienvenida, resumen y cobro.
+PLANTILLAS = {
+    "secretaria_bienvenida": ("SECRETARIA_WA_PLANTILLA_BIENVENIDA", "secretaria_bienvenida"),
+    "secretaria_resumen_diario": ("SECRETARIA_WA_PLANTILLA_RESUMEN", "secretaria_resumen"),
+    "secretaria_cobro": ("SECRETARIA_WA_PLANTILLA_COBRO", "secretaria_cobro"),
+    "secretaria_fin_prueba": ("SECRETARIA_WA_PLANTILLA_COBRO", "secretaria_cobro"),
+}
+
+
+def plantilla_de(evento: str, rol: str, general: str, tercero: str) -> str:
+    if rol == "tercero":
+        return tercero
+    if evento in PLANTILLAS:
+        var, defecto = PLANTILLAS[evento]
+        return os.getenv(var, defecto)
+    return general
+
+
 def a_wa(numero: str) -> str:
     """Celular peruano de 9 dígitos → 51XXXXXXXXX (formato de Meta). Otros países se dejan como vienen."""
     d = "".join(c for c in (numero or "") if c.isdigit())
@@ -74,8 +93,8 @@ class WhatsAppMeta:
     @classmethod
     def desde_env(cls) -> "WhatsAppMeta":
         return cls(os.getenv("SECRETARIA_WA_TOKEN", ""), os.getenv("SECRETARIA_WA_PHONE_ID", ""),
-                   os.getenv("META_APP_SECRET", ""), os.getenv("SECRETARIA_WA_PLANTILLA", "aviso_secretaria"),
-                   os.getenv("SECRETARIA_WA_PLANTILLA_TERCERO", "recado_secretaria"),
+                   os.getenv("META_APP_SECRET", ""), os.getenv("SECRETARIA_WA_PLANTILLA", "secretaria_aviso"),
+                   os.getenv("SECRETARIA_WA_PLANTILLA_TERCERO", "secretaria_recado"),
                    os.getenv("SECRETARIA_WA_IDIOMA", "es"))
 
     @property
@@ -134,7 +153,7 @@ class WhatsAppMeta:
             logger.warning(f"WhatsApp: {e.evento} sin número de destino ({e.rol}); no se manda")
             return 0
         if e.plantilla or not ventana:
-            nombre = self.plantilla_tercero if e.rol == "tercero" else self.plantilla
+            nombre = plantilla_de(e.evento, e.rol, self.plantilla, self.plantilla_tercero)
             return int(await self.mandar(e.para, self._plantilla(nombre, e.texto)))
         ok = 0
         texto = (e.texto or "")[:MAX_TEXTO]
