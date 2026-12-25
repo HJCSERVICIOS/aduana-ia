@@ -312,7 +312,7 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
 
 
 HORA_PAGO_VENDEDORES = "09:00"
-DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto (Héctor: el bono se acumula una semana)
+DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto 
 
 
 async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
@@ -333,7 +333,7 @@ async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
 
 
 async def por_pagar_a_vendedores(libreta, hoy: date) -> str:
-    """Para la empresa, cada lunes: a quién yapearle (bonos con 7 días, residuales con 15 días ya cumplidos)."""
+    """Para la empresa, cada lunes: a quién yapearle (ventas con 8 días, renovaciones con 15 días ya cumplidos)."""
     from .comisiones import por_pagar
     from .pagos import nombre_vendedor
     lineas = []

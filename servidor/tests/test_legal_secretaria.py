@@ -8,7 +8,7 @@ import pytest
 from herramientas import armar_legal_secretaria as armar
 from secretaria import activacion, legal, prompts, ruteo
 from secretaria.libreta import LIMA
-from secretaria.modelos import Ficha
+from secretaria.modelos import INSCRIPCION, PLANES, Ficha
 from test_activacion import CEL, activar, ficha, m, pagar, registrar  # noqa: F401  (m es la fixture)
 
 VENDEDOR = "955111222"
@@ -137,7 +137,11 @@ def test_repetir_la_aceptacion_no_la_duplica():
 
 
 def test_la_inscripcion_se_dice_antes_de_aceptar(m):  # noqa: F811
-    for texto in (wa(m, ALTA), m.c.get("/vender").text, legal.pregunta_al_cliente("Ana Ríos")):
+    for texto in (wa(m, ALTA), legal.pregunta_al_cliente("Ana Ríos")):
         assert "S/ 50.00 de inscripción" in texto and "inscripción no se devuelve" in texto
     t = m.c.get("/app/terminos").text
-    assert "129.90" in t and "La inscripción de S/ 50.00 no se devuelve" in t
+    pagina = m.c.get("/vender").text
+    assert pagina.index('id="n-insc"') < pagina.index("La inscripción no se devuelve") < pagina.index('id="n-acepto"')
+    for plan in ("vip_79", "vip_99", "ilimitado"):       # los precios de los Términos son los que se cobran
+        assert all(f"S/&nbsp;{x:.2f}<" in t for x in (PLANES[plan]["precio"], PLANES[plan]["precio"] + INSCRIPCION))
+    assert f"S/ {INSCRIPCION:.2f}" in t and "La inscripción de S/ 50.00 no se devuelve" in t

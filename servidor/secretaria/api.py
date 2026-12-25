@@ -27,7 +27,7 @@ from .pagos import PagoRepetido, aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
-from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
+from .modelos import INSCRIPCION, PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
@@ -120,10 +120,6 @@ CAMPOS_ALTA = {"cliente_id", "negocio", "profesional", "saludo", "rubro", "profe
 def _google_ofrecer(ficha: Ficha) -> bool:
     from . import google_calendar
     return google_calendar.disponible() and not ficha.google_token
-
-
-def precio_de(plan: str = "", recarga: str = "") -> float:
-    return RECARGAS[recarga]["precio"] if recarga else PLANES[plan]["precio"]
 
 
 def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
@@ -239,7 +235,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
                               for k, p in PLANES.items() if k.startswith("vip_"))
         prueba = "\nTiene 7 días de prueba desde que la active: si no le gusta, se desafilia y le devolvemos su " \
-                 "dinero." if activacion.por_pagar(ficha) and not ficha.activada else ""
+                 "mes (la inscripción no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
+        if cobro.debe_inscripcion(ficha):
+            prueba = (f"\nCon su primer mes se paga una sola vez la inscripción de {minutos.soles(INSCRIPCION)}; "
+                      "va sumada en el mismo Yape." + prueba)
         return ("¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}" + prueba)
 
@@ -433,7 +432,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/devoluciones")
     async def devoluciones(x_token: str | None = Header(default=None)):
-        """A quién hay que devolverle su dinero por Yape."""
+        """A quién hay que devolverle su mes por Yape."""
         autorizar(x_token)
         return [{"cliente_id": f.cliente_id, "nombre": f.nombre, "celular": f.movil,
                  "monto": activacion.devolucion_pendiente(f), "desde": f.desafiliacion.get("fecha", ""),
@@ -470,8 +469,6 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, f"Recarga desconocida. Hay: {list(RECARGAS)}")
         if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
             raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
-        if pg.monto + 0.005 < precio_de(pg.plan, pg.recarga):
-            raise HTTPException(400, f"El monto no alcanza: cuesta {minutos.soles(precio_de(pg.plan, pg.recarga))}")
         lib = libreta()
         if not pg.cliente_id:   # ¿quién pagó? por celular o por nombre y apellido
             hallados = cobro.identificar(await lib.todas_las_fichas(), celular=pg.yape_celular, nombre=pg.yape_nombre)
@@ -481,8 +478,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                     "candidatos": [{"cliente_id": f.cliente_id, "nombre": f.nombre, "negocio": f.negocio}
                                    for f in hallados]})
             pg.cliente_id = hallados[0].cliente_id
-        ficha = await ficha_o_404(pg.cliente_id)
         async with candado_pagos:
+            ficha = await ficha_o_404(pg.cliente_id)
+            cuesta = cobro.precio(ficha, pg.plan, pg.recarga)
+            if pg.monto + 0.005 < cuesta:
+                partes = "" if pg.recarga else cobro.desglose(ficha, pg.plan)
+                raise HTTPException(400, f"El monto no alcanza: cuesta {minutos.soles(cuesta)}"
+                                         + (f" ({partes})" if partes else ""))
             if pg.operacion and await lib.pago_existe(pg.operacion):
                 raise HTTPException(409, "Ese pago de Yape ya se registró")
             try:
@@ -690,7 +692,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
-        """Lo que ya toca pagarle por Yape al vendedor (bonos de hace 7 días, residuales de hace 15)."""
+        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15)."""
         autorizar(x_token)
         movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
                                     datetime.now(LIMA).date())

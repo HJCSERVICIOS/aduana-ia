@@ -18,22 +18,20 @@ class PagoRepetido(Exception):
 
 
 async def avisar_vendedor(lib, avisos, ficha: Ficha, movs: list, que: str, monto: float) -> None:
-    """'Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90. Ganó su bono…'"""
+    """'Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/129,90. Ganó S/40,00…'"""
     if not movs:
         return
     v = await lib.vendedor(ficha.vendedor)
     pendiente = [m for m in await lib.movimientos_de(ficha.vendedor) if not m.pagada]
-    bono = sum(m.monto for m in movs if m.tipo == "bono")
-    residual = sum(m.monto for m in movs if m.tipo == "residual")
+    gano = " y ".join(f"{minutos.soles(m.monto)} por {'esta venta' if m.tipo == 'bono' else 'la renovación'} "
+                      f"(se paga desde el {m.pagar_desde:%d/%m})" for m in movs)
     doctor = ficha.profesional or ficha.nombre or ficha.negocio
     for art in ("el ", "la "):      # "la doctora Ana Ríos" → "su doctora Ana Ríos"
         doctor = doctor.removeprefix(art)
     if not ficha.tratamiento or ficha.tratamiento == "nombre":
         doctor = f"cliente {ficha.nombre or doctor}"
     texto = (f"💼 {nombre_vendedor(v) if v else ficha.vendedor}, su {doctor} {que} {minutos.soles(monto)}. "
-             + (f"Ganó su bono de {minutos.soles(bono)} (se paga a la semana) y su" if bono else "Su")
-             + f" residual de {minutos.soles(residual)} ya está en su lista (se paga a los 15 días). "
-             f"Lleva acumulado por cobrar: {minutos.soles(sum(m.monto for m in pendiente))}.")
+             f"Ganó {gano}. Lleva acumulado por cobrar: {minutos.soles(sum(m.monto for m in pendiente))}.")
     await avisos.enviar("secretaria_comision", {"codigo": ficha.vendedor, "celular": v.celular if v else "",
                                                 "texto": texto})
 
@@ -44,14 +42,14 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
     if activacion.por_pagar(ficha):   # todavía no la activa: el pago genera su código (Héctor 25-dic)
         if recarga:
             raise ValueError("Primero tiene que activar su plan; después puede recargar")
-        if await lib.registrar_pago(ficha.cliente_id, plan, monto, ahora, [], operacion) is False:
+        insc = cobro.inscripcion_en(ficha, plan, monto)
+        if await lib.registrar_pago(ficha.cliente_id, plan, monto, ahora, [], operacion, inscripcion=insc) is False:
             raise PagoRepetido(operacion)
-        return await activacion.anotar_pago(lib, avisos, ficha, plan, monto, ahora)
-    previos = await lib.pagos_vip(ficha.cliente_id)
-    plan_base = ficha.plan if recarga else plan
-    movs = comisiones.calcular(ficha, plan_base, monto, previos, ahora, recarga=bool(recarga))
+        return await activacion.anotar_pago(lib, avisos, ficha, plan, monto, ahora, insc)
+    insc = 0.0 if recarga else cobro.inscripcion_en(ficha, plan, monto)
+    movs = comisiones.calcular(ficha, plan, monto, insc, ahora, recarga=bool(recarga))
     if await lib.registrar_pago(ficha.cliente_id, "recarga_" + recarga if recarga else plan, monto, ahora, movs,
-                                operacion) is False:
+                                operacion, inscripcion=insc) is False:
         raise PagoRepetido(operacion)
     from .aviso_voz import vocativo
     from .modelos import PLANES, RECARGAS
@@ -66,6 +64,8 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
     else:
         cambia = ficha.plan != plan and not PLANES.get(ficha.plan, {}).get("prueba")
         ficha.plan = plan
+        if insc:
+            ficha.inscripcion = ahora.isoformat()
         if cambia:   # subió (o bajó) de plan: el nuevo corre 30 días desde hoy, con sus minutos completos
             ficha.pagado_hasta = ficha.primer_periodo = ""
         ficha.pagado_hasta = cobro.siguiente_vencimiento(ficha, ahora)

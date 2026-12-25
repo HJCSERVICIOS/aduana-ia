@@ -5,8 +5,8 @@
      de activación y le llega a SU WhatsApp. El vendedor no lo ve.
   3. Lo escribe en la app (o se lo manda a su secretaria por WhatsApp) y se activa. Ahí empiezan a correr
      7 días de prueba + los 30 días que pagó. Los minutos del plan son uno solo para todo ese tramo.
-  4. «Desafiliarme»: dentro de los 7 días se apaga al instante y se le devuelve TODO lo que pagó; después,
-     no se le cobra más y sigue atendiendo hasta el último día pagado.
+  4. «Desafiliarme»: dentro de los 7 días se apaga al instante y se le devuelve su mes adelantado (la
+     inscripción de S/50 no: es la compra de la aplicación); después, no se le cobra más y sigue atendiendo hasta el último día pagado.
 
 La devolución la yapea una persona de la empresa: aquí solo queda anotada como pendiente.
 La comisión del vendedor nace al ACTIVARSE (no al pagar) y se borra si hay devolución.
@@ -23,7 +23,7 @@ from datetime import datetime, timedelta
 from app.config import config
 
 from . import cobro, comisiones, legal
-from .modelos import PLANES, Ficha
+from .modelos import INSCRIPCION, PLANES, Ficha
 
 DIAS_GARANTIA = 7
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # sin 0/O ni 1/I/L: se dicta y se copia sin confusión
@@ -71,17 +71,23 @@ async def enviar_codigo(lib, avisos, ficha: Ficha) -> str:
              + "También puede mandarme el código por aquí mismo y la activo.\n"
              f"Al activarla confirma que leyó y acepta estos documentos:\n{legal.enlaces()}\n"
              f"Desde que la active tiene {DIAS_GARANTIA} días de prueba: si no le gusta, se desafilia y le "
-             "devolvemos su dinero. No comparta este código.")
+             f"devolvemos {_soles(_sin_inscripcion(ficha.por_activar))}{cobro.AVISO_DEVOLUCION}. No comparta este código.")
     await avisos.enviar("secretaria_codigo_activacion", {
         "cliente_id": ficha.cliente_id, "celular": ficha.movil, "codigo": _con_guion(codigo), "texto": texto})
     return _con_guion(codigo)
 
 
-async def anotar_pago(lib, avisos, ficha: Ficha, plan: str, monto: float, ahora: datetime) -> dict:
+async def anotar_pago(lib, avisos, ficha: Ficha, plan: str, monto: float, ahora: datetime,
+                      inscripcion: float = 0.0) -> dict:
     """Pagó su primer mes (o vuelve después de desafiliarse): se genera el código. Aún no se activa nada."""
     antes = ficha.por_activar or {}
     ficha.por_activar = {"plan": plan, "monto": round(monto + float(antes.get("monto", 0)), 2),
-                         "meses": int(antes.get("meses", 0)) + 1, "fecha": ahora.isoformat()}
+                         "meses": int(antes.get("meses", 0)) + 1, "fecha": ahora.isoformat(),
+                         "inscripcion": round(inscripcion + float(antes.get("inscripcion", 0)), 2),
+                         # venta por la que el vendedor aún no ganó: esta, o la de quien se arrepintió y volvió
+                         "venta": inscripcion or antes.get("venta") or (ficha.desafiliacion or {}).get("venta", 0)}
+    if inscripcion:
+        ficha.inscripcion = ahora.isoformat()
     ficha.ultimo_pago = {"monto": monto, "recarga": ""}
     await enviar_codigo(lib, avisos, ficha)
     if ficha.vendedor:
@@ -114,20 +120,17 @@ async def activar(lib, avisos, ficha: Ficha, codigo: str, ahora: datetime) -> bo
     dias = cobro.DIAS_PERIODO * int(pago.get("meses", 1))
     if primera:
         fin = ahora + timedelta(days=DIAS_GARANTIA)
-        ficha.garantia_hasta, ficha.garantia_monto = fin.isoformat(), pago["monto"]
+        ficha.garantia_hasta, ficha.garantia_monto = fin.isoformat(), _sin_inscripcion(pago)
         ficha.pagado_hasta = (fin.date() + timedelta(days=dias)).isoformat()
         ficha.primer_periodo = ahora.isoformat() if dias == cobro.DIAS_PERIODO else ""
     else:
         ficha.pagado_hasta = (ahora.date() + timedelta(days=dias)).isoformat()
         ficha.primer_periodo = ""
     ficha.activada = ahora.isoformat()
-    if not devolucion_pendiente(ficha):
-        ficha.desafiliacion = {}
+    ficha.desafiliacion = {k: v for k, v in ficha.desafiliacion.items() if k != "venta"} \
+        if devolucion_pendiente(ficha) else {}
     await lib.guardar_ficha(ficha)
-    movs = comisiones.calcular(ficha, ficha.plan, pago["monto"], 0 if primera else 1, ahora)
-    for m in movs:
-        if primera and m.tipo == "bono":   # recién cuando ya no puede pedir devolución: el día 8
-            m.pagar_desde = ahora.date() + timedelta(days=DIAS_GARANTIA + 1)
+    movs = comisiones.calcular(ficha, ficha.plan, pago["monto"], float(pago.get("venta", 0)), ahora)
     await lib.registrar_movimientos(movs)
     from . import bienvenida
     from .aviso_voz import vocativo
@@ -145,10 +148,15 @@ def en_garantia(ficha: Ficha, ahora: datetime) -> bool:
         and ahora < datetime.fromisoformat(ficha.garantia_hasta)
 
 
+def _sin_inscripcion(pago: dict) -> float:
+    return round(float(pago.get("monto", 0)) - float(pago.get("inscripcion", 0)), 2)
+
+
 def por_devolver(ficha: Ficha, ahora: datetime) -> float:
-    """Cuánto se le devolvería si se desafilia en este momento."""
-    if por_pagar(ficha):      # pagó y todavía no activa: también se le devuelve
-        return float((ficha.por_activar or {}).get("monto", 0))
+    """Cuánto se le devolvería si se desafilia en este momento: su mes adelantado. La inscripción no se
+    devuelve (Héctor 25-dic: es la compra de la aplicación)."""
+    if por_pagar(ficha):      # pagó y todavía no activa: también se le devuelve su mes
+        return _sin_inscripcion(ficha.por_activar or {})
     return float(ficha.garantia_monto) if en_garantia(ficha, ahora) else 0.0
 
 
@@ -161,7 +169,7 @@ def pregunta(ficha: Ficha, ahora: datetime) -> str:
     """Lo que se le dice ANTES de confirmar: qué pasa con su dinero y con sus llamadas."""
     monto = por_devolver(ficha, ahora)
     if monto:
-        return f"Su secretaria se apaga ahora mismo y le devolvemos sus {_soles(monto)} por Yape."
+        return f"Su secretaria se apaga ahora mismo y le devolvemos {_soles(monto)}{cobro.AVISO_DEVOLUCION} por Yape."
     if ficha.pagado_hasta and ficha.pagado_hasta >= ahora.date().isoformat():
         return (f"Ya pasaron los {DIAS_GARANTIA} días de prueba, así que este mes no se devuelve. No le cobramos más "
                 f"y su secretaria sigue atendiendo hasta el {_dia(ficha.pagado_hasta)}.")
@@ -173,7 +181,9 @@ async def desafiliar(lib, avisos, ficha: Ficha, ahora: datetime, motivo: str = "
     por_chat: lo pidió por WhatsApp y la respuesta va en ese chat, así que no se le manda además el aviso."""
     motivo = " ".join((motivo or "").split())[:300]
     monto = por_devolver(ficha, ahora)
+    con_comision = en_garantia(ficha, ahora)     # si aún no la activaba, esa venta todavía no generó comisión
     ya = ficha.desafiliacion or {}
+    venta = float((ficha.por_activar or {}).get("venta", 0))
     if por_pagar(ficha) and not monto:
         return {"ok": True, "devolucion": devolucion_pendiente(ficha), "hasta": "",
                 "texto": "Su Secretaria VIP ya está apagada. " + QUITAR_DESVIO}
@@ -190,15 +200,18 @@ async def desafiliar(lib, avisos, ficha: Ficha, ahora: datetime, motivo: str = "
         _apagar(ficha)
         texto = "Listo, su Secretaria VIP quedó apagada. " + QUITAR_DESVIO
         if monto:
-            texto += f" Le devolveremos {_soles(monto)} por Yape a este celular y le avisaré cuando esté hecho."
-    if monto:      # se le devuelve su dinero: esa venta no paga comisión
+            texto += f" Le devolveremos {_soles(monto)} de su mes por Yape a este celular y le avisaré cuando esté hecho."
+    if monto and con_comision:      # se le devuelve su dinero: esa venta no paga comisión
         quitadas = await lib.anular_comisiones(ficha.cliente_id)
+        venta = INSCRIPCION if quitadas and ficha.inscripcion else 0.0
         v = await lib.vendedor(ficha.vendedor) if ficha.vendedor else None
         if v and quitadas:
             from .pagos import nombre_vendedor
             await avisos.enviar("secretaria_vendedor_baja", {"codigo": v.codigo, "celular": v.celular, "texto": (
                 f"💼 {nombre_vendedor(v)}, {cobro.trato_tarjeta(ficha)} se desafilió dentro de los {DIAS_GARANTIA} días "
-                "y se le devuelve su dinero, así que esa comisión ya no va.")})
+                "y se le devuelve su mes, así que esa comisión ya no va. Si vuelve y se queda, la gana.")})
+    if monto and venta:
+        ficha.desafiliacion["venta"] = venta
     await lib.guardar_ficha(ficha)
     if not por_chat:
         await avisos.enviar("secretaria_desafiliado", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
@@ -237,6 +250,10 @@ async def marcar_devuelto(lib, avisos, ficha: Ficha, operacion: str, ahora: date
     monto = devolucion_pendiente(ficha)
     if not monto:
         raise ValueError("Ese cliente no tiene devoluciones pendientes")
+    # Sale de la caja con signo menos: la suma de secretaria_pagos es lo que de verdad quedó.
+    if await lib.registrar_pago(ficha.cliente_id, "devolucion", -monto, ahora, [],
+                                f"dev-{operacion}" if operacion else "") is False:
+        raise ValueError("Ese número de operación ya se usó en otra devolución")
     ficha.desafiliacion = {**ficha.desafiliacion, "devuelto": ahora.isoformat(), "operacion": operacion}
     await lib.guardar_ficha(ficha)
     await avisos.enviar("secretaria_devolucion_hecha", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
@@ -261,7 +278,7 @@ def estado(ficha: Ficha, ahora: datetime) -> dict:
         faltan = max(1, -(-int((fin - ahora).total_seconds()) // 86400))
         return {**base, "fase": "garantia", "garantia_hasta": fin.date().isoformat(), "dias_prueba": faltan,
                 "texto": f"En prueba: {'le queda' if faltan == 1 else 'le quedan'} {faltan} "
-                         f"{'día' if faltan == 1 else 'días'} para desafiliarse con devolución."}
+                         f"{'día' if faltan == 1 else 'días'} para desafiliarse y recuperar su mes."}
     if (ficha.desafiliacion or {}).get("hasta"):
         return {**base, "fase": "se_va", "texto": f"Desafiliado: atiende hasta el {_dia(ficha.pagado_hasta)}."}
     if cobro.vencido(ficha, ahora.date()):

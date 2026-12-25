@@ -1,7 +1,7 @@
 """Activar y desafiliar desde la app del cliente (Héctor 25-dic). Las reglas están en activacion.py.
 
 - POST /app/activar      código que le llegó al WhatsApp al pagar: activa su plan y abre la sesión
-- POST /app/desafiliar   (con llave) apaga su secretaria; dentro de los 7 días se le devuelve su dinero
+- POST /app/desafiliar   (con llave) apaga su secretaria; dentro de los 7 días se le devuelve su mes, no la inscripción
 """
 
 from __future__ import annotations
