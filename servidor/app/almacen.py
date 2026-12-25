@@ -7,10 +7,12 @@ Dos implementaciones con la misma interfaz:
 
 from __future__ import annotations
 
+import os
 import re
 import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from loguru import logger
@@ -90,6 +92,9 @@ class AlmacenMemoria:
     async def subir_grabacion(self, ruta_local: str, nombre: str) -> str:
         return ruta_local
 
+    async def borrar_viejas(self, dias: int, dias_evidencia: int) -> int:
+        return 0  # en memoria nada dura tanto
+
 
 class AlmacenSupabase:
     def __init__(self, url: str, key: str):
@@ -137,13 +142,42 @@ class AlmacenSupabase:
                 r = await self.cliente.post(
                     f"{self.base}/storage/v1/object/grabaciones/{nombre}",
                     content=f.read(),
-                    headers={"Content-Type": "audio/wav", "x-upsert": "true"},
+                    headers={"Content-Type": "application/octet-stream", "x-upsert": "true"},
                 )
             r.raise_for_status()
             return f"grabaciones/{nombre}"
         except Exception as e:
             logger.error(f"No se subió la grabación: {e}")
             return ruta_local
+
+    async def borrar_viejas(self, dias: int, dias_evidencia: int) -> int:
+        """Quita la grabación, la transcripción y el mensaje de llamadas vencidas (la fila queda: sirve
+        para reconocer el número). La evidencia de cobranza en horario prohibido dura dias_evidencia."""
+        total = 0
+        for evidencia, plazo in ((False, dias), (True, dias_evidencia)):
+            limite = (datetime.now(timezone.utc) - timedelta(days=plazo)).isoformat()
+            while True:
+                r = await self.cliente.get(f"{self.base}/rest/v1/llamadas", params={
+                    "select": "id,grabacion", "creado": f"lt.{limite}", "limit": "100",
+                    "infraccion_horario": "is.true" if evidencia else "not.is.true",
+                    "or": "(grabacion.not.is.null,transcripcion.not.is.null,mensaje.not.is.null)"})
+                r.raise_for_status()
+                filas = r.json()
+                if not filas:
+                    break
+                nombres = [os.path.basename(f["grabacion"]) for f in filas if f["grabacion"]]
+                if nombres:
+                    # Primero el audio: si esto falla, la fila sigue apuntando a él y mañana se reintenta.
+                    r = await self.cliente.request("DELETE", f"{self.base}/storage/v1/object/grabaciones",
+                                                   json={"prefixes": nombres})
+                    r.raise_for_status()
+                ids = ",".join(str(f["id"]) for f in filas)
+                r = await self.cliente.patch(f"{self.base}/rest/v1/llamadas", params={"id": f"in.({ids})"},
+                                             json={"grabacion": None, "transcripcion": None, "mensaje": None},
+                                             headers={"Prefer": "return=minimal"})
+                r.raise_for_status()
+                total += len(filas)
+        return total
 
 
 def crear_almacen(url: str, key: str):

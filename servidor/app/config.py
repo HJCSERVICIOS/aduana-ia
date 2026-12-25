@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 
+from comun.grabaciones import cifrador
+
 load_dotenv()
 
 
@@ -67,7 +69,10 @@ class Config:
     supabase_url: str = os.getenv("SUPABASE_URL", "")
     supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
+    # Clave maestra: solo n8n y el servidor. La del celular es APP_TOKEN, que no aprueba audios, no
+    # decide llamadas ni toca Secretaria VIP. Vacía = la app sigue usando API_TOKEN (cambiarlo antes de vender).
     api_token: str = os.getenv("API_TOKEN", "")
+    app_token: str = os.getenv("APP_TOKEN", "")
     # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).
     api_host: str = os.getenv("API_HOST", "127.0.0.1")
     api_puerto: int = int(os.getenv("API_PORT", "8080"))
@@ -118,6 +123,22 @@ class Config:
     app_pimienta: str = os.getenv("APP_PIMIENTA", "")
     # Clave SOLO para el celular de cobro (Notification Forwarder → /secretaria/yape/aviso).
     yape_token: str = os.getenv("YAPE_TOKEN", "")
+
+    def revisar_claves(self) -> list[str]:
+        """Lo que hay que arreglar en el .env antes de vender. Nunca muestra las claves."""
+        claves = {"API_TOKEN": self.api_token, "APP_TOKEN": self.app_token,
+                  "PLANES_TOKEN": self.planes_token, "YAPE_TOKEN": self.yape_token}
+        malas = [f"{k} es corta: usa 32 letras o más" for k, v in claves.items() if v and len(v) < 32]
+        puestas = [k for k, v in claves.items() if v]
+        malas += [f"{a} y {b} son iguales: cada una debe ser distinta" for i, a in enumerate(puestas)
+                  for b in puestas[i + 1:] if claves[a] == claves[b]]
+        if not self.app_token:
+            malas.append("falta APP_TOKEN: el celular está usando la clave maestra del servidor")
+        if cifrador() is None:
+            malas.append("falta GRABACIONES_CLAVE (o no es válida): no se guarda ninguna grabación")
+        if os.getenv("CLAVE_PRUEBA"):
+            malas.append("CLAVE_PRUEBA sigue puesta: bórrala al terminar las llamadas de ensayo")
+        return malas
 
     def ajustes_sip(self) -> dict:
         """Ajustes que TODAS las conexiones SIP del proceso deben compartir.

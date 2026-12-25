@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -19,6 +20,8 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from loguru import logger
 from pydantic import BaseModel, Field
+
+from comun import grabaciones
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
@@ -55,16 +58,31 @@ def _solo_local(req: Request):
 
 
 def _autorizar(token: str | None):
-    esperado = config.api_token
-    if not esperado or not token or not hmac.compare_digest(token, esperado):
+    if not _igual(token, config.api_token):
+        raise HTTPException(status_code=401, detail="Token inválido")
+
+
+def _igual(dado: str | None, esperado: str) -> bool:
+    return bool(esperado and dado) and hmac.compare_digest(dado.encode(), esperado.encode())
+
+
+def _autorizar_app(token: str | None):
+    """Rutas que usa el celular: vale su propia clave (o la maestra, para n8n y soporte)."""
+    if not _igual(token, config.app_token):
+        _autorizar(token)
+
+
+def _autorizar_cobro(token: str | None):
+    """Encender y apagar planes. Si PLANES_TOKEN repite otra clave, no sirve: la app no debe conocerla."""
+    if config.planes_token in (config.api_token, config.app_token) or not _igual(token, config.planes_token):
         raise HTTPException(status_code=401, detail="Token inválido")
 
 
 async def _cliente(token: str | None) -> dict | None:
-    """La cuenta del cliente si el token salió de su código de activación; None si es el de la central."""
+    """La cuenta del cliente si el token salió de su código de activación; None si es APP_TOKEN o la maestra."""
     cuenta = await ventas.cuenta_de(token or "")
     if cuenta is None:
-        _autorizar(token)
+        _autorizar_app(token)
     return cuenta
 
 
@@ -100,6 +118,11 @@ class PagoConfirmado(BaseModel):
     plan: str
     vence: datetime
     operacion: str = Field(min_length=6, max_length=200)  # id del pago: enciende un solo plan
+    monto: float = Field(gt=0, lt=10000)                  # soles que pagó, con IGV
+
+
+class PagoAnulado(BaseModel):
+    operacion: str = Field(min_length=6, max_length=200)
 
 
 class Ajustes(BaseModel):
@@ -218,8 +241,8 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
             # El celular verá el número de la central (evita bucles): por WhatsApp le decimos quién es.
             await estado["avisos"].enviar("secretaria_directo", {"cliente_id": ficha.cliente_id, "numero": numero,
                                                                  "quien": d.motivo.removeprefix("pase directo: ")})
-    if d.accion == "grabado":
-        await planes.contar(usuario, "grabado")
+    if d.accion == "grabado" and await planes.tomar(usuario) == "colgar":
+        d = replace(d, accion="colgar", motivo="spam conocido: sin troleadas en su plan")
     logger.info(f"Portero {numero or 'oculto'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
     return para_dialplan(d, ficha)
 
@@ -233,14 +256,14 @@ async def escena(req: Request, tema: str = ""):
 
 @api.get("/ajustes")
 async def ver_ajustes(x_token: str | None = Header(default=None)):
-    _autorizar(x_token)
+    _autorizar_app(x_token)
     return {k: getattr(config, k) for k in Ajustes.model_fields} | {"personajes": list(PERSONAJES)}
 
 
 @api.post("/ajustes")
 async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=None)):
     """Los cambios valen desde la siguiente llamada."""
-    _autorizar(x_token)
+    _autorizar_app(x_token)
     cambios = cuerpo.model_dump(exclude_none=True)
     if "personaje" in cambios and cambios["personaje"] not in PERSONAJES:
         raise HTTPException(status_code=400, detail=f"Personaje desconocido. Opciones: {list(PERSONAJES)}")
@@ -275,14 +298,25 @@ async def elegir_plan(cuerpo: EleccionPlan, x_token: str | None = Header(default
 @api.post("/plan/activar")
 async def activar_plan(cuerpo: PagoConfirmado, x_token_planes: str | None = Header(default=None)):
     """Pago confirmado. Pide PLANES_TOKEN; el API_TOKEN de la app aquí no sirve."""
-    esperado = config.planes_token
-    if not esperado or not x_token_planes or not hmac.compare_digest(x_token_planes.encode(), esperado.encode()):
-        raise HTTPException(status_code=401, detail="Token inválido")
+    _autorizar_cobro(x_token_planes)
     try:
-        await planes.activar(cuerpo.usuario_id, cuerpo.plan, cuerpo.vence, cuerpo.operacion)
+        await planes.activar(cuerpo.usuario_id, cuerpo.plan, cuerpo.vence, cuerpo.operacion, cuerpo.monto)
     except PlanInvalido as e:
         raise HTTPException(status_code=400, detail=str(e))
+    logger.info(f"Plan {cuerpo.plan} activado para {cuerpo.usuario_id}")
     return await planes.estado(cuerpo.usuario_id)
+
+
+@api.post("/plan/anular")
+async def anular_pago(cuerpo: PagoAnulado, x_token_planes: str | None = Header(default=None)):
+    """Devolución o contracargo: apaga el plan que encendió ese pago. Pide PLANES_TOKEN."""
+    _autorizar_cobro(x_token_planes)
+    try:
+        usuario = await planes.anular(cuerpo.operacion)
+    except PlanInvalido as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    logger.info(f"Pago anulado: se revisó el plan de {usuario}")
+    return {"usuario_id": usuario, **await planes.estado(usuario)}
 
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
@@ -306,11 +340,27 @@ async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una
             await asyncio.sleep(3)
 
 
+async def limpiar_grabaciones(almacen):
+    """Cifra lo que haya quedado sin cifrar y borra lo vencido, al arrancar y una vez al día."""
+    while True:
+        try:
+            carpeta = config.carpeta_grabaciones
+            cifradas = await asyncio.to_thread(grabaciones.cifrar_sueltas, carpeta)
+            borradas = await asyncio.to_thread(grabaciones.borrar_viejas, carpeta, grabaciones.dias())
+            filas = await almacen.borrar_viejas(grabaciones.dias(), grabaciones.dias_evidencia())
+            logger.info(f"Limpieza de grabaciones: {cifradas} cifradas, {borradas} archivos y {filas} registros borrados")
+        except Exception as e:
+            logger.error(f"Falló la limpieza de grabaciones (se reintenta mañana): {e}")
+        await asyncio.sleep(24 * 3600)
+
+
 async def principal():
     if not config.google_api_key:
         raise SystemExit("Falta GOOGLE_API_KEY en el .env")
     if not config.api_token:
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
+    for problema in config.revisar_claves():
+        logger.warning(f"SEGURIDAD: {problema}")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     estado["almacen"] = almacen
     planes.almacen = crear_almacen_planes(config.supabase_url, config.supabase_key, config.planes_guardado)
@@ -346,7 +396,7 @@ async def principal():
         logger.info("WhatsApp de la Secretaria: " + ("Meta conectado" if meta.activo else
                                                      "SIN claves de Meta (los avisos no salen)"))
         logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
-    await asyncio.gather(servidor.serve(), *ranuras)
+    await asyncio.gather(servidor.serve(), limpiar_grabaciones(almacen), *ranuras)
 
 
 if __name__ == "__main__":

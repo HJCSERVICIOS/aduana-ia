@@ -6,8 +6,10 @@ import subprocess
 import wave
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+from comun import grabaciones
 from postllamada import servicio
 from postllamada.pitar import Palabra, Tramo, comando_ffmpeg, tramos_sensibles
 
@@ -72,18 +74,20 @@ def cliente(tmp_path, monkeypatch):
     monkeypatch.setattr(servicio, "CARPETA_REVISION", tmp_path / "rev")
     monkeypatch.setattr(servicio, "URL_PUBLICA", "https://api.ejemplo.pe")
     monkeypatch.setenv("API_TOKEN", "secreto")
+    monkeypatch.setenv("GRABACIONES_CLAVE", Fernet.generate_key().decode())
     monkeypatch.setenv("N8N_WEBHOOK_URL", "")
     (tmp_path / "grab").mkdir()
     return TestClient(servicio.app)
 
 
 def test_procesar_rechaza_rutas_raras(cliente):
-    for archivo in ("../etc/passwd", "a/b.wav", "x.mp3", "..wav"):
+    for archivo in ("../etc/passwd", "a/b.wav.cif", "x.mp3", "x.wav", "...wav.cif"):
         assert cliente.post("/procesar", json={"archivo": archivo}).status_code in (400, 404)
 
 
 def test_flujo_completo(cliente, monkeypatch, tmp_path):
     _tono(tmp_path / "grab" / "abc123.wav")
+    assert grabaciones.cifrar_sueltas(tmp_path / "grab") == 1
     avisos = []
 
     async def avisar(e):
@@ -92,25 +96,39 @@ def test_flujo_completo(cliente, monkeypatch, tmp_path):
     monkeypatch.setattr(servicio, "transcribir",
                         lambda ruta: frase("le habla Rosa Quispe del banco BCP"))
 
-    r = cliente.post("/procesar", json={"archivo": "abc123.wav", "categoria": "cobranza"})
+    r = cliente.post("/procesar", json={"archivo": "abc123.wav.cif", "categoria": "cobranza"})
     assert r.status_code == 200
     pend = tmp_path / "rev" / "pendientes" / "abc123"
     ficha = json.loads((pend / "ficha.json").read_text())
     assert "Rosa" not in ficha["texto"] and "[pito]" in ficha["texto"]
     assert avisos[0]["evento"] == "revision" and avisos[0]["pitos"] >= 1
-    assert avisos[0]["escuchar"].endswith(servicio.firma("abc123"))
+    ruta = avisos[0]["escuchar"].removeprefix("https://api.ejemplo.pe")
+    assert not list(tmp_path.rglob("*.wav"))          # en disco no queda ningún audio abierto
 
     # Escuchar: con firma sí, sin firma no.
     assert cliente.get("/revision/abc123/audio?f=malo").status_code == 401
-    assert cliente.get(f"/revision/abc123/audio?f={servicio.firma('abc123')}").status_code == 200
+    r = cliente.get(ruta)
+    assert r.status_code == 200 and r.content[:4] == b"RIFF"
+    assert cliente.get(ruta, headers={"Range": "bytes=0-1"}).status_code == 206   # así lo pide el iPhone
+    # Alargar el vencimiento rompe la firma, y un enlace vencido no abre.
+    assert cliente.get(ruta.replace("v=", "v=9")).status_code == 401
+    assert cliente.get(f"/revision/abc123/audio?v=1000&f={servicio.firma('abc123', 1000)}").status_code == 410
 
     # Decidir: sin token no; con token se mueve a aprobados.
     assert cliente.post("/revision/abc123", json={"decision": "aprobar"}).status_code == 401
     r = cliente.post("/revision/abc123", json={"decision": "aprobar"}, headers={"X-Token": "secreto"})
     assert r.json()["estado"] == "aprobados"
-    assert (tmp_path / "rev" / "aprobados" / "abc123" / "audio.wav").is_file()
+    assert (tmp_path / "rev" / "aprobados" / "abc123" / "audio.wav.cif").is_file()
     assert not pend.exists()
     # Ya no se puede escuchar desde el enlace ni volver a decidir.
-    assert cliente.get(f"/revision/abc123/audio?f={servicio.firma('abc123')}").status_code == 404
+    assert cliente.get(ruta).status_code == 404
     r = cliente.post("/revision/abc123", json={"decision": "descartar"}, headers={"X-Token": "secreto"})
     assert r.status_code == 404
+
+
+def test_descartar_borra_el_audio(cliente, tmp_path):
+    pend = tmp_path / "rev" / "pendientes" / "abc"
+    grabaciones.guardar(pend / "audio.wav.cif", b"RIFF")
+    r = cliente.post("/revision/abc", json={"decision": "descartar"}, headers={"X-Token": "secreto"})
+    assert r.json()["estado"] == "descartados"
+    assert not list((tmp_path / "rev").rglob("audio*"))

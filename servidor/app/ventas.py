@@ -30,7 +30,7 @@ import httpx
 
 from .almacen import normalizar
 from .config import config
-from .planes import PLANES, VERSION_REGLAS, planes
+from .planes import PLANES, VERSION_REGLAS, PlanInvalido, normalizar_operacion, planes
 from .portero import LIMA
 
 DIAS_PAGADOS = 30
@@ -270,12 +270,13 @@ class Ventas:
             return await self._pagar(await self._venta(venta_id), operacion, monto, ahora or datetime.now(LIMA))
 
     async def _pagar(self, venta: dict, operacion: str, monto: float, ahora: datetime) -> tuple[dict, str]:
-        operacion = operacion.strip()
         if venta["estado"] != "por_pagar":
             raise VentaInvalida("Esa venta ya no está por pagar.")
-        if len(operacion) < 6:
-            raise VentaInvalida("Escribe el número de operación completo.")
-        if monto + 0.001 < venta["monto"]:
+        try:
+            operacion = normalizar_operacion(operacion)
+        except PlanInvalido:
+            raise VentaInvalida("Escribe el número de operación completo, sin espacios.")
+        if not monto + 0.001 >= venta["monto"]:   # así un NaN tampoco pasa
             raise VentaInvalida(f"Faltan S/ {venta['monto'] - monto:.2f}: el plan cuesta S/ {venta['monto']:.2f}.")
         if await self.almacen.buscar("ventas", operacion=operacion) or \
                 await self.planes.almacen.dueno_del_pago(operacion):
@@ -301,7 +302,11 @@ class Ventas:
         return venta, codigo
 
     async def _encender(self, cuenta: dict, venta: dict, vence: datetime, ahora: datetime):
-        await self.planes.activar(cuenta["usuario_id"], venta["plan"], vence, venta["operacion"], ahora=ahora)
+        try:
+            await self.planes.activar(cuenta["usuario_id"], venta["plan"], vence, venta["operacion"],
+                                      venta["monto"], ahora)
+        except PlanInvalido as e:
+            raise VentaInvalida(str(e))
 
     @staticmethod
     def _usuario_nuevo(celular: str) -> str:
@@ -418,8 +423,11 @@ class Ventas:
             cuenta = await self.almacen.leer("cuentas", cuenta["celular"])
             devuelve = bool((await self.resumen(cuenta, ahora))["garantia_hasta"])
             if devuelve:
+                activas = await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="activa")
+                for v in activas:   # un pago devuelto no vuelve a encender ningún plan
+                    await self.planes.anular(v["operacion"], ahora)
                 await self.planes.apagar(cuenta["usuario_id"])
-                for v in await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="activa"):
+                for v in activas:
                     await self.almacen.guardar("ventas", v | {"estado": "devolucion", "cerrada_en": ahora.isoformat()})
                 cuenta["garantia_hasta"] = None   # si vuelve a pagar, ya no tiene otra prueba
             cuenta["renueva"] = False

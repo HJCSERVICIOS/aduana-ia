@@ -82,7 +82,8 @@ def crear_router(estado: dict) -> APIRouter:
 
     def dueno(token: str | None):
         esperado = config.planes_token
-        if not esperado or not token or not hmac.compare_digest(token.encode(), esperado.encode()):
+        if not esperado or esperado in (config.api_token, config.app_token) or not token \
+                or not hmac.compare_digest(token.encode(), esperado.encode()):
             raise HTTPException(401, "Clave de administrador incorrecta")
 
     async def avisar(evento: str, celular: str, texto: str):

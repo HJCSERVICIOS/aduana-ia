@@ -294,3 +294,23 @@ def test_apagado_sin_llave(monkeypatch):
 
 def test_codigos_distintos():
     assert len({nuevo_codigo() for _ in range(500)}) == 500
+
+
+def test_un_pago_devuelto_no_vuelve_a_encender_el_plan(cli):
+    codigo = pagar(cli, vender(cli, sesion(cli)), op="op-000001").json()["codigo"]
+    t = {"X-Token": activar(cli, codigo).json()["token"]}
+    assert cli.post("/plan/desafiliar", headers=t).json()["plan"] == ""
+    vence = (datetime.now(LIMA) + timedelta(days=30)).isoformat()
+    r = cli.post("/plan/activar", headers=LLAVE, json={
+        "usuario_id": "cli-" + CEL, "plan": "plus", "vence": vence, "operacion": "OP-000001", "monto": 29.90})
+    assert r.status_code == 400 and "devuelto" in r.json()["detail"]
+
+
+def test_renovar_con_otro_plan_suma_el_mes(cli):
+    """El tope de días por pago cuenta desde lo que ya tenía pagado, no desde hoy."""
+    s = sesion(cli)
+    codigo = pagar(cli, vender(cli, s)).json()["codigo"]
+    t = {"X-Token": activar(cli, codigo).json()["token"]}
+    assert pagar(cli, vender(cli, s, plan="full"), op="OP-000002", monto=39.90).status_code == 200
+    p = cli.get("/plan", headers=t).json()
+    assert p["plan"] == "full" and datetime.fromisoformat(p["vence"]) - datetime.now(LIMA) > timedelta(days=66)

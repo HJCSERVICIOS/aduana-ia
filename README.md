@@ -66,7 +66,8 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - **Claves fuera de GitHub:** `asterisk/*.conf` son plantillas con huecos `<...>`. `armar_asterisk.py` los llena con el `.env` y deja el resultado en `asterisk/generado/` (ignorado por git; carpeta solo para root). Con `--revisar` solo dice qué falta, sin mostrar claves. Cada vez que cambies el `.env`, vuelve a correrlo y reinicia Asterisk.
 - **Blindaje (día 1, antes de conectar la troncal):** `IP_TRONCAL=<ip del proveedor> bash seguridad/instalar.sh` (primero en modo prueba; luego con `APLICAR=si`). Mantiene abiertos los puertos que ya usan otros proyectos del VPS, abre 5060/UDP y 10000–10200/UDP **solo para la troncal**, deja el 8080 cerrado, instala Fail2Ban y el bouncer de CrowdSec. CrowdSec corre en el `docker compose` y lee `logs/asterisk/security`.
 - **VPS compartido:** Aduana puede convivir con otros proyectos en el mismo VPS. Sus contenedores son propios y no tocan los de los demás. Antes de levantarla, revisa que nada más use 5060/UDP, 10000–10200/UDP ni 8080 (`ss -tulnp`).
-- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
+- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n la llama con el encabezado `X-Token: API_TOKEN` (clave maestra) y la app con `APP_TOKEN`, que solo sirve para `/plan`, `/ajustes` y `/rechazo`. **Nunca pongas `API_TOKEN` en un celular.** Al arrancar, el bot escribe en el registro líneas `SEGURIDAD:` con lo que falta arreglar en el `.env`.
+- **Grabaciones:** se cifran con `GRABACIONES_CLAVE` antes de tocar el disco y van cifradas a Supabase; sin esa clave no se guarda ninguna. Se borran solas a los 30 días (365 la evidencia de cobranza en horario prohibido). Para escuchar una: `herramientas/abrir_grabacion.py`.
 
 ### Supabase
 Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
@@ -141,9 +142,9 @@ Las llamadas troleadas (candidatas a Radio Chacota) pasan por un servicio aparte
 2. faster-whisper transcribe en CPU con tiempos por palabra (modelo `WHISPER_MODELO`, por defecto `small`).
 3. `postllamada/pitar.py` tapa con pito: DNI, cuentas y teléfonos (también dictados), correos,
    nombres de quien llama y nombres de empresas. Es conservador: prefiere pitar de más.
-4. El audio queda en `servidor/revision/pendientes/<id>/` y llega un WhatsApp con el texto tapado,
-   un enlace firmado para escuchar y los botones **Publicar** / **Descartar**.
-5. La decisión mueve la carpeta a `aprobados/` o `descartados/`. Nada se publica sin pasar por `aprobados/`.
+4. El audio queda cifrado en `servidor/revision/pendientes/<id>/` y llega un WhatsApp con el texto tapado,
+   un enlace firmado para escuchar (vence a los 7 días) y los botones **Publicar** / **Descartar**.
+5. Lo aprobado pasa a `aprobados/` y lo descartado se borra en el acto. Nada se publica sin pasar por `aprobados/`.
 
 Encender: completar `POSTLLAMADA_URL`, `WHISPER_MODELO` y `URL_PUBLICA_API` en `.env` y
 `docker compose up -d --build postllamada`. Está limitado a 1 CPU y 2 GB de RAM para no
@@ -175,8 +176,9 @@ Llamada desviada → Asterisk contesta con un "¿aló?" grabado (Don Teófilo o 
 - **Sin IA en el portero:** todo pasa en Asterisk con `BackgroundDetect` y audios del disco. Si el servidor no responde, la llamada va al bot y, si el bot tampoco está, al celular.
 - **Tope según el plan** (`app/planes.py`): Básico 10, Plus 30 y Full 60 troleadas en vivo al mes; luego siguen los abuelitos grabados (`abuelitos-<tema>`, escena al azar por `/escena`, corte a los 60 s). No hay plan gratis: todos pagan primero. Sin plan activo, al spam se le cuelga.
 - **Elegir no es pagar:** la app elige con `POST /plan` y un plan pagado queda `pendiente`. Solo lo enciende `POST /plan/activar` con `X-Token-Planes: PLANES_TOKEN`, que no va en la app. El cobro aún no está programado; mientras tanto, la línea de prueba se enciende a mano desde la VPS:
-  `curl -X POST 127.0.0.1:8080/plan/activar -H "X-Token-Planes: $PLANES_TOKEN" -H "Content-Type: application/json" -d '{"usuario_id":"<OWNER_ID>","plan":"full","vence":"2027-12-31T23:59:59-05:00","operacion":"linea-de-prueba"}'`
-- **Dónde se guarda:** tablas de `supabase/004_planes.sql`, o `servidor/datos/planes.json` si no hay Supabase.
+  `curl -X POST 127.0.0.1:8080/plan/activar -H "X-Token-Planes: $PLANES_TOKEN" -H "Content-Type: application/json" -d '{"usuario_id":"<OWNER_ID>","plan":"full","monto":39.90,"vence":"<hoy + 30 días>T23:59:59-05:00","operacion":"linea-de-prueba-01"}'` (cada mes, con otra `operacion`)
+- **Defensas contra tener un plan sin pagar:** el monto debe cubrir el precio; un pago enciende un solo plan de un solo cliente aunque llegue varias veces a la vez; ningún pago cubre más de 40 días; y `POST /plan/anular` (misma clave, `{"operacion":"..."}`) apaga el plan cuando el pago se devuelve. `/plan/activar` y `/plan/anular` no se publican por Caddy.
+- **Dónde se guarda:** tablas de `supabase/004_planes.sql` y `supabase/010_aduana_seguridad.sql`, o `servidor/datos/planes.json` si no hay Supabase.
 - **Guion:** `servidor/guion/guion.csv` (58 frases). Se genera con `python -m herramientas.generar_voces` (Inworld TTS o grabaciones propias) y queda en `servidor/sonidos/`, montado en Asterisk como `aduana/<id>`. **No se graba hasta que Héctor apruebe el guion.**
 - **Por calibrar con llamadas reales:** `MS_HABLO_TARDE` (4 s) en `app/portero.py`.
 

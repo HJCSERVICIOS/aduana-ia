@@ -1,14 +1,15 @@
 """Servicio post-llamada: transcribe, pone pito y deja el audio para revisión humana.
 
 Flujo (todo dentro del VPS, sin gastar IA de pago):
-  1. El bot termina una llamada troleada y avisa: POST /procesar {"archivo": "<id>.wav"}.
+  1. El bot termina una llamada troleada y avisa: POST /procesar {"archivo": "<id>.wav.cif"}.
   2. faster-whisper transcribe con tiempos por palabra.
   3. pitar.py decide qué tapar y FFmpeg pone el pito.
   4. Queda en revision/pendientes/<id>/ y n8n manda un WhatsApp al revisor
      con el texto tapado, un enlace firmado para escuchar y botones Publicar/Descartar.
   5. El revisor decide: POST /revision/<id> → se mueve a aprobados/ o descartados/.
 
-Nada sale a Radio Chacota sin pasar por aprobados/.
+Nada sale a Radio Chacota sin pasar por aprobados/. Los audios se guardan cifrados
+(comun/grabaciones.py), lo descartado se borra en el acto y lo que nadie revisa, a los 30 días.
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import time
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
@@ -30,16 +34,43 @@ from fastapi.responses import FileResponse
 from loguru import logger
 from pydantic import BaseModel
 
+from comun.grabaciones import (
+    EXT, TEMPORAL, abierta, abrir, borrar_viejas, cifrar_sueltas, dias, dias_evidencia, guardar,
+)
+
 from .pitar import Palabra, comando_ffmpeg, tramos_sensibles
 
 CARPETA_GRABACIONES = Path(os.getenv("RECORDINGS_DIR", "/srv/grabaciones"))
 CARPETA_REVISION = Path(os.getenv("REVISION_DIR", "/srv/revision"))
 URL_PUBLICA = os.getenv("URL_PUBLICA_API", "").rstrip("/")  # p. ej. https://api.tu-dominio.pe
 MODELO = os.getenv("WHISPER_MODELO", "small")
-ESTADOS = ("pendientes", "aprobados", "descartados")
+DIAS_ENLACE = 7
 ID_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-app = FastAPI(title="Aduana IA post-llamada")
+
+def limpiar():
+    cifrar_sueltas(CARPETA_REVISION)
+    for carpeta, plazo in (("pendientes", dias()), ("descartados", 1), ("aprobados", dias_evidencia())):
+        borrar_viejas(CARPETA_REVISION / carpeta, plazo)
+
+
+async def _limpieza_diaria():
+    while True:
+        try:
+            await asyncio.to_thread(limpiar)
+        except Exception as e:
+            logger.error(f"Falló la limpieza de audios (se reintenta mañana): {e}")
+        await asyncio.sleep(24 * 3600)
+
+
+@asynccontextmanager
+async def _vida(_app):
+    tarea = asyncio.create_task(_limpieza_diaria())
+    yield
+    tarea.cancel()
+
+
+app = FastAPI(title="Aduana IA post-llamada", lifespan=_vida, docs_url=None, redoc_url=None, openapi_url=None)
 _modelo = None
 _cola = asyncio.Semaphore(1)  # una transcripción a la vez: no ahogar al VPS
 
@@ -52,14 +83,19 @@ def _webhook() -> str:
     return os.getenv("N8N_WEBHOOK_URL", "")
 
 
-def firma(llamada_id: str) -> str:
+def firma(llamada_id: str, vence: int) -> str:
     """Firma del enlace para escuchar el audio desde WhatsApp (no puede mandar cabeceras)."""
-    return hmac.new(_token().encode(), f"audio:{llamada_id}".encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.new(_token().encode(), f"audio:{llamada_id}:{vence}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def enlace(llamada_id: str) -> str:
+    vence = int(time.time()) + DIAS_ENLACE * 86400
+    return f"{URL_PUBLICA}/revision/{llamada_id}/audio?v={vence}&f={firma(llamada_id, vence)}"
 
 
 def _autorizar(token: str | None):
     esperado = _token()
-    if not esperado or not token or not hmac.compare_digest(token, esperado):
+    if not esperado or not token or not hmac.compare_digest(token.encode(), esperado.encode()):
         raise HTTPException(status_code=401, detail="Token inválido")
 
 
@@ -70,8 +106,8 @@ def _solo_local(req: Request):
 
 def _id_de_archivo(archivo: str) -> str:
     nombre = Path(archivo).name
-    llamada_id = nombre.removesuffix(".wav")
-    if nombre != archivo or not nombre.endswith(".wav") or not ID_VALIDO.match(llamada_id):
+    llamada_id = nombre.removesuffix(EXT)
+    if nombre != archivo or not nombre.endswith(EXT) or not ID_VALIDO.match(llamada_id):
         raise HTTPException(status_code=400, detail="archivo inválido")
     return llamada_id
 
@@ -109,15 +145,17 @@ async def _avisar(evento: dict):
 
 
 async def procesar(llamada_id: str, datos: dict):
-    origen = CARPETA_GRABACIONES / f"{llamada_id}.wav"
+    origen = CARPETA_GRABACIONES / f"{llamada_id}{EXT}"
     destino = CARPETA_REVISION / "pendientes" / llamada_id
     async with _cola:
         try:
-            palabras = await asyncio.to_thread(transcribir, origen)
-            tramos = tramos_sensibles(palabras)
-            destino.mkdir(parents=True, exist_ok=True)
-            cmd = comando_ffmpeg(str(origen), str(destino / "audio.wav"), tramos)
-            await asyncio.to_thread(subprocess.run, cmd, check=True, timeout=300)
+            with abierta(origen) as audio:   # descifrado solo en memoria
+                palabras = await asyncio.to_thread(transcribir, audio)
+                tramos = tramos_sensibles(palabras)
+                con_pito = audio.with_name("pito.wav")
+                cmd = comando_ffmpeg(str(audio), str(con_pito), tramos)
+                await asyncio.to_thread(subprocess.run, cmd, check=True, timeout=300)
+                guardar(destino / f"audio{EXT}", con_pito.read_bytes())
             texto = texto_tapado(palabras, tramos)
             ficha = {"llamada_id": llamada_id, **datos, "texto": texto,
                      "tramos": [asdict(t) for t in tramos]}
@@ -125,8 +163,7 @@ async def procesar(llamada_id: str, datos: dict):
         except Exception as e:
             logger.exception(f"[{llamada_id}] post-llamada falló: {e}")
             return
-    escuchar = (f"{URL_PUBLICA}/revision/{llamada_id}/audio?f={firma(llamada_id)}"
-                if URL_PUBLICA else "")
+    escuchar = enlace(llamada_id) if URL_PUBLICA else ""
     await _avisar({"evento": "revision", "llamada_id": llamada_id, "texto": texto[:700],
                    "pitos": len(tramos), "escuchar": escuchar, **datos})
     logger.info(f"[{llamada_id}] listo para revisión ({len(tramos)} pitos)")
@@ -158,14 +195,23 @@ async def pedir(cuerpo: Pedido, req: Request, tareas: BackgroundTasks):
 
 
 @app.get("/revision/{llamada_id}/audio")
-async def escuchar(llamada_id: str, f: str = ""):
+async def escuchar(llamada_id: str, tareas: BackgroundTasks, v: int = 0, f: str = ""):
     _validar_id(llamada_id)
-    if not _token() or not hmac.compare_digest(f, firma(llamada_id)):
+    if not _token() or not hmac.compare_digest(f.encode(), firma(llamada_id, v).encode()):
         raise HTTPException(status_code=401, detail="Enlace inválido")
-    ruta = CARPETA_REVISION / "pendientes" / llamada_id / "audio.wav"
+    if v < time.time():
+        raise HTTPException(status_code=410, detail="El enlace venció")
+    ruta = CARPETA_REVISION / "pendientes" / llamada_id / f"audio{EXT}"
     if not ruta.is_file():
         raise HTTPException(status_code=404, detail="Ya fue revisado o no existe")
-    return FileResponse(ruta, media_type="audio/wav")
+    # FileResponse (y no los bytes) porque el iPhone pide el audio por pedazos.
+    audio = abrir(ruta)
+    copia = tempfile.NamedTemporaryFile(dir=TEMPORAL, suffix=".wav", delete=False)
+    tareas.add_task(os.unlink, copia.name)
+    with copia:
+        copia.write(audio)
+    return FileResponse(copia.name, media_type="audio/wav", headers={"Cache-Control": "no-store"},
+                        background=tareas)
 
 
 @app.post("/revision/{llamada_id}")
@@ -178,6 +224,9 @@ async def revisar(llamada_id: str, cuerpo: Veredicto, x_token: str | None = Head
     origen = CARPETA_REVISION / "pendientes" / llamada_id
     if not origen.is_dir():
         raise HTTPException(status_code=404, detail="No está pendiente")
+    if cuerpo.decision == "descartar":
+        shutil.rmtree(origen)
+        return {"ok": True, "estado": "descartados"}
     destino = CARPETA_REVISION / destinos[cuerpo.decision]
     destino.mkdir(parents=True, exist_ok=True)
     shutil.move(str(origen), str(destino / llamada_id))

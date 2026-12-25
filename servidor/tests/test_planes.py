@@ -73,7 +73,7 @@ def test_no_hay_plan_gratis_y_los_datos_viejos_no_estorban():
 @pytest.mark.parametrize("clave,tope", [("basico", 10), ("plus", 30), ("full", 60)])
 def test_tope_segun_el_plan(clave, tope):
     p = Planes()
-    corre(p.activar("ana", clave, FIN, "op-0001", HOY))
+    corre(p.activar("ana", clave, FIN, "op-0001", PLANES[clave].precio, HOY))
     gastar(p, tope - 1)
     assert corre(p.troleo("ana", HOY)) == "ia"
     gastar(p, 5)                          # las grabadas de después no descuentan
@@ -85,19 +85,19 @@ def test_tope_segun_el_plan(clave, tope):
 
 def test_subir_de_plan_conserva_lo_usado_y_el_anterior_sigue_mientras_paga():
     p = Planes()
-    corre(p.activar("ana", "basico", FIN, "op-0001", HOY))
+    corre(p.activar("ana", "basico", FIN, "op-0001", 19.90, HOY))
     gastar(p, 10)
     corre(p.elegir("ana", "plus", True, HOY))
     e = corre(p.estado("ana", HOY))
     assert (e["plan"], e["pendiente"]) == ("basico", "plus")
-    corre(p.activar("ana", "plus", FIN, "op-0002", HOY))
+    corre(p.activar("ana", "plus", FIN, "op-0002", 29.90, HOY))
     e = corre(p.estado("ana", HOY))
     assert (e["plan"], e["pendiente"], e["troleadas_quedan"]) == ("plus", "", 20)
 
 
 def test_volver_al_plan_actual_quita_el_pendiente():
     p = Planes()
-    corre(p.activar("ana", "basico", FIN, "op-0001", HOY))
+    corre(p.activar("ana", "basico", FIN, "op-0001", 19.90, HOY))
     corre(p.elegir("ana", "full", True, HOY))
     corre(p.elegir("ana", "basico", True, HOY))
     assert corre(p.estado("ana", HOY))["pendiente"] == ""
@@ -105,17 +105,17 @@ def test_volver_al_plan_actual_quita_el_pendiente():
 
 def test_una_operacion_enciende_un_solo_plan():
     p = Planes()
-    corre(p.activar("ana", "basico", FIN, "op-0001", HOY))
-    corre(p.activar("ana", "full", FIN, "op-0001", HOY))      # repetida: no sube de plan
+    corre(p.activar("ana", "basico", FIN, "op-0001", 19.90, HOY))
+    corre(p.activar("ana", "full", FIN, "op-0001", 39.90, HOY))      # repetida: no sube de plan
     assert corre(p.estado("ana", HOY))["plan"] == "basico"
     with pytest.raises(PlanInvalido):
-        corre(p.activar("beto", "basico", FIN, "op-0001", HOY))
+        corre(p.activar("beto", "basico", FIN, "op-0001", 19.90, HOY))
 
 
 def test_sobrevive_al_reinicio(tmp_path):
     ruta = str(tmp_path / "datos" / "planes.json")
     p = Planes(AlmacenPlanes(ruta))
-    corre(p.activar("ana", "basico", FIN, "op-0001", HOY))
+    corre(p.activar("ana", "basico", FIN, "op-0001", 19.90, HOY))
     gastar(p, 3)
     assert corre(Planes(AlmacenPlanes(ruta)).estado("ana", HOY))["troleadas_quedan"] == 7
 
@@ -141,7 +141,7 @@ def test_api_la_app_no_puede_activarse_sola(monkeypatch):
     assert (r["plan"], r["pendiente"]) == ("", "plus")
 
     usuario = main.config.titular_id
-    pago = {"usuario_id": usuario, "plan": "plus", "operacion": "GPA.1234",
+    pago = {"usuario_id": usuario, "plan": "plus", "operacion": "GPA.1234", "monto": 29.90,
             "vence": (datetime.now(LIMA) + timedelta(days=30)).isoformat()}
     assert cli.post("/plan/activar", json=pago, headers={"X-Token-Planes": ""}).status_code == 401
     monkeypatch.setattr(main.config, "planes_token", "clave-cobro")

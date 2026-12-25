@@ -6,6 +6,10 @@
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/sin_respaldo"
+        android:fullBackupContent="false"
+        android:networkSecurityConfig="@xml/red_segura"
+        android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_aduana"
         android:label="@string/app_name"
         android:supportsRtl="true"
