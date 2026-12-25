@@ -4,7 +4,7 @@ Escribe al WhatsApp de la empresa desde SU celular (con ese celular se le recono
   alta Juan Guevara, ingeniero, 987654321, 41234567   → registra al cliente (nombre y apellido, profesión,
                                                         celular, DNI; en cualquier orden). El cliente elige
                                                         plan, paga y le llega su código (activacion.py).
-  mi cuenta                                            → sus clientes del mes, bonos, residual y por cobrar.
+  mi cuenta                                            → sus clientes del mes, ventas, renovaciones y por cobrar.
   ayuda                                                → esta lista.
 Nunca ve llamadas ni recados de sus clientes.
 """
@@ -20,7 +20,7 @@ from .profesiones import perfil
 AYUDA = ("Puede escribirme:\n"
          "• «alta Nombre Apellido, profesión, celular, DNI» → registro a su cliente y le mando los planes para pagar\n"
          "   Ej.: alta Juan Guevara, ingeniero, 987654321, 41234567\n"
-         "• «mi cuenta» → sus bonos, lo que tiene por cobrar y el estado de sus clientes\n"
+         "• «mi cuenta» → lo que ganó, lo que tiene por cobrar y el estado de sus clientes\n"
          "• «mis clientes» → quién está al día, quién debe su mes y quién tiene una recarga por pagar")
 
 

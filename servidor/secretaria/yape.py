@@ -135,14 +135,17 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
 
 
 def que_pago(ficha: Ficha, monto: float) -> tuple[str, str] | None:
-    """Por el monto: ('plan', 'vip_75') o ('recarga', '30'). Primero su propio plan."""
+    """Por el monto: ('plan', 'vip_75') o ('recarga', '30'). Primero su propio plan.
+    A quien aún debe su inscripción solo le calza el mes con la inscripción sumada."""
+    from . import cobro
+
     def igual(x):
         return abs(x - monto) < 0.01
     actual = PLANES.get(ficha.plan, {})
     if not actual.get("prueba") and igual(actual.get("precio", -1)):
         return "plan", ficha.plan
     for k, p in PLANES.items():
-        if not p.get("prueba") and igual(p["precio"]):
+        if not p.get("prueba") and igual(cobro.precio(ficha, k)):
             return "plan", k
     for k, r in RECARGAS.items():
         if igual(r["precio"]):

@@ -189,7 +189,7 @@ class InicioActivity : AppCompatActivity() {
         }
     }
 
-    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su dinero (las reglas las pone el servidor) ──
+    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su mes, no la inscripción (las reglas las pone el servidor) ──
     private fun preguntarDesafiliar(quePasa: String) {
         val motivo = EditText(this).apply { hint = "¿Por qué se va? (opcional)"; inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_CLASS_TEXT }
         AlertDialog.Builder(this)

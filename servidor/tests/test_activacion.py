@@ -54,7 +54,7 @@ def registrar(m, cel=CEL, dni="41234567", nombre="carlos concha", h=None):
         "nombre": nombre, "profesion": "Médico", "celular": cel, "dni": dni, "plan": "vip_59"})
 
 
-def pagar(m, operacion="111", monto=59.90, plan="vip_59", cel=CEL):
+def pagar(m, operacion="111", monto=109.90, plan="vip_59", cel=CEL):
     r = m.c.post("/secretaria/pagos", json={"cliente_id": "cli-" + cel, "monto": monto, "plan": plan,
                                             "operacion": operacion})
     assert r.status_code == 200, r.text
@@ -73,7 +73,7 @@ def ficha(m, cel=CEL):
 
 def test_recorrido_registra_paga_activa(m):
     r = registrar(m).json()
-    assert r["fase"] == "por_pagar" and r["por_cobrar"] == 59.90
+    assert r["fase"] == "por_pagar" and r["por_cobrar"] == 109.90
     assert not m.buzon.de("secretaria_bienvenida")
     codigo = pagar(m)
     assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}", codigo)
@@ -130,7 +130,7 @@ def test_una_captura_sin_el_yape_real_no_activa(m, monkeypatch):
     registrar(m)
 
     async def leer(*a, **k):
-        return Yapeo(59.90, "Carlos Concha", CEL, "777", datetime.now(LIMA), "captura")
+        return Yapeo(109.90, "Carlos Concha", CEL, "777", datetime.now(LIMA), "captura")
     monkeypatch.setattr(api.yape, "leer_captura", leer)
     monkeypatch.setattr(api.config, "google_api_key", "x")
     r = m.c.post(f"/vender/clientes/cli-{CEL}/captura", headers={**m.h, "content-type": "image/png"}, content=b"png")
@@ -211,6 +211,52 @@ def test_bono_del_vendedor_recien_el_dia_ocho(m):
     hoy = datetime.now(LIMA).date()
     bono = lambda d: [x for x in comisiones.por_pagar(m.lib.movimientos, hoy + timedelta(days=d)) if x.tipo == "bono"]
     assert not bono(7) and len(bono(8)) == 1
+
+
+def test_primer_pago_lleva_la_inscripcion_y_solo_se_devuelve_el_mes(m):
+    """S/129,90 → S/40 al vendedor desde el día 8; si se arrepiente, S/79,90 de vuelta y la caja cuadra."""
+    registrar(m)
+    r = m.c.post(f"/vender/clientes/cli-{CEL}/cobro", json={"plan": "vip_79"}, headers=m.h).json()
+    assert r["por_cobrar"] == 129.90 and r["inscripcion"] == 50
+    pedido = m.buzon.de("secretaria_cobro")[-1]["texto"]
+    assert "S/129,90 (S/79,90 de su primer mes + S/50,00 de inscripción, un pago único)" in pedido
+    assert "le devolvemos S/79,90 de su mes (la inscripción de S/50 no se devuelve)" in pedido
+    corto = m.c.post("/secretaria/pagos", json={"cliente_id": "cli-" + CEL, "monto": 79.90, "plan": "vip_79"})
+    assert corto.status_code == 400 and "129,90" in corto.json()["detail"]         # sin la inscripción no activa
+    activar(m, pagar(m, monto=129.90, plan="vip_79"))
+    assert [(x.tipo, x.monto, x.pago_neto) for x in m.lib.movimientos] == [("bono", 40.0, 42.37)]
+    assert "S/79,90" in activacion.pregunta(ficha(m), datetime.now(LIMA))
+    d = correr(activacion.desafiliar(m.lib, m.buzon, ficha(m), datetime.now(LIMA)))
+    assert d["devolucion"] == 79.90 and not m.lib.movimientos and "79,90" in m.buzon.de("secretaria_baja")[-1]["texto"]
+    assert m.c.post(f"/secretaria/devoluciones/cli-{CEL}/hecha?operacion=9").json()["monto"] == 79.90
+    assert round(sum(p[2] for p in m.lib.pagos), 2) == 50.0 == sum(p[5] for p in m.lib.pagos)   # queda la inscripción
+    # vuelve: no paga otra inscripción, y como ahora se queda, el vendedor gana su venta una sola vez
+    r = m.c.post(f"/vender/clientes/cli-{CEL}/cobro", json={"plan": "vip_79"}, headers=m.h).json()
+    assert r["por_cobrar"] == 79.90 and r["inscripcion"] == 0
+    assert m.c.get("/vender/clientes", headers=m.h).json()[0]["fase"] == "por_pagar"
+    activar(m, pagar(m, "222", 79.90, "vip_79"))
+    assert [(x.tipo, x.monto) for x in m.lib.movimientos] == [("bono", 40.0)]
+    m.c.post("/secretaria/pagos", json={"cliente_id": "cli-" + CEL, "monto": 79.90, "plan": "vip_79", "operacion": "333"})
+    m.c.post("/secretaria/pagos", json={"cliente_id": "cli-" + CEL, "monto": 34.90, "recarga": "30", "operacion": "334"})
+    assert [(x.tipo, x.monto) for x in m.lib.movimientos] == [("bono", 40.0), ("residual", 5.0)]   # renueva; la recarga no paga
+
+
+def test_se_arrepiente_antes_de_activar_y_vuelve(m):
+    registrar(m)
+    pagar(m, monto=129.90, plan="vip_79")
+    ahora = datetime.now(LIMA)
+    assert correr(activacion.desafiliar(m.lib, m.buzon, ficha(m), ahora))["devolucion"] == 79.90
+    activar(m, pagar(m, "222", 79.90, "vip_79"))
+    assert activacion.por_devolver(ficha(m), ahora) == 79.90 and [x.monto for x in m.lib.movimientos] == [40.0]
+
+
+def test_yape_de_129_90_se_cruza_solo_sin_cobro_previo(m):
+    from secretaria import yape
+    registrar(m)
+    f = ficha(m)
+    assert yape.que_pago(f, 129.90) == ("plan", "vip_79") and yape.que_pago(f, 79.90) is None
+    f.inscripcion = "2026-12-25"
+    assert yape.que_pago(f, 79.90) == ("plan", "vip_79") and yape.que_pago(f, 129.90) is None
 
 
 def test_los_minutos_del_plan_son_uno_solo_para_los_37_dias(m):

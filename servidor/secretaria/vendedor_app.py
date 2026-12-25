@@ -42,12 +42,12 @@ from pydantic import BaseModel, Field
 from app.almacen import normalizar
 from app.config import config
 
-from . import activacion, cobro
+from . import activacion, cobro, comisiones
 from .acceso_app import Accesos
 from .config_simulada import leer_profesion_libre
 from .demo_viva import DURA, MAX_TURNOS, Demo, demos
 from .libreta import LIMA
-from .modelos import PLANES, Ficha
+from .modelos import INSCRIPCION, PLANES, Ficha
 from .tratamiento import de_quien
 
 PAGINA = Path(__file__).with_name("vender.html")
@@ -128,7 +128,8 @@ def leer_celular(texto: str) -> str:
 
 def planes_a_la_venta() -> list[dict]:
     """El principal va primero: es el que nombra el guion y el que se muestra en la demo."""
-    planes = [{"id": k, "nombre": cobro.nombre_plan(k), "precio": p["precio"], "minutos": p["minutos"]}
+    planes = [{"id": k, "nombre": cobro.nombre_plan(k), "precio": p["precio"], "minutos": p["minutos"],
+               "primer_pago": round(p["precio"] + INSCRIPCION, 2)}
               for k, p in PLANES.items() if not p.get("prueba")]
     return sorted(planes, key=lambda x: not PLANES[x["id"]].get("principal"))
 
@@ -169,12 +170,15 @@ def crear_router(estado: dict) -> APIRouter:
         if f.por_activar:
             raise HTTPException(409, "Ese cliente ya pagó: falta que ponga su código de activación")
         await estado["pedir"](f, plan_valido(plan))
-        return resumen(f, PLANES[plan]["precio"])
+        return resumen(f, cobro.precio(f, plan))
 
     def resumen(f: Ficha, por_cobrar: float = 0.0) -> dict:
         e = activacion.estado(f, datetime.now(LIMA))
+        if e["fase"] == "desafiliado" and por_cobrar:      # vuelve: ya se le pidió su nuevo pago
+            e = {**e, "fase": "por_pagar", "texto": "Vuelve: falta su pago."}
         return {"id": f.cliente_id, "nombre": cobro.trato_tarjeta(f), "celular": f.movil, "fase": e["fase"],
-                "texto": e["texto"], "por_cobrar": por_cobrar if e["fase"] == "por_pagar" else 0.0}
+                "texto": e["texto"], "por_cobrar": por_cobrar if e["fase"] == "por_pagar" else 0.0,
+                "inscripcion": INSCRIPCION if cobro.debe_inscripcion(f) else 0.0}
 
     @r.get("", response_class=HTMLResponse)
     async def pagina():
@@ -199,7 +203,8 @@ def crear_router(estado: dict) -> APIRouter:
     @r.get("/yo")
     async def yo(x_llave: str | None = Header(default=None)):
         v = await vendedor(x_llave)
-        return {"nombre": v.nombre, "codigo": v.codigo, "planes": planes_a_la_venta(),
+        return {"nombre": v.nombre, "codigo": v.codigo, "planes": planes_a_la_venta(), "inscripcion": INSCRIPCION,
+                "gana_venta": comisiones.BONO_ALTA, "gana_renovacion": comisiones.RESIDUAL,
                 "dias": activacion.DIAS_GARANTIA, "demo_real": bool(estado.get("demo_real"))}
 
     @r.get("/clientes")
@@ -209,6 +214,9 @@ def crear_router(estado: dict) -> APIRouter:
         for f in await libreta().todas_las_fichas():
             if f.vendedor == v.codigo:
                 pedido = await libreta().cobro_reciente(f.cliente_id) if activacion.por_pagar(f) else None
+                se_fue = (f.desafiliacion or {}).get("fecha", "")
+                if pedido and se_fue and pedido.creado <= datetime.fromisoformat(se_fue):
+                    pedido = None        # lo que se le pidió antes de desafiliarse ya no cuenta
                 salida.append(resumen(f, pedido.monto if pedido else 0.0))
         return salida
 

@@ -49,7 +49,7 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
     if ficha.garantia_hasta:
         fin = datetime.fromisoformat(ficha.garantia_hasta)
         prueba = (f"Ya está activa con {p['minutos']} minutos. Tiene hasta el {fin:%d/%m a las %H:%M} para probarla: si no "
-                  "le gusta, escríbame «desafiliarme» y le devolvemos su dinero. ")
+                  "le gusta, escríbame «desafiliarme» y le devolvemos su mes (la inscripción no). ")
     texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy {g(ficha, 'su secretaria personal', 'su secretario personal')}. {prueba}"
              f"Para empezar:\n"
              f"1️⃣ Guárdeme como «{g(ficha, 'Mi Secretaria', 'Mi Secretario')}».\n"
@@ -69,7 +69,7 @@ def tarjeta_png(ficha: Ficha, numero: str) -> bytes:
     lema = "" if p.get("prueba") else f"Plan activo: {p['minutos']} minutos"
     if ficha.garantia_hasta:
         fin = datetime.fromisoformat(ficha.garantia_hasta)
-        lema += f" · Devolución hasta el {fin:%d/%m}"
+        lema += f" · Pruébela hasta el {fin:%d/%m}"
     return tarjeta_bienvenida(trato_y_nombre(ficha), ficha.genero == "f", minutos=p["minutos"],
                               dias=p.get("dias", 30), numero=numero, pasos=pasos(numero),
                               lema=lema)
