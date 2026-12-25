@@ -24,11 +24,12 @@ grant all     on all tables    in schema public to service_role;
 grant all     on all sequences in schema public to service_role;
 grant execute on all functions in schema public to service_role;
 
--- Grabaciones: depósito privado, solo audio y hasta 50 MB por archivo (el tope del plan gratis).
+-- Grabaciones: depósito privado y hasta 50 MB por archivo (el tope del plan gratis).
+-- application/octet-stream es el audio ya cifrado por el servidor (.wav.cif).
 update storage.buckets
 set public = false,
     file_size_limit = 52428800,
-    allowed_mime_types = array['audio/wav', 'audio/mpeg', 'audio/ogg']
+    allowed_mime_types = array['application/octet-stream', 'audio/wav', 'audio/mpeg', 'audio/ogg']
 where id = 'grabaciones';
 
 -- Si alguna tabla quedó sin RLS o con permisos públicos, la migración falla y no se aplica nada.
