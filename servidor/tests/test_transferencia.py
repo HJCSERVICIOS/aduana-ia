@@ -156,4 +156,4 @@ def test_dialplan_avisa_y_devuelve_la_llamada():
     # sale con el número de la central (antibucle) y el celular lo da el servidor, no la secretaria
     inicio = d.index("exten => _avisar-.")
     bloque = d[inicio:d.index("\n\n", inicio)]
-    assert "CALLERID(num)=${NUMERO_ADUANA}" in bloque and "/secretaria/transferencia/movil" in bloque
+    assert "CALLERID(num)=${NUMERO_SALIDA}" in bloque and "/secretaria/transferencia/movil" in bloque
