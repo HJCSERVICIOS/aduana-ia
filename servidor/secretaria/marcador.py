@@ -139,7 +139,7 @@ def escribir_call_file(ident: str, destino: str, timbre: int) -> str:
     os.makedirs(CARPETA_SALIENTES, exist_ok=True)
     os.makedirs(CARPETA_TMP, exist_ok=True)
     contenido = (f"Channel: Local/{destino}@salida-central\n"
-                 f"CallerID: \"Mi Secretaria\" <{os.getenv('NUMERO_ADUANA', '')}>\n"
+                 f"CallerID: \"Mi Secretaria\" <{os.getenv('SECRETARIA_NUMERO') or os.getenv('NUMERO_ADUANA', '')}>\n"
                  "MaxRetries: 0\n"
                  f"WaitTime: {timbre + 5}\n"
                  "Context: secretaria-saliente\nExtension: s\nPriority: 1\n"

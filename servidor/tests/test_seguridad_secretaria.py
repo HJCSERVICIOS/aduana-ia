@@ -608,6 +608,7 @@ def test_tope_de_timbrazos_de_emergencia(monkeypatch, tmp_path):
     from secretaria import marcador
     monkeypatch.setattr(marcador, "CARPETA_FRASES", str(tmp_path / "f"))
     monkeypatch.setattr(marcador, "CARPETA_SALIENTES", str(tmp_path / "o"))
+    monkeypatch.setattr(marcador, "CARPETA_TMP", str(tmp_path / "t"))
     monkeypatch.setattr(marcador, "_EMERGENCIAS", {})
 
     async def voz(*_):
