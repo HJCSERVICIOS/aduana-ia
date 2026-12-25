@@ -18,6 +18,10 @@ de pacientes. Versión en lenguaje simple: el Claude Doc «Plan de seguridad de 
 
 ## 2. Llave de firma (una sola vez)
 
+**Camino fácil (Windows, sin instalar nada):** `bash android/herramientas/firmar/armar_paquete.sh <apk sin firmar> <salida.zip>` arma
+un ZIP que Héctor descomprime en su PC. Doble clic en `FIRMAR.bat`: la primera vez crea la llave en
+`C:\Users\<él>\LlaveSecretariaVIP`, y siempre deja en `LISTO` la APK firmada y su `version.json`. A mano:
+
 1. En la PC de Héctor: `bash android/herramientas/crear_llave.sh ~/llaves/secretaria-vip.jks` (RSA 4096, PKCS12, 27 años).
 2. Copias: una en USB guardado bajo llave y otra en la nube **cifrada**. Claves en Bitwarden (gratis).
 3. `android/keystore.properties` (en .gitignore) apunta al archivo. Firmado v2 + v3 (v3 permite rotar la llave en el futuro sin perder clientes).

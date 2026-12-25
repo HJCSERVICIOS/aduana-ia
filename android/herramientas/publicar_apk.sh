@@ -13,8 +13,9 @@ salida="$(cd "$(dirname "$0")/.." && pwd)/../servidor/descargas"
 huella_esperada="${SECRETARIA_HUELLA:?Ponga en SECRETARIA_HUELLA la huella SHA-256 de NUESTRA firma (la que dio crear_llave.sh)}"
 
 certs="$(apksigner verify --verbose --print-certs "$apk")"
-echo "$certs" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" \
-  || { echo "La APK no tiene firma v2 válida"; exit 1; }
+# Con minSdk 29 apksigner solo revisa la v3 y muestra la v2 como «false».
+echo "$certs" | grep -Eq "Verified using v[23] scheme .*: true" \
+  || { echo "La APK no tiene firma v2 o v3 válida"; exit 1; }
 firma="$(echo "$certs" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')"
 esperada="$(echo "$huella_esperada" | tr -d ': ' | tr 'A-F' 'a-f')"
 [ "$firma" = "$esperada" ] || { echo "La APK NO está firmada con nuestra llave. No se publica."; exit 1; }
