@@ -34,6 +34,8 @@ def test_la_pagina_guardada_sale_del_texto_actual(clave):
 
 def test_misma_version_en_textos_servidor_y_app():
     kt = (ANDROID / "java/pe/aduanaia/app/Legal.kt").read_text("utf-8")
+    ios = (RAIZ / "ios/Aduana/Legal.swift").read_text("utf-8")
+    assert re.search(r'version = "([^"]+)"', ios)[1] == VERSION_REGLAS
     assert re.search(r'VERSION = "([^"]+)"', kt)[1] == VERSION_REGLAS == armar_legal.datos()["version"]
 
 
@@ -71,5 +73,8 @@ def test_cada_quien_oye_su_aviso(monkeypatch):
 def test_casilla_y_recuadro_de_grabacion():
     casilla = (ANDROID / "res/values/strings.xml").read_text("utf-8")
     assert "serán atendidas, procesadas y grabadas por un sistema automatizado" in casilla
+    android = re.search(r'legal_acepto">(.+?)</string>', casilla)[1]
+    ios = re.search(r'casilla = "(.+)"', (RAIZ / "ios/Aduana/Legal.swift").read_text("utf-8"))[1]
+    assert re.sub(r"\(legal:\w+\)", "", ios) == android
     cuerpo = (main.LEGAL / "privacidad.html").read_text("utf-8").split("<main>")[1]
     assert cuerpo.index('id="grabacion"') < cuerpo.index('id="responsable"')
