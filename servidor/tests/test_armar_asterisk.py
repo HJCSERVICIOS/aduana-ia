@@ -42,3 +42,17 @@ def test_sin_clave_de_prueba_no_hay_acceso_de_prueba(tmp_path, monkeypatch):
     aa.armar(BUENO)
     pjsip = (tmp_path / "generado" / "pjsip.conf").read_text()
     assert "[troncal]" in pjsip and "[prueba]" not in pjsip
+
+
+def test_numero_de_secretaria_es_opcional(tmp_path, monkeypatch):
+    monkeypatch.setattr(aa, "SALIDA", tmp_path / "generado")
+    aa.armar(BUENO)
+    ext = (tmp_path / "generado" / "extensions.conf").read_text()
+    assert "NUMERO_SECRETARIA=ninguno" in ext
+    assert aa.problemas({**BUENO, "SECRETARIA_NUMERO": "01;[malo]"})
+    env = {**BUENO, "SECRETARIA_NUMERO": "01 765-4321"}
+    assert aa.problemas(env) == []
+    aa.armar(env)
+    ext = (tmp_path / "generado" / "extensions.conf").read_text()
+    assert "NUMERO_SECRETARIA=017654321" in ext
+    assert "negocio=${NEGOCIO}" in ext
