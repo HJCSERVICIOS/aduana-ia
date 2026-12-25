@@ -30,6 +30,10 @@ La seguridad de la app de Android en sí está en [seguridad-apk.md](seguridad-a
 3. SQL en el proyecto de Supabase de Secretaria, en orden: `003`, `007`, `008`, `011`, `012`, `014`, `013`.
 4. La VPS usa el Caddy de Chatwoot, no nuestro `Caddyfile`: crear el DNS `secretaria.paenchanchar.com` y copiarle los dos bloques, uno por dominio (con su
    `respond 404` final), y poner la IP de ese Caddy en `PROXY_CONFIABLE`. Si se publica el dominio entero, quedan a la vista las rutas internas.
+   - Dominios (Héctor, 25-dic): Aduana usa `aduana.paenchanchar.com` y Secretaria VIP `secretaria.paenchanchar.com`. Registro DNS por crear:
+     tipo `A`, nombre `secretaria`, valor `187.53.111.206` (el mismo VPS de `aduana`), sin AAAA ni proxy.
+   - Hoy `aduana.paenchanchar.com` muestra el simulador de Secretaria VIP. Al encender, `/simulador` y `/vender` pasan a
+     `secretaria.paenchanchar.com`, con `SECRETARIA_URL_PUBLICA=https://secretaria.paenchanchar.com`, y el dominio de Aduana queda solo con lo suyo.
 5. n8n: en el Webhook, Authentication → Header Auth con la cabecera `X-Aduana-Clave`. Enviar por WhatsApp los eventos
    `app_codigo`, `app_entrada`, `app_cuenta_borrada`, `secretaria_por_borrar` y `secretaria_clave_bloqueada`. El `cliente_id` sale del número
    verificado del WhatsApp, nunca del texto.
