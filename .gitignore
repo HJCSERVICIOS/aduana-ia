@@ -21,3 +21,6 @@ android/keystore.properties
 android/secretaria/libs/
 servidor/anuncios/
 android/.kotlin/
+servidor/datos/
+servidor/voces/
+servidor/salientes/

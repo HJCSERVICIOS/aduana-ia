@@ -66,6 +66,10 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
 def tarjeta_png(ficha: Ficha, numero: str) -> bytes:
     from .tarjeta_yape import tarjeta_bienvenida
     p = PLANES[ficha.plan]
+    lema = "" if p.get("prueba") else f"Plan activo: {p['minutos']} minutos"
+    if ficha.garantia_hasta:
+        fin = datetime.fromisoformat(ficha.garantia_hasta)
+        lema += f" · Devolución hasta el {fin:%d/%m}"
     return tarjeta_bienvenida(trato_y_nombre(ficha), ficha.genero == "f", minutos=p["minutos"],
                               dias=p.get("dias", 30), numero=numero, pasos=pasos(numero),
-                              lema="" if p.get("prueba") else f"Plan activo: {p['minutos']} minutos")
+                              lema=lema)

@@ -118,7 +118,8 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
     from google.genai import types
 
     cliente = genai.Client(api_key=api_key)
-    r = await cliente.aio.models.generate_content(
+    from .voz import generar
+    r = await generar(cliente,
         model=modelo, contents=[types.Part.from_bytes(data=imagen, mime_type=mime)],
         config=types.GenerateContentConfig(system_instruction=INSTRUCCION, response_mime_type="application/json",
                                            response_schema=ESQUEMA, temperature=0))
