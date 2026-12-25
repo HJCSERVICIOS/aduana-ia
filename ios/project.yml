@@ -20,6 +20,8 @@ targets:
     sources:
       - Aduana
       - Comun
+      - path: ../servidor/legal   # copia de los textos legales para cuando no hay internet
+        buildPhase: resources
     dependencies:
       - target: AduanaBloqueo
     entitlements:

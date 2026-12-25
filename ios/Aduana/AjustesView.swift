@@ -28,6 +28,7 @@ struct AjustesView: View {
                     Button(enviando ? "Guardando…" : "Guardar") { Task { await guardar() } }.disabled(enviando)
                     if let mensaje { Text(mensaje) }
                 }
+                FilasLegales()
             }
             .navigationTitle("Ajustes")
         }

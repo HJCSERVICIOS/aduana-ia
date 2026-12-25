@@ -13,7 +13,8 @@ import kotlin.concurrent.thread
 
 /**
  * Capa 1: decide en el teléfono, antes de que suene.
- * - Contactos y el número de la Aduana: pasan.
+ * - Contactos y el número de la Aduana: pasan (un contacto solo va a la Aduana si se
+ *   aceptó la responsabilidad de hacerle una broma, ver Bromas.kt).
  * - Lista negra (y serie 500 si está activada): se cortan en silencio.
  * - Desconocidos: se rechazan para que el operador los desvíe a la Aduana (IA).
  */
@@ -28,14 +29,17 @@ class FiltroLlamadasService : CallScreeningService() {
 
         val ajustes = Ajustes(this)
         val numero = callDetails.handle?.schemeSpecificPart
+        var contacto = true
         val veredicto = try {
+            contacto = esContacto(numero)
             Filtro.decidir(
                 EntradaFiltro(
                     numero = numero,
-                    esContacto = esContacto(numero),
+                    esContacto = contacto,
                     numeroAduana = ajustes.numeroAduana,
                     listaNegra = ajustes.listaNegra,
                     bloquearSerie500 = ajustes.bloquearSerie500,
+                    bromaAceptada = Filtro.normalizar(numero) in ajustes.bromas,
                 )
             )
         } catch (e: Exception) {
@@ -59,6 +63,18 @@ class FiltroLlamadasService : CallScreeningService() {
         respondToCall(callDetails, respuesta)
         ajustes.anotar(Filtro.normalizar(numero), veredicto)
         if (veredicto == Veredicto.A_LA_ADUANA) avisarRechazo(ajustes, Filtro.normalizar(numero))
+        if (veredicto == Veredicto.PASA && contacto) avisarContacto(ajustes, Filtro.normalizar(numero))
+    }
+
+    /**
+     * Le cuenta al servidor "la llamada de este número es de un contacto", por si no se
+     * contesta y el operador la desvía a la Aduana: así nunca se le trolea sin aceptación.
+     * Solo viaja el número de esta llamada, nunca la lista de contactos.
+     */
+    private fun avisarContacto(ajustes: Ajustes, numero: String) {
+        if (numero.isEmpty() || ajustes.numeroAduana.isBlank() || !Servidor.configurado(ajustes)) return
+        if (numero == Filtro.normalizar(ajustes.numeroAduana)) return
+        thread { Servidor.enviar(ajustes, "/contacto", JSONObject().put("numero", numero), esperaMs = 5000) }
     }
 
     /**

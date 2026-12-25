@@ -3,10 +3,16 @@
 {$DOMINIO_API} {
 	encode gzip
 	# Solo las rutas que usan la app y n8n.
-	@api path /salud /decision/* /ajustes /rechazo
+	@api path /salud /decision/* /ajustes /rechazo /contacto /bromas/aceptar /bromas/quitar /plan /plan/desafiliar /activar /vendedor /vendedor/* /panel /ventas /ventas/*
 	# Revisión humana (escuchar y aprobar audios): servicio post-llamada
 	handle /revision/* {
 		reverse_proxy 127.0.0.1:8090
+	}
+	# Términos y Política de Privacidad: páginas públicas (Google Play y Apple piden su dirección)
+	@legal path /terminos /terminos.html /terminos.pdf /privacidad /privacidad.html /privacidad.pdf
+	handle @legal {
+		header X-Content-Type-Options nosniff
+		reverse_proxy 127.0.0.1:{$API_PORT:8080}
 	}
 	# App de Secretaria VIP: descarga, versión y entrada con código (docs/seguridad-apk.md)
 	@app path /app/*

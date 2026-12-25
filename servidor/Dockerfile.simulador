@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt "faster-whisper>=1.1" "av<17"  # av 17+ rompe faster-whisper 1.2.1 (metadata_errors)
+COPY comun ./comun
 COPY app ./app
 COPY secretaria ./secretaria
 CMD ["python", "-m", "secretaria.simulador"]

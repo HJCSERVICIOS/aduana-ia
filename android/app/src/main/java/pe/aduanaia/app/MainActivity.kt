@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
@@ -43,6 +44,25 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         ajustes = Ajustes(this)
 
+        findViewById<Button>(R.id.btnPlan).setOnClickListener {
+            startActivity(Intent(this, PlanesActivity::class.java))
+        }
+        findViewById<Button>(R.id.btnActivar).setOnClickListener {
+            startActivity(Intent(this, ActivarActivity::class.java))
+        }
+        // La app no crea cuentas: activar el filtro es el registro, y ahí se aceptan los términos.
+        val casilla = findViewById<CheckBox>(R.id.aceptoLegal)
+        Legal.enlazar(findViewById(R.id.textoLegal), casilla)
+        casilla.isSaveEnabled = false   // manda lo guardado en Ajustes
+        casilla.isChecked = ajustes.legalAceptado == Legal.VERSION
+        casilla.setOnCheckedChangeListener { _, marcada ->
+            ajustes.legalAceptado = if (marcada) Legal.VERSION else ""
+            pedirLegal()
+        }
+        pedirLegal()
+        findViewById<TextView>(R.id.verTerminos).setOnClickListener { Legal.abrir(this, Legal.TERMINOS) }
+        findViewById<TextView>(R.id.verPrivacidad).setOnClickListener { Legal.abrir(this, Legal.PRIVACIDAD) }
+
         findViewById<Button>(R.id.btnRol).setOnClickListener { solicitarRol() }
         findViewById<Button>(R.id.btnContactos).setOnClickListener {
             pedirContactos.launch(Manifest.permission.READ_CONTACTS)
@@ -56,11 +76,18 @@ class MainActivity : AppCompatActivity() {
             ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, personajes.map { it.second })
 
         cargar()
+        Bromas(this, ajustes)
     }
 
     override fun onResume() {
         super.onResume()
+        // Activar o desafiliarse cambia estos datos desde otra pantalla.
+        findViewById<EditText>(R.id.numeroAduana).setText(ajustes.numeroAduana)
+        findViewById<EditText>(R.id.servidorUrl).setText(ajustes.servidorUrl)
+        findViewById<EditText>(R.id.servidorToken).setText(ajustes.servidorToken)
+        findViewById<CheckBox>(R.id.aceptoLegal).isChecked = ajustes.legalAceptado == Legal.VERSION
         refrescarEstado()
+        refrescarPlan()
         findViewById<TextView>(R.id.registro).text =
             ajustes.registro().joinToString("\n").ifEmpty { "Todavía no hay llamadas filtradas." }
     }
@@ -98,6 +125,11 @@ class MainActivity : AppCompatActivity() {
         refrescarEstado()
 
         if (!enviar) return
+        if (ajustes.plan()?.activado == true) {
+            // La central todavía guarda un solo personaje para todos; lo del cliente queda en su teléfono.
+            aviso("Guardado en tu teléfono ✅")
+            return
+        }
         if (ajustes.servidorUrl.isEmpty() || ajustes.servidorToken.isEmpty()) {
             aviso("Guardado en el teléfono. Falta la dirección o el token del servidor.")
             return
@@ -127,6 +159,24 @@ class MainActivity : AppCompatActivity() {
             }
             runOnUiThread { aviso(resultado) }
         }
+    }
+
+    /** Muestra lo último que se supo del plan y lo actualiza con la central si se puede. */
+    private fun refrescarPlan() {
+        val pintar = { findViewById<TextView>(R.id.miPlan).text = Planes.resumen(ajustes.plan()) }
+        pintar()
+        val central = Central(ajustes)
+        if (!central.conectada) return
+        thread {
+            if (runCatching { central.plan() }.isSuccess) runOnUiThread { pintar() }
+        }
+    }
+
+    /** Sin aceptar no se activa el filtro, no se leen contactos y no sale nada al servidor. */
+    private fun pedirLegal() {
+        val acepto = ajustes.legalAceptado == Legal.VERSION
+        for (id in listOf(R.id.btnRol, R.id.btnContactos, R.id.btnDesvioOcupado, R.id.btnDesvioNoContesta, R.id.btnGuardar))
+            findViewById<Button>(id).isEnabled = acepto
     }
 
     private fun solicitarRol() {

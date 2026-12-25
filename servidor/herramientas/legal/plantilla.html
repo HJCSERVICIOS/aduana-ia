@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es" class="{tema}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{titulo} · {marca}</title>
+<meta name="description" content="{titulo} de Aduana IA y Radio Chacota.">
+<style>
+:root{--barra:#1E6B52;--acento:#E0A526;--fondo:#fff;--tinta:#1b2622;--suave:#eef5f1;--enlace:#14563f}
+.chacota{--barra:#2a0f4f;--acento:#ffd23f;--tinta:#1d0838;--suave:#f3ecfc;--enlace:#521f8f}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:18px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:break-word}
+a{color:var(--enlace)}
+a:focus-visible{outline:3px solid var(--acento);outline-offset:3px}
+.w{max-width:760px;margin:0 auto;padding:0 20px}
+.cab{background:var(--barra);color:#fff;padding:18px 0 30px}
+.cab a{color:#fff;display:inline-block;padding:8px 0;font-size:16px}
+.cab h1{font-size:clamp(30px,7vw,44px);line-height:1.1;margin:14px 0 8px}
+.cab p{margin:0;opacity:.9;font-size:16px}
+.borrador{background:var(--acento);color:#1b1b1b;padding:10px 0;font-size:15px;font-weight:600}
+.idx{background:var(--suave);padding:18px 0}
+.idx ol{margin:0;padding-left:0;list-style:none}
+.idx a{display:block;padding:9px 0;font-size:16px}
+h2{font-size:24px;line-height:1.25;margin:38px 0 10px}
+p,ul,dl{margin:0 0 14px}
+ul{padding-left:22px}li{margin-bottom:10px}
+blockquote{margin:0 0 14px;padding:16px 18px;background:var(--suave);border-radius:12px;font-weight:600}
+dt{font-weight:700;margin-top:16px}dd{margin:2px 0 0}
+.plazos{list-style:none;padding:0}.plazos b{display:block;font-size:20px}
+.importante{margin-top:28px;padding:18px 20px 6px;border:3px solid #c62828;border-radius:14px;font-weight:700}.importante h2{margin-top:0}
+ol{margin:0 0 14px;padding-left:24px}
+.falta{background:#fff3c4;color:#5c4300;padding:1px 6px;border-radius:4px}
+.pie{background:var(--suave);margin-top:44px;padding:30px 0 40px;text-align:center}
+.pie p{margin:16px 0 0;font-size:16px}
+.pdf{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:12px 26px;border-radius:14px;background:var(--barra);color:#fff;font-size:18px;font-weight:700;text-decoration:none}
+@page{size:A4 landscape;margin:16mm 18mm 18mm}
+@media print{
+body{font-size:10.5pt;line-height:1.5}
+.w{max-width:none;padding:0}
+.cab{background:none;color:var(--tinta);padding:0 0 4mm;border-bottom:1.5pt solid var(--barra)}
+.cab a,.idx,.pie{display:none}.borrador{padding:2mm 3mm;margin-bottom:4mm;font-size:9pt}
+.cab h1{font-size:22pt;margin:0 0 1mm}.cab p{font-size:10pt}
+main .w{columns:2;column-gap:12mm;padding-top:5mm}
+h2{font-size:13pt;margin:0 0 2mm;break-after:avoid}
+section{margin-bottom:5mm}li,dt,dd,blockquote{break-inside:avoid}dt{break-after:avoid}
+p,ul,dl{margin-bottom:2.5mm}li{margin-bottom:1.5mm}.plazos b{font-size:12pt}dt{margin-top:2mm}
+.importante{padding:3mm;border-width:1.5pt;margin-top:0}blockquote{padding:3mm}a{color:inherit;text-decoration:none}
+}
+</style>
+</head>
+<body>
+{borrador}<header class="cab"><div class="w">{volver}<h1>{titulo}</h1><p>Aduana IA y Radio Chacota · Versión del {fecha}</p></div></header>
+<nav class="idx" aria-label="Contenido"><div class="w"><ol>{indice}</ol></div></nav>
+<main><div class="w">
+{cuerpo}
+</div></main>
+<footer class="pie"><div class="w"><a class="pdf" id="pdf" href="{clave}.pdf">📥 Descargar versión en PDF</a><p>También puedes leer: <a href="{otra}{ext}">{otra_titulo}</a></p></div></footer>
+{script}</body>
+</html>

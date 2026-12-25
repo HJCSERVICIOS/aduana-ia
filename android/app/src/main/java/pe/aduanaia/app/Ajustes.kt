@@ -10,6 +10,7 @@ import java.util.Locale
 /** Preferencias guardadas en el teléfono. */
 class Ajustes(context: Context) {
     private val p = context.applicationContext.getSharedPreferences("aduana", Context.MODE_PRIVATE)
+    private val cofre by lazy { Cofre(context.applicationContext) }
 
     var numeroAduana: String
         get() = p.getString("numero_aduana", "")!!
@@ -51,13 +52,60 @@ class Ajustes(context: Context) {
         get() = p.getString("palabras_no", "préstamo, tarjeta de crédito, seguro, encuesta")!!
         set(v) = p.edit().putString("palabras_no", v).apply()
 
+    /** Versión de los Términos y la Política de Privacidad que aceptó; "" = ninguna. */
+    var legalAceptado: String
+        get() = p.getString("legal_aceptado", "")!!
+        set(v) = p.edit().putString("legal_aceptado", v)
+            .putLong("legal_aceptado_en", if (v.isEmpty()) 0 else System.currentTimeMillis()).apply()
+
     var servidorUrl: String
         get() = p.getString("servidor", "")!!
         set(v) = p.edit().putString("servidor", v.trim().trimEnd('/')).apply()
 
+    /** APP_TOKEN de la central, cifrado en el almacén seguro del celular. */
     var servidorToken: String
-        get() = p.getString("token", "")!!
-        set(v) = p.edit().putString("token", v.trim()).apply()
+        get() {
+            // Versiones viejas lo guardaban sin cifrar: se pasa al cofre y se borra de ahí.
+            p.getString("token", null)?.let { servidorToken = it }
+            return cofre.leer(Cofre.TOKEN) ?: ""
+        }
+        set(v) {
+            if (v.isBlank()) cofre.borrar(Cofre.TOKEN) else cofre.guardar(Cofre.TOKEN, v.trim())
+            p.edit().remove("token").apply()
+        }
+
+    /** Última respuesta de la central sobre el plan, para mostrarla sin internet. */
+    var planGuardado: String
+        get() = p.getString("plan_estado", "")!!
+        set(v) = p.edit().putString("plan_estado", v).apply()
+
+    fun plan(): EstadoPlan? = planGuardado.ifEmpty { null }?.let { runCatching { Central.leer(it) }.getOrNull() }
+
+    /** Contactos con broma y responsabilidad aceptada: número normalizado → nombre (el nombre no sale del teléfono). */
+    val bromas: Map<String, String>
+        get() {
+            val o = JSONObject(p.getString("bromas", "{}")!!)
+            return o.keys().asSequence().associateWith { o.getString(it) }
+        }
+
+    /** Bromas quitadas en el teléfono que el servidor todavía no sabe. */
+    val bromasPorQuitar: Set<String>
+        get() = p.getStringSet("bromas_por_quitar", emptySet())!!.toSet()
+
+    /** Solo se llama cuando el servidor ya guardó la aceptación. */
+    fun agregarBroma(numero: String, nombre: String) {
+        p.edit().putString("bromas", JSONObject(bromas + (numero to nombre)).toString())
+            .putStringSet("bromas_por_quitar", bromasPorQuitar - numero).apply()
+    }
+
+    fun quitarBroma(numero: String) {
+        p.edit().putString("bromas", JSONObject(bromas - numero).toString())
+            .putStringSet("bromas_por_quitar", bromasPorQuitar + numero).apply()
+    }
+
+    fun confirmarQuitadas(numeros: Set<String>) {
+        p.edit().putStringSet("bromas_por_quitar", bromasPorQuitar - numeros).apply()
+    }
 
     /** Últimas 50 decisiones del filtro, para mostrarlas en pantalla. */
     fun anotar(numero: String, veredicto: Veredicto) {
