@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from .agenda import DIAS_ES, decir_hora
+from .legal import AVISO_LLAMADA
 from .modelos import DIAS, Ficha, Recado
 from .profesiones import bloque_prompt, perfil
 
@@ -68,7 +69,8 @@ def instrucciones(f: Ficha) -> str:
                       "Una emergencia NO se pasa: se avisa."),
     }.get(f.transferir, "Toma mensaje.")
     from .asistente import es_hombre, la_asistente
-    saludo = f.saludo or f"Buenos días (o tardes/noches), soy {la_asistente(f)} {de_profesional(f.profesional)}."
+    nombre = f"{f.nombre_asistente}, " if f.nombre_asistente else ""
+    saludo = f.saludo or f"Buenos días (o tardes/noches), soy {nombre}{la_asistente(f)} {de_profesional(f.profesional)}."
     nombres = ", ".join(p.get("nombre", "") for p in f.pase_directo if p.get("nombre"))
     pase = ("   PASE DIRECTO: si identificar_persona dice pase_directo, di 'Un momento, le comunico' y llama a "
             "transferir_al_profesional (aunque no sea urgente).") if nombres else ""
@@ -96,7 +98,8 @@ ese instante: al profesional le llega una alerta por WhatsApp con lo que dijo. N
 mensaje" y toma nombre, apellido y número para que le devuelva la llamada.
 
 PASO 1 — SALUDO E IDENTIFICACIÓN (siempre, antes de cualquier otra cosa):
-- "{saludo} ¿Me dice su nombre, por favor?"
+- "{saludo} {AVISO_LLAMADA} ¿Me dice su nombre, por favor?"
+  El aviso de la grabación es OBLIGATORIO por ley: dilo completo, tal cual, una sola vez y sin que te lo pidan.
 - SIEMPRE nombre y apellido completo. Si solo dice el nombre ("Juan"): "¿Y su apellido, por favor?".
   Si no quiere darlo, explica con amabilidad que el doctor necesita su nombre completo para atenderle.
   Sin nombre y apellido no entregas recados ni pasas la llamada.

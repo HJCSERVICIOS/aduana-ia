@@ -16,7 +16,7 @@ from secretaria.api import crear_router
 from secretaria.libreta import LibretaMemoria
 
 H = {"x-token": "x"}
-BASE = {"cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
+BASE = {"acepto_terminos": True, "cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
         "rubro": "medico", "dni": "40123456", "movil": "987111222"}
 
 
@@ -56,7 +56,7 @@ def test_alta_no_acepta_plan_pagado_ni_campos_del_servidor(api):
         async with await _cliente(app) as c:
             r = await c.post("/secretaria/fichas", json={**BASE, "plan": "vip_99"}, headers=H)
             assert r.status_code == 403                                  # el VIP solo llega con un pago
-            r = await c.post("/secretaria/fichas", headers=H, json={
+            r = await c.post("/secretaria/fichas", headers=H, json={"acepto_terminos": True, 
                 **BASE, "pagado_hasta": "2099-12-31", "prueba_desde": "2099-01-01", "referido_por": "yo"})
             assert r.status_code == 200
             f = await lib.ficha("dr-1")
@@ -86,7 +86,7 @@ def test_mismo_pago_en_paralelo_se_aplica_una_sola_vez(api):
     async def prueba():
         async with await _cliente(app) as c:
             await c.post("/secretaria/fichas", json=BASE, headers=H)
-            pago = {"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90, "operacion": "OP-777"}
+            pago = {"cliente_id": "dr-1", "plan": "vip_59", "monto": 109.90, "operacion": "OP-777"}
             rs = await asyncio.gather(*[c.post("/secretaria/pagos", json=pago, headers=H) for _ in range(6)])
             assert sorted(r.status_code for r in rs) == [200, 409, 409, 409, 409, 409]
             assert len(lib.pagos) == 1

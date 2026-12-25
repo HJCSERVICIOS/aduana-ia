@@ -12,6 +12,7 @@ from secretaria.modelos import Ficha, Recado
 @pytest.fixture(autouse=True)
 def carpetas(tmp_path, monkeypatch):
     monkeypatch.setattr(marcador, "CARPETA_SALIENTES", str(tmp_path / "salientes"))
+    monkeypatch.setattr(marcador, "CARPETA_TMP", str(tmp_path / "tmp"))
     monkeypatch.setattr(marcador, "CARPETA_FRASES", str(tmp_path / "frases"))
     marcador._HISTORIAL.clear()
     marcador.PENDIENTES.clear()
@@ -97,3 +98,8 @@ def test_asterisk_tiene_los_contextos():
     for x in ("[salida-central]", "[secretaria-saliente]", "[robot-contesta]", "exten => failed,1",
               "Dial(PJSIP/${EXTEN}@troncal,${MARCAR_TIMBRE})"):
         assert x in conf
+
+
+def test_nunca_queda_un_archivo_a_medias_en_salientes(carpetas):
+    marcador.escribir_call_file("abcdef123456", "987654321", 8)
+    assert [p.name for p in (carpetas / "salientes").iterdir()] == ["abcdef123456.call"]

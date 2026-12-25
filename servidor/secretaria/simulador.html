@@ -72,7 +72,7 @@
       <p><button onclick="nuevoVendedor()">Registrar vendedor</button></p>
     </div>
     <div class="panel">
-      <h2>2. Registro del cliente (prueba gratis 7 días)</h2>
+      <h2>2. Registro del cliente</h2>
       <p class="ayuda">También lo puede dar de alta el vendedor desde su WhatsApp (celular del medio).</p>
       <div class="fila"><div><label>Profesión</label><select id="c_rubro">
         <option value="medico">médico</option><option value="abogado">abogado</option><option value="ingeniero">ingeniero</option>
@@ -84,6 +84,7 @@
       <div class="fila"><div><label>Celular</label><input id="c_celular" value="987654321"></div><div><label>DNI</label><input id="c_dni" value="41234567"></div></div>
       <div class="fila"><div><label>Código de vendedor</label><input id="c_vendedor" value="MDP01"></div>
         <div><label>Avisos</label><select id="c_modo"><option value="resumen">en el resumen</option><option value="inmediato">al instante</option></select></div></div>
+      <label><input type="checkbox" id="c_acepto" style="width:auto"> El cliente leyó y acepta los <a href="/app/terminos" target="_blank">Términos y Condiciones</a> y la <a href="/app/privacidad" target="_blank">Política de Privacidad</a></label>
       <p><button onclick="nuevoCliente()">Registrar cliente</button></p>
       <p class="ayuda" id="r_res"></p>
     </div>
@@ -201,7 +202,8 @@ async function nuevoCliente(){
   const trato = $('c_trato').value, fem = /a$/.test(trato) || trato === 'señorita';
   const cel = $('c_celular').value.replace(/\D/g,'');
   await api('/secretaria/fichas', {cliente_id:'cli-' + cel, negocio:$('c_nombre').value, nombre:$('c_nombre').value, rubro:$('c_rubro').value,
-    tratamiento:trato, genero: fem ? 'f' : 'm', movil:cel, dni:$('c_dni').value, vendedor:$('c_vendedor').value, plan:'prueba', modo_aviso:$('c_modo').value});
+    tratamiento:trato, genero: fem ? 'f' : 'm', movil:cel, dni:$('c_dni').value, vendedor:$('c_vendedor').value, plan:'prueba', modo_aviso:$('c_modo').value,
+    acepto_terminos:$('c_acepto').checked});
   $('r_res').textContent = '✅ Registrado con 15 minutos de prueba por 7 días.';
   await cargar(); $('sel_cliente').value = 'cli-' + cel; pintar();
 }

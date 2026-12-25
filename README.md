@@ -70,7 +70,14 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - **Grabaciones:** se cifran con `GRABACIONES_CLAVE` antes de tocar el disco y van cifradas a Supabase; sin esa clave no se guarda ninguna. Se borran solas a los 30 días (365 la evidencia de cobranza en horario prohibido). Para escuchar una: `herramientas/abrir_grabacion.py`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Para las bromas a contactos, ejecutar también `supabase/005_bromas_contactos.sql`. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Cada negocio tiene **su propio proyecto** de Supabase; nunca se mezclan las bases. En el SQL Editor de cada uno, en este orden:
+
+| Proyecto | Archivos de `supabase/` | Variables del `.env` |
+|---|---|---|
+| Aduana IA | `001_aduana`, `002_seguridad_evidencia`, `004_planes`, `005_bromas_contactos`, `006_aduana_cierre`, `010_aduana_seguridad`, `011_aduana_ventas` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
+| Secretaria VIP | `003_secretaria`, `007_secretaria_cierre`, `008_secretaria_seguridad`, `011_secretaria_activacion`, `012_secretaria_legal`, `014_secretaria_inscripcion`, `013_secretaria_bajas` | `SECRETARIA_SUPABASE_URL`, `SECRETARIA_SUPABASE_SERVICE_KEY` |
+
+La 006 y la 007 cierran la base entera: la clave pública y los usuarios con sesión no pueden leer, escribir ni ejecutar nada, tampoco en las tablas que se creen después. Si alguna tabla queda abierta, la migración falla. Las que vengan luego se numeran desde 010, con RLS activo. Las `SERVICE_KEY` abren toda la base: van solo en el `.env` del servidor.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.

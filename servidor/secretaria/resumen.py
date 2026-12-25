@@ -112,7 +112,7 @@ def linea_saldo(ficha: Ficha, s) -> str:
     ahora = datetime.now(LIMA)
     fin = cobro.fin_prueba(ficha)
     if ficha.prueba_vencida(ahora):
-        return "Su prueba gratis terminó: las llamadas van a su buzón. Elija su plan: «plan 59», «plan 75», «plan 99» o «ilimitado»."
+        return "Su prueba gratis terminó: las llamadas van a su buzón. Elija su plan: «plan 59», «plan 75», «plan 79», «plan 99» o «ilimitado»."
     if cobro.vencido(ficha, ahora.date()):
         return "Su mes venció: las llamadas van a su buzón hasta que llegue su Yape."
     hasta = f" (prueba gratis hasta el {fin.strftime('%d/%m')})" if fin else \
@@ -312,7 +312,7 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
 
 
 HORA_PAGO_VENDEDORES = "09:00"
-DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto (Héctor: el bono se acumula una semana)
+DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto 
 
 
 async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
@@ -333,7 +333,7 @@ async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
 
 
 async def por_pagar_a_vendedores(libreta, hoy: date) -> str:
-    """Para la empresa, cada lunes: a quién yapearle (bonos con 7 días, residuales con 15 días ya cumplidos)."""
+    """Para la empresa, cada lunes: a quién yapearle (ventas con 8 días, renovaciones con 15 días ya cumplidos)."""
     from .comisiones import por_pagar
     from .pagos import nombre_vendedor
     lineas = []
@@ -362,8 +362,13 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
         texto = await por_pagar_a_vendedores(libreta, ahora.date())
         if texto:
             await avisos.enviar("secretaria_vendedores_por_pagar", {"texto": texto})
+    from . import activacion
+    from .paciente_whatsapp import recordar_citas
     for f in await libreta.todas_las_fichas():
+        if activacion.por_pagar(f) or await activacion.cerrar_si_termino(libreta, avisos, f, ahora):
+            continue        # sin activar o desafiliado: no se le manda nada
         await recordatorios(libreta, avisos, f, ahora)
+        await recordar_citas(libreta, avisos, f, ahora, enviados)      # al paciente que la sacó por WhatsApp
         await tarjeta_ordenes(libreta, avisos, f, ahora, enviados)
         await llamadas_de_coordinacion(libreta, avisos, f, ahora, enviados)
         if f.regalo_pendiente and f.regalo_pendiente.get("dia", "9") <= ahora.date().isoformat() \

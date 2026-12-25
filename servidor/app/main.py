@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import sys
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from comun import grabaciones
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
+from .blindaje import Blindaje
 from .bromas import TEXTO_ACEPTACION, VERSION_TEXTO, contactos_llamando, mirar_contacto
 from .config import TOPE_MINUTOS_TROLEO, config
 from .correlacion import correlador
@@ -41,6 +43,9 @@ from .ventas_api import al_fallar, crear_router as router_ventas
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
 from secretaria.api_app import crear_router as router_app
+from secretaria.app_activacion import crear_router as router_activacion
+from secretaria.vendedor_app import crear_router as router_vender
+from secretaria.demo_viva import demos
 from secretaria.libreta import crear_libreta
 from secretaria.modelos import LlamadaDia
 from secretaria.resumen import programador as programador_secretaria
@@ -49,7 +54,8 @@ from secretaria.ruteo import es_el_jefe, para_dialplan, rutear
 LIMA = ZoneInfo("America/Lima")
 LEGAL = Path(__file__).resolve().parents[1] / "legal"
 TITULOS_LEGAL = {"terminos": "Términos y Condiciones", "privacidad": "Política de Privacidad"}
-api = FastAPI(title="Aduana IA")
+api = FastAPI(title="Aduana IA", docs_url=None, redoc_url=None, openapi_url=None)   # sin mapa público de rutas
+api.add_middleware(Blindaje)
 estado: dict = {"almacen": None, "libreta": None}
 
 
@@ -318,6 +324,12 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
     negocio: "secretaria" si llamaron al número de Secretaria VIP; vacío = número de Aduana."""
     _solo_local(req)
     numero = normalizar(numero)
+    if config.secretaria_ranuras and estado["libreta"] is not None and demos.de_celular(numero) \
+            and not (await correlador.resolver(numero, diversion, history)).usuario_id:
+        demo = demos.entra_llamada(numero, estado.get("avisos"))   # el cliente prueba la demo del vendedor
+        if demo:
+            logger.info(f"Portero {numero} → demostración de Secretaria VIP")
+            return f"secretaria/{demo}"
     d, ficha, sus, usuario = await _decidir_portero(
         numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history, negocio)
     if ficha and d.accion in ("directo", "buzon", "colgar"):
@@ -411,7 +423,9 @@ async def anular_pago(cuerpo: PagoAnulado, x_token_planes: str | None = Header(d
 
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
+api.include_router(router_vender(estado))   # demo y ventas de Secretaria VIP: /vender
 api.include_router(router_app(estado))
+api.include_router(router_activacion(estado))   # /app/activar y /app/desafiliar
 rutas_ventas = router_ventas(estado)
 api.include_router(rutas_ventas)
 api.add_exception_handler(VentaInvalida, al_fallar)
@@ -446,6 +460,9 @@ async def limpiar_grabaciones(almacen):
 
 
 async def principal():
+    # Sin «diagnose»: ante un error, loguru escribiría el valor de cada variable (recados, celulares, códigos).
+    logger.remove()
+    logger.add(sys.stderr, diagnose=False)
     if not config.google_api_key:
         raise SystemExit("Falta GOOGLE_API_KEY en el .env")
     if not config.api_token:
@@ -457,19 +474,25 @@ async def principal():
     planes.almacen = crear_almacen_planes(config.supabase_url, config.supabase_key, config.planes_guardado)
     ventas.almacen = crear_almacen_ventas(config.supabase_url, config.supabase_key, config.ventas_guardado)
     correlador.telefonos.update(await ventas.telefonos())
+    # Con número y ranuras, la demo del vendedor ofrece llamar de verdad
+    estado["demo_real"] = bool(config.secretaria_numero and config.secretaria_ranuras)
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
-    avisos = Avisos(config.n8n_webhook)
+    avisos = Avisos(config.n8n_webhook, config.n8n_clave)
     estado["avisos"] = avisos
-    servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
+    servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info",
+                                            # las direcciones llevan claves y celulares: no van al registro
+                                            access_log=False, forwarded_allow_ips=config.proxy_confiable))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
     if config.abuelos_ranuras > 0:
         from .abuelos import atender_una_llamada as atender_abuelos
         ranuras += [bucle_ranura(200 + i, almacen, avisos, atender_abuelos) for i in range(config.abuelos_ranuras)]
     if config.secretaria_ranuras > 0:
         from secretaria.llamada import atender_una_llamada as atender_secretaria
-        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas,
-                                             config.secretaria_guardado)
+        estado["libreta"] = crear_libreta(config.secretaria_supabase_url, config.secretaria_supabase_key,
+                                          config.secretaria_fichas, config.secretaria_guardado)
+        from secretaria.arranque import exigir
+        exigir(config, estado["libreta"])   # con clientes reales no se enciende a medio proteger
         ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
                     for i in range(config.secretaria_ranuras)]
         # Ranuras con voz de hombre para quienes eligieron «secretario» (Héctor 23:41)
@@ -477,6 +500,8 @@ async def principal():
         ranuras += [bucle_ranura(100 + i, estado["libreta"], avisos, partial(atender_secretaria, hombre=True))
                     for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
+        from secretaria.retencion import programador as borrado_automatico
+        ranuras.append(borrado_automatico(estado["libreta"], estado))
         from secretaria.whatsapp_meta import Puente, WhatsAppMeta
         meta = WhatsAppMeta.desde_env()
         interno = httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://interno",

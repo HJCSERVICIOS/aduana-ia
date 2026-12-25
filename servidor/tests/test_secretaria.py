@@ -70,6 +70,8 @@ def test_secretaria_pide_apellido_y_entrega_por_nombre():
     assert "clave" in identificar(nombre_completo="Carmen Suárez")["pide"]
     assert identificar(nombre_completo="Carmen Suárez", respuesta_control="perro")["recados"] == "ninguno"
     assert "jueves" in identificar(nombre_completo="Carmen Suárez", respuesta_control="Gato")["recados"][0]
+    s = SesionSecretaria(cfg=None, libreta=lib, avisos=None)      # otra llamada: por llamada hay tope de nombres
+    s.ficha, s.numero = f, "955000112"
     assert identificar(nombre_completo="Luisa Torres")["pase_directo"]
 
 
@@ -700,8 +702,8 @@ def test_habilidades_apagadas_no_mandan_avisos():
 def test_planes_de_hector_e_ilimitado():
     from secretaria.modelos import PLANES
 
-    assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k != "ilimitado"] == [
-        (0.00, 15), (59.90, 45), (75.90, 57), (99.90, 75)]
+    assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k not in ("ilimitado", "por_pagar")] == [
+        (0.00, 15), (59.90, 45), (75.90, 57), (79.90, 60), (99.90, 75)]
     f = ficha(plan="vip_99")
     assert minutos.plan_siguiente(f)[0] == "ilimitado"
     lib = LibretaMemoria([f])
@@ -727,18 +729,19 @@ def test_prueba_gratis_15_min_7_dias():
 
 # ---------- comisiones de vendedores (Héctor 15-dic 8:24) ----------
 
-def test_comisiones_bono_10_y_residual_5():
+def test_comision_40_por_venta_y_5_por_renovacion():
     from secretaria import comisiones
 
     f = ficha(plan="prueba", vendedor="VM0001", negocio="Consultorio Pérez")
-    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
-    assert [(m.tipo, m.monto) for m in movs] == [("bono", 10.0), ("residual", 2.54)]
-    movs2 = comisiones.calcular(f, "vip_59", 59.90, 1, LUNES_8AM.replace(day=15))
-    assert [(m.tipo, m.monto) for m in movs2] == [("residual", 2.54)]       # el bono es una sola vez
+    movs = comisiones.calcular(f, "vip_79", 129.90, 50.0, LUNES_8AM)
+    assert [(m.tipo, m.monto, m.pago_neto) for m in movs] == [("bono", 40.0, 42.37)]
+    movs2 = comisiones.calcular(f, "vip_79", 79.90, 0, LUNES_8AM.replace(day=15))
+    assert [(m.tipo, m.monto) for m in movs2] == [("residual", 5.0)]
+    assert comisiones.calcular(f, "vip_79", 34.90, 0, LUNES_8AM, recarga=True) == []
     assert comisiones.calcular(f, "prueba", 0, 0, LUNES_8AM) == []           # la prueba no paga comisión
-    assert comisiones.calcular(ficha(vendedor=""), "vip_59", 59.90, 0, LUNES_8AM) == []
+    assert comisiones.calcular(ficha(vendedor=""), "vip_79", 129.90, 50.0, LUNES_8AM) == []
     c = comisiones.cuenta(movs + movs2, comisiones.Vendedor("VM0001", "Juan Pérez"), "2026-12")
-    assert c["doctores_nuevos"] == 1 and c["total"] == 15.08
+    assert c["doctores_nuevos"] == 1 and c["total"] == 45.0
     assert "llamadas" not in str(c) and "recado" not in str(c)               # privacidad
     assert comisiones.codigo_valido("vm 0001") == "VM0001"
 
@@ -767,18 +770,18 @@ def test_api_vendedor_registro_y_pago():
                                                     "celular": "999"}, headers=h).json()["codigo"] == "VM-01"
     base = {"cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
             "rubro": "medico", "dni": "40123456", "movil": "987111222"}
-    assert cli.post("/secretaria/fichas", json={**base, "vendedor": "NOEXISTE"}, headers=h).status_code == 400
-    assert cli.post("/secretaria/fichas", json={**base, "vendedor": "vm-01"}, headers=h).status_code == 200
+    assert cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "vendedor": "NOEXISTE"}, headers=h).status_code == 400
+    assert cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "vendedor": "vm-01"}, headers=h).status_code == 200
     f = correr(lib.ficha("dr-1"))
     assert f.plan == "prueba" and f.prueba_desde and f.vendedor == "VM-01"
-    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90}, headers=h).json()
+    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 109.90}, headers=h).json()
     assert r["plan"] == "vip_59" and [(c["tipo"], c["monto"]) for c in r["comisiones"]] == [
-        ("bono", 10.0), ("residual", 2.54)]
+        ("bono", 40.0)]
     assert eventos[-1][0] == "secretaria_comision"
-    assert eventos[-1][1]["texto"].startswith("💼 Juan Pérez, su doctora Ana Ríos ha cancelado S/59,90. Ganó su bono")
+    assert eventos[-1][1]["texto"].startswith("💼 Juan Pérez, su doctora Ana Ríos ha cancelado S/109,90. Ganó S/40,00 por esta venta")
     cuenta = cli.get("/secretaria/vendedores/VM-01/cuenta", params={"mes": datetime.now(LIMA).strftime("%Y-%m")},
                      headers=h).json()
-    assert cuenta["total"] == 12.54 and "Total del mes: S/12,54" in cuenta["texto"] and "Por liquidar más adelante: S/12,54" in cuenta["texto"]
+    assert cuenta["total"] == 40.0 and "Total del mes: S/40,00" in cuenta["texto"] and "Por liquidar más adelante: S/40,00" in cuenta["texto"]
 
 
 def test_prueba_un_solo_dni_y_cobro_por_yape():
@@ -798,15 +801,15 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     cli = TestClient(app)
     base = {"negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora", "rubro": "medico",
             "movil": "987111222"}
-    assert cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-1"}).status_code == 400   # sin DNI
-    assert cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-1", "dni": "40123456"}).status_code == 200
-    r = cli.post("/secretaria/fichas", json={**base, "cliente_id": "dr-2", "dni": "40123456"})
+    assert cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "cliente_id": "dr-1"}).status_code == 400   # sin DNI
+    assert cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "cliente_id": "dr-1", "dni": "40123456"}).status_code == 200
+    r = cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "cliente_id": "dr-2", "dni": "40123456"})
     assert r.status_code == 409 and "ya usó su prueba" in r.text                  # una sola prueba por DNI
     f = correr(lib.ficha("dr-1"))
     # Paga por Yape: se la reconoce por su celular o por su nombre y apellido (sin códigos).
     for datos in ({"celular": "***222"}, {"nombre": "Ana Ríos"}):
         assert cobro.identificar([f], **datos) == [f]
-    r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 59.90,
+    r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 109.90,
                                             "operacion": "OP1"}).json()
     assert r["plan"] == "vip_59" and r["pagado_hasta"]
     assert cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90,
@@ -825,19 +828,18 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     assert cobro.vencido(f, vence.date() + timedelta(days=1))
 
 
-def test_residual_de_recargas_y_liquidacion():
+def test_liquidacion_de_venta_y_renovacion():
     from datetime import date
     from secretaria import comisiones
 
-    f = ficha(plan="vip_59", vendedor="VM0001")
-    lib = LibretaMemoria([f])
-    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
-    movs += comisiones.calcular(f, "vip_59", 34.90, 1, LUNES_8AM, recarga=True)
+    lib = LibretaMemoria([f := ficha(plan="vip_59", vendedor="VM0001")])
+    movs = comisiones.calcular(f, "vip_59", 109.90, 50.0, LUNES_8AM) + comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
     assert [(m.tipo, m.monto, m.pagar_desde) for m in movs] == [
-        ("bono", 10.0, date(2026, 12, 21)), ("residual", 2.54, date(2026, 12, 29)), ("residual", 1.48, date(2026, 12, 29))]
-    correr(lib.registrar_pago("abogado-1", "vip_59", 59.90, LUNES_8AM, movs))
-    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (1, 10.0)   # a la semana, el bono
-    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (2, 4.02)   # a los 15 días, residual
+        ("bono", 40.0, date(2026, 12, 22)), ("residual", 5.0, date(2026, 12, 29))]
+    correr(lib.registrar_movimientos(movs))
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (0, 0)
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 22))) == (1, 40.0)
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (1, 5.0)
 
 
 def test_yape_se_concilia_solo_con_captura_y_aviso():
@@ -869,7 +871,7 @@ def test_yape_se_concilia_solo_con_captura_y_aviso():
     assert hechos and hechos[0]["plan"] == "vip_75" and "Su secretaria personal queda activa 30 días" in hechos[0]["al_doctor"] and "con 57 minutos" in hechos[0]["al_doctor"]
     comision = [d for e, d in eventos if e == "secretaria_comision"][-1]["texto"]
     assert comision.startswith("💼 Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90.")
-    assert "residual de S/3,22 ya está en su lista" in comision
+    assert "Ganó S/5,00 por la renovación" in comision
     # Un monto que no es de ningún plan, o que paga otra persona: a revisar por una persona.
     assert yape.que_pago(f, 12.00) is None and yape.que_pago(f, 34.90) == ("recarga", "30")
     assert not yape.nombre_calza(f, yape.Yapeo(75.90, "Rosa Pérez"))
@@ -1004,7 +1006,7 @@ def test_simulador_recorrido_completo():
         assert ok(c.post("/secretaria/vendedores", json={"codigo": "MDP01", "nombre": "María del Pilar Rojas",
                                                           "celular": "955111222", "trato": "señorita"}))
         assert ok(c.post("/secretaria/fichas", json={
-            "cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara", "rubro": "ingeniero",
+            "acepto_terminos": True, "cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara", "rubro": "ingeniero",
             "tratamiento": "ingeniero", "movil": "987654321", "dni": "41234567", "vendedor": "MDP01", "plan": "prueba"}))
         # configuración por voz (gratis)
         r = c.post("/simulador/configurar", json={"cliente_id": "cli-1"}).json()
@@ -1038,8 +1040,8 @@ def test_simulador_recorrido_completo():
         c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "plan 75"})
         tarjeta = c.get("/secretaria/cobro/cli-1/tarjeta.png")
         assert tarjeta.status_code == 200 and tarjeta.content[:4] == b"\x89PNG"
-        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "75.90"})
-        c.post("/simulador/yape/aviso", json={"monto": "75.90", "nombre": "Ana Ríos"})
+        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "125.90"})
+        c.post("/simulador/yape/aviso", json={"monto": "125.90", "nombre": "Ana Ríos"})
         e = c.get("/simulador/estado").json()
         cli = e["clientes"][0]
         assert cli["plan"] == "vip_75" and not cli["agotado"] and cli["queda"] == "57 min 00 s"
@@ -1049,8 +1051,7 @@ def test_simulador_recorrido_completo():
         e = c.get("/simulador/estado").json()
         assert e["clientes"][0]["queda"] == "87 min 00 s"
         vend = [m["texto"] for m in e["chats"]["955111222"]]
-        assert any("su ingeniera Ana Ríos ha cancelado S/75,90" in t and "bono de S/10,00" in t for t in vend)
-        assert any("hizo una recarga" in t for t in vend)
+        assert any("su ingeniera Ana Ríos ha cancelado S/125,90" in t and "S/40,00 por esta venta" in t for t in vend)
         c.post("/simulador/reloj", json={"dias": 16})
         por = c.get("/secretaria/vendedores/MDP01/por-pagar").json()
         assert por["total"] > 10
@@ -1082,14 +1083,18 @@ def test_vendedor_da_de_alta_por_whatsapp():
     assert "no está registrado" in r["respuesta"]
     r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222",
                                                        "texto": "alta Ana Ríos, médica, 911 222 333, DNI 12345678"}).json()
+    assert "ha leído y aceptado" in r["respuesta"] and not c.get("/simulador/estado").json()["clientes"]
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "Sí"}).json()
     assert "doctora Ana Ríos" in r["respuesta"]
     e = c.get("/simulador/estado").json()
-    assert e["clientes"][0]["vendedor"] == "MDP01" and e["clientes"][0]["plan"] == "prueba"
-    assert any("¡Bienvenida, doctora!" in m["texto"] for m in e["chats"]["911222333"])
+    assert e["clientes"][0]["vendedor"] == "MDP01" and e["clientes"][0]["plan"] == "por_pagar"
+    # Héctor 25-dic: primero paga su mes; la bienvenida le llega recién al activarla (test_activacion.py)
+    assert not any("¡Bienvenida" in m["texto"] for m in e["chats"]["911222333"])
     r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Ana Ríos, 911222333, 12345678"})
     assert "ya tiene Secretaria VIP" in r.json()["respuesta"]
     r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Beto Paz, 922333444, 12345678"})
-    assert "ya usó su prueba" in r.json()["respuesta"]
+    r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "sí"})
+    assert "ya está registrado" in r.json()["respuesta"]
     assert "Listo para cobrar" in c.post("/secretaria/vendedor/whatsapp",
                                          json={"celular": "955111222", "texto": "mi cuenta"}).json()["respuesta"]
 
@@ -1099,7 +1104,7 @@ def test_ordenes_sin_ia_por_whatsapp():
     from secretaria import simulador
     simulador._qr_de_ejemplo()
     c = TestClient(simulador.crear_app())
-    c.post("/secretaria/fichas", json={"cliente_id": "a", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+    c.post("/secretaria/fichas", json={"acepto_terminos": True, "cliente_id": "a", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
                                        "tratamiento": "doctor", "movil": "911111111", "dni": "11111111", "plan": "prueba"})
     r = c.post("/secretaria/whatsapp", json={"cliente_id": "a", "texto": "Si me llama Carmen Suárez dile que la "
                                              "sentencia sale el jueves; yo la llamo el viernes a las 10"}).json()
@@ -1152,7 +1157,7 @@ def test_simulador_llamada_con_voz_turno_a_turno():
     assert ls.leer_nombre("me llamo Pedro") == "Pedro" and ls.es_despedida("no, eso es todo, gracias")
     simulador._qr_de_ejemplo()
     c = TestClient(simulador.crear_app())
-    c.post("/secretaria/fichas", json={"cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
+    c.post("/secretaria/fichas", json={"acepto_terminos": True, "cliente_id": "cli-1", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
                                         "rubro": "abogado", "tratamiento": "doctor", "movil": "987654321", "dni": "41234567",
                                         "plan": "prueba", "configurada": True})
     c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "recado para Carmen Suárez: sale el martes"})
@@ -1576,7 +1581,7 @@ def test_recomendar_a_un_amigo_que_se_registra_solo():
     from secretaria import referidos, simulador
     simulador._qr_de_ejemplo()
     c = TestClient(simulador.crear_app())
-    c.post("/secretaria/fichas", json={"cliente_id": "cli-987654321", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
+    c.post("/secretaria/fichas", json={"acepto_terminos": True, "cliente_id": "cli-987654321", "negocio": "Juan Guevara", "nombre": "Juan Guevara",
                                        "rubro": "ingeniero", "tratamiento": "ingeniero", "movil": "987654321",
                                        "dni": "41234567", "plan": "prueba"})
     c.post("/simulador/whatsapp", json={"cliente_id": "cli-987654321", "texto": "recomendar"})
@@ -1592,6 +1597,9 @@ def test_recomendar_a_un_amigo_que_se_registra_solo():
     hablar(pedido)
     assert "escríbame su nombre y apellido" in c.get("/simulador/estado").json()["chats"]["966000111"][-1]["texto"]
     hablar("María Rosa Díaz, ingeniero, 41234599")
+    e = c.get("/simulador/estado").json()
+    assert "los acepta?" in e["chats"]["966000111"][-1]["texto"] and len(e["clientes"]) == 1
+    hablar("Sí, acepto")
     e = c.get("/simulador/estado").json()
     assert "Listo, Ingeniera María Rosa Díaz" in e["chats"]["966000111"][-1]["texto"] or \
         "Listo, ingeniera María Rosa Díaz" in e["chats"]["966000111"][-1]["texto"]
@@ -1643,7 +1651,7 @@ def test_asistente_hombre_o_mujer():
     assert "profesión libre" in c.dialogo[-1]["texto"]
     assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
     f.profesional = "el ingeniero Pedro Pérez"
-    assert "soy el asistente virtual del ingeniero" in tratamiento.saludo(f)
+    assert "soy Martín, el asistente virtual del ingeniero" in tratamiento.saludo(f)
     assert "mis amigos secretarios virtuales" in referidos.promesa(f) and "abrazo" in referidos.promesa(f)
     assert asistente.leer("mujer") == "f" and asistente.leer("que sea varón") == "m" and asistente.leer("no sé") is None
     from secretaria.prompts import instrucciones
@@ -1672,7 +1680,7 @@ def test_fuera_de_horario_va_al_buzon_y_toma_el_recado():
     from secretaria import simulador
     simulador._qr_de_ejemplo()
     c = TestClient(simulador.crear_app())
-    c.post("/secretaria/fichas", json={"cliente_id": "h", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+    c.post("/secretaria/fichas", json={"acepto_terminos": True, "cliente_id": "h", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
                                        "tratamiento": "doctor", "movil": "911111111", "dni": "11111112", "plan": "prueba"})
     g = c.post("/simulador/llamada", json={"cliente_id": "h", "numero": "944", "nombre": "Carmen Suárez", "hora": "20:00",
                                            "mensaje": "que me llame mañana"}).json()["guion"]
@@ -1706,7 +1714,7 @@ def test_correcciones_de_la_prueba_de_hector(monkeypatch):
     c = TestClient(app, headers={"authorization": "Basic " + base64.b64encode(b"x:clave-de-prueba").decode()})
     assert TestClient(app).get("/simulador/estado").status_code == 401
     c.post("/secretaria/vendedores", json={"codigo": "VEN01", "nombre": "Pilar Rojas", "celular": "955000111"})
-    c.post("/secretaria/fichas", json={"cliente_id": "q", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
+    c.post("/secretaria/fichas", json={"acepto_terminos": True, "cliente_id": "q", "negocio": "x", "nombre": "Carlos Concha", "rubro": "abogado",
                                        "tratamiento": "doctor", "movil": "911000222", "dni": "11111113", "plan": "prueba",
                                        "vendedor": "VEN01"})
     c.post("/simulador/llamada", json={"cliente_id": "q", "numero": "944", "nombre": "Ernesto García",
@@ -1721,7 +1729,7 @@ def test_correcciones_de_la_prueba_de_hector(monkeypatch):
     assert any("¿Qué plan desea?" in m["texto"] for m in e["chats"]["911000222"])
     assert any(m.get("imagen") for m in e["chats"]["911000222"])          # llegó la tarjeta con el QR
     v = e["vendedores"][0]["sus_clientes"][0]
-    assert v["debe"] == 75.90 and "Concha" in v["cliente"]
+    assert v["debe"] == 125.90 and "Concha" in v["cliente"]
 
 
 def test_se_equivoco_vuelve_a_la_pregunta_anterior():

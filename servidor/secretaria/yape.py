@@ -126,7 +126,7 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
     try:
         d = json.loads(r.text or "{}")
     except json.JSONDecodeError:
-        logger.warning(f"Secretaria: la captura no se pudo leer: {r.text[:200]!r}")
+        logger.warning(f"Secretaria: Gemini no devolvió JSON al leer una captura")   # sin el contenido
         return None
     if not d.get("es_yape") or not d.get("monto"):
         return None
@@ -135,14 +135,17 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
 
 
 def que_pago(ficha: Ficha, monto: float) -> tuple[str, str] | None:
-    """Por el monto: ('plan', 'vip_75') o ('recarga', '30'). Primero su propio plan."""
+    """Por el monto: ('plan', 'vip_75') o ('recarga', '30'). Primero su propio plan.
+    A quien aún debe su inscripción solo le calza el mes con la inscripción sumada."""
+    from . import cobro
+
     def igual(x):
         return abs(x - monto) < 0.01
     actual = PLANES.get(ficha.plan, {})
     if not actual.get("prueba") and igual(actual.get("precio", -1)):
         return "plan", ficha.plan
     for k, p in PLANES.items():
-        if not p.get("prueba") and igual(p["precio"]):
+        if not p.get("prueba") and igual(cobro.precio(ficha, k)):
             return "plan", k
     for k, r in RECARGAS.items():
         if igual(r["precio"]):
@@ -164,6 +167,10 @@ def calza(captura: Yapeo, aviso: Yapeo, por_monto: bool = False) -> bool:
         return captura.codigo == aviso.codigo
     if captura.operacion and aviso.operacion:
         return captura.operacion == aviso.operacion
+    if aviso.codigo:
+        # El aviso trae código y la captura no lo muestra: el monto solo no prueba nada (otro cliente pudo
+        # pagar lo mismo hoy y alguien mandar una captura recortada o inventada para quedarse con su pago).
+        return False
     if captura.nombre and aviso.nombre and len(_palabras(captura.nombre) & _palabras(aviso.nombre)) >= 2:
         return True
     return por_monto

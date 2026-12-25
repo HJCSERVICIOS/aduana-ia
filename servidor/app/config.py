@@ -68,7 +68,12 @@ class Config:
     # Datos y avisos
     supabase_url: str = os.getenv("SUPABASE_URL", "")
     supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+    # Secretaria VIP es otro negocio: su base es otro proyecto de Supabase, con su propia clave.
+    secretaria_supabase_url: str = os.getenv("SECRETARIA_SUPABASE_URL", "")
+    secretaria_supabase_key: str = os.getenv("SECRETARIA_SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
+    # Va en la cabecera X-Aduana-Clave; en n8n: Webhook → Authentication → Header Auth con esta misma clave.
+    n8n_clave: str = os.getenv("N8N_CLAVE", "")
     # Clave maestra: solo n8n y el servidor. La del celular es APP_TOKEN, que no aprueba audios, no
     # decide llamadas ni toca Secretaria VIP. Vacía = la app sigue usando API_TOKEN (cambiarlo antes de vender).
     api_token: str = os.getenv("API_TOKEN", "")
@@ -76,6 +81,8 @@ class Config:
     # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).
     api_host: str = os.getenv("API_HOST", "127.0.0.1")
     api_puerto: int = int(os.getenv("API_PORT", "8080"))
+    # IP(s) del proxy web (Caddy) separadas por coma: solo a él se le cree quién es el visitante.
+    proxy_confiable: str = os.getenv("PROXY_CONFIABLE", "127.0.0.1")
     carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
@@ -112,7 +119,7 @@ class Config:
     # Vacío = esas llamadas se cuelgan (Aduana nunca atiende el número de Secretaria).
     secretaria_demo_cliente: str = os.getenv("SECRETARIA_DEMO_CLIENTE", "")
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
-    # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
+    # Dirección pública (HTTPS) para el enlace del calendario: https://secretaria.paenchanchar.com
     secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")
     # WhatsApp de la empresa (para el enlace de recomendación wa.me)
     secretaria_whatsapp: str = os.getenv("SECRETARIA_WHATSAPP", "")

@@ -46,7 +46,7 @@ class MetaFalsa:
 
 def armar_todo(fichas):
     falsa = MetaFalsa()
-    meta = WhatsAppMeta("tok", "PHONE1", SECRETO, "aviso_secretaria", "recado_secretaria",
+    meta = WhatsAppMeta("tok", "PHONE1", SECRETO, "secretaria_aviso", "secretaria_recado",
                         http=httpx.AsyncClient(transport=httpx.MockTransport(falsa)))
     lib = LibretaMemoria(fichas)
 
@@ -107,12 +107,13 @@ def test_fuera_de_24_horas_va_con_plantilla():
     falsa, puente, _, _ = armar_todo([f])
     asyncio.run(puente.al_aviso("secretaria_urgente", {"cliente_id": "doc-1", "texto": "🚨 URGENTE\nLlamó Carmen"}))
     m = falsa.mensajes()
-    assert m[0]["type"] == "template" and m[0]["template"]["name"] == "aviso_secretaria"
-    assert m[0]["template"]["components"][0]["parameters"][0]["text"] == "🚨 URGENTE · Llamó Carmen"
+    assert m[0]["type"] == "template" and m[0]["template"]["name"] == "secretaria_aviso"
+    assert m[0]["template"]["components"][0]["parameters"][1]["text"] == "🚨 URGENTE · Llamó Carmen"
     asyncio.run(puente.al_aviso("secretaria_aviso_whatsapp", {"cliente_id": "doc-1", "numero": "944111222",
                                                                "texto": "De parte del doctor", "plantilla": True}))
     m = falsa.mensajes()[-1]
-    assert m["to"] == "51944111222" and m["template"]["name"] == "recado_secretaria"
+    assert m["to"] == "51944111222" and m["template"]["name"] == "secretaria_recado"
+    assert m["template"]["components"][0]["parameters"][0]["text"] == "el doctor Pérez"
 
 
 def test_timbrazo_no_es_whatsapp_va_a_la_central():
@@ -183,9 +184,48 @@ def test_firma():
     assert not firma_valida("", b"abc", "sha256=x") and not firma_valida("k", b"abc", "")
 
 
-def test_bienvenida_resumen_y_cobro_usan_su_plantilla():
-    falsa, puente, _, _ = armar_todo([ficha()])   # nunca escribió: todo va con plantilla
-    for ev in ("secretaria_bienvenida", "secretaria_resumen_diario", "secretaria_cobro"):
-        asyncio.run(puente.al_aviso(ev, {"cliente_id": "doc-1", "texto": "hola"}))
-    assert [m["template"]["name"] for m in falsa.mensajes()] == \
-        ["secretaria_bienvenida", "secretaria_resumen", "secretaria_cobro"]
+def test_quien_prueba_la_demo_o_esta_pagando_recibe_texto_libre_si_acaba_de_escribir():
+    """Un desconocido que escribe entra por /nuevo/whatsapp; lo que sigue le llega sin plantilla."""
+    falsa, puente, _, _ = armar_todo([])
+    aviso = lambda: asyncio.run(puente.al_aviso("secretaria_demo", {"celular": "944555666", "texto": "📞 Lo llamó Rosa"}))
+    aviso()
+    assert falsa.mensajes()[-1]["type"] == "template"      # solo llamó: Meta exige plantilla
+    entrante = {"entry": [{"changes": [{"value": {"metadata": {"phone_number_id": "PHONE1"}, "messages": [
+        {"id": "w1", "from": "51944555666", "type": "text", "text": {"body": "hola"}}]}}]}]}
+    assert asyncio.run(puente.recibir(entrante)) == 1
+    assert "Secretaria VIP" in falsa.mensajes()[-1]["text"]["body"] and falsa.mensajes()[-1]["to"] == "51944555666"
+    aviso()
+    assert falsa.mensajes()[-1]["type"] == "text" and "Rosa" in falsa.mensajes()[-1]["text"]["body"]
+
+
+def test_bienvenida_resumen_y_cobro_usan_su_plantilla_con_variables():
+    f = ficha(plan="vip_59", pagado_hasta=(datetime.now(LIMA).date() + timedelta(days=3)).isoformat())
+    falsa, puente, _, _ = armar_todo([f])   # nunca escribió: todo va con plantilla
+
+    async def png(_ruta):
+        return b"PNG"
+    puente.bajar_ruta = png
+    asyncio.run(puente.al_aviso("secretaria_bienvenida", {"cliente_id": "doc-1", "texto": "hola",
+                                                           "imagen": "/secretaria/bienvenida/doc-1.png"}))
+    asyncio.run(puente.al_aviso("secretaria_resumen_diario", {"cliente_id": "doc-1", "texto": "hoy..."}))
+    asyncio.run(puente.al_aviso("secretaria_cobro", {"cliente_id": "doc-1", "texto": "pague", "monto": 59.9,
+                                                      "vence": f.pagado_hasta,
+                                                      "imagen": "/secretaria/cobro/doc-1/tarjeta.png"}))
+    m = falsa.mensajes()
+    assert [x["template"]["name"] for x in m] == ["secretaria_bienvenida", "secretaria_resumen", "secretaria_cobro"]
+    var = lambda x: [p["text"] for c in x["template"]["components"] if c["type"] == "body" for p in c["parameters"]]
+    assert len(var(m[0])) == 2 and m[0]["template"]["components"][0]["type"] == "header"
+    assert len(var(m[1])) == 5 and var(m[1])[2:] == ["0", "0", "0"] and " de " in var(m[1])[1]
+    assert var(m[2])[1:] == ["mensual", datetime.fromisoformat(f.pagado_hasta).strftime("%d/%m/%Y"), "59.90"]
+    assert m[2]["template"]["components"][0]["type"] == "header"     # la tarjeta del Yape va de cabecera
+
+
+def test_cobro_vencido_va_como_aviso_y_boton_ver_detalle():
+    f = ficha(plan="vip_59", pagado_hasta="2026-01-01")
+    falsa, puente, _, _ = armar_todo([f])
+    asyncio.run(puente.al_aviso("secretaria_cobro", {"cliente_id": "doc-1", "texto": "venció", "vence": "2026-01-01"}))
+    t = falsa.mensajes()[-1]["template"]
+    assert t["name"] == "secretaria_aviso" and len(t["components"][0]["parameters"]) == 2
+    asyncio.run(puente.recibir(_webhook("51987654321", {"type": "button", "button": {"text": "Ver detalle"}},
+                                        mid="wamid.B")))
+    assert falsa.mensajes()[-1]["type"] == "text"   # contestó (abrió las 24 h)

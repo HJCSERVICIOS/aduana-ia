@@ -1,13 +1,13 @@
-"""Comisiones de los vendedores (Héctor 15-dic, 8:24).
+"""Comisiones de los vendedores (Héctor 25-dic; reemplaza el bono de S/10 y el 5 %).
 
 Cada vendedor (por ejemplo, un visitador médico) tiene un CÓDIGO propio. El doctor lo pone al
 registrarse y queda en su ficha. Así sabemos a quién pagarle, sin papeles.
 
-  - Bono: S/10 fijos por cada doctor que pasa a VIP después de su semana de prueba.
-          Se gana con el PRIMER pago VIP del doctor. Se acumula una semana y se le paga.
-  - Residual: 5 % de CADA pago del doctor SIN IGV (su mes y también sus recargas), mientras siga
-          pagando. Cada residual se le paga 15 días después de ese pago (Héctor 15-dic 8:31).
-  - La prueba gratis (15 min) la pagamos nosotros: no se le descuenta al vendedor.
+  - Venta («bono»): S/40 fijos por cada cliente que paga su inscripción de S/50 (S/42,37 sin IGV) junto con
+          su primer mes. Se le paga desde el día 8, cuando el cliente ya no puede pedir devolución.
+  - Renovación («residual»): S/5 fijos por cada mes que su cliente vuelve a pagar, mientras siga pagando.
+          Se le paga 15 días después de ese pago. El primer mes y las recargas no generan renovación.
+  - Si se le devuelve el dinero al cliente, esa venta no paga comisión.
   - El vendedor ve sus doctores, el plan y lo que ganó. NUNCA sus llamadas, recados ni agenda.
 
 El doctor paga por YAPE a la cuenta de la empresa. Quien revisa el Yape confirma el pago con
@@ -19,14 +19,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from .modelos import PLANES, Ficha
 
+LIMA = ZoneInfo("America/Lima")
 IGV = 0.18
-BONO_ALTA = 10.00
-RESIDUAL = 0.05
-RESIDUAL_MESES: int | None = None   # None = mientras el doctor pague (Héctor 8:31)
-DIAS_BONO = 7        # el bono se acumula una semana y se paga
+BONO_ALTA = 40.00
+RESIDUAL = 5.00
+DIAS_BONO = 8        # el día 8: ya pasaron los 7 días con devolución
 DIAS_RESIDUAL = 15   # cada residual se paga 15 días después del pago del doctor
 
 
@@ -37,6 +38,7 @@ class Vendedor:
     celular: str = ""
     activo: bool = True
     trato: str = ""      # "señorita", "señor"...: "Señorita María del Pilar, su doctor Juan Guevara ha cancelado..."
+    clave_huella: str = ""   # para entrar a /vender (vendedor_app.py); la clave misma no se guarda
 
 
 @dataclass
@@ -77,23 +79,22 @@ def es_plan_vip(plan: str) -> bool:
     return bool(p) and not p.get("prueba")
 
 
-def calcular(ficha: Ficha, plan: str, monto_con_igv: float, pagos_vip_previos: int,
+def calcular(ficha: Ficha, plan: str, monto_con_igv: float, inscripcion: float,
              ahora: datetime, recarga: bool = False) -> list[Movimiento]:
-    """Las comisiones que genera UN pago confirmado del doctor (su plan o una recarga)."""
-    if not ficha.vendedor or monto_con_igv <= 0 or (not recarga and not es_plan_vip(plan)):
+    """La comisión que genera UN pago confirmado del cliente.
+
+    inscripcion: qué parte de ese pago es su inscripción. Con ella es una venta; sin ella, una renovación."""
+    if not ficha.vendedor or monto_con_igv <= 0 or recarga or not es_plan_vip(plan):
         return []
-    base = neto(monto_con_igv)
-    movs = []
-    if pagos_vip_previos == 0 and not recarga:   # primer pago VIP: el doctor se quedó después de la prueba
-        movs.append(Movimiento(ficha.vendedor, ficha.cliente_id, "bono", BONO_ALTA, ahora, plan, base, ficha.negocio))
-    if RESIDUAL_MESES is None or pagos_vip_previos < RESIDUAL_MESES:
-        movs.append(Movimiento(ficha.vendedor, ficha.cliente_id, "residual", round(base * RESIDUAL, 2), ahora,
-                               plan, base, ficha.negocio))
-    return movs
+    if inscripcion > 0:
+        return [Movimiento(ficha.vendedor, ficha.cliente_id, "bono", BONO_ALTA, ahora, plan, neto(inscripcion),
+                           ficha.negocio)]
+    return [Movimiento(ficha.vendedor, ficha.cliente_id, "residual", RESIDUAL, ahora, plan, neto(monto_con_igv),
+                       ficha.negocio)]
 
 
 def por_pagar(movs: list[Movimiento], hoy: date) -> list[Movimiento]:
-    """Lo que ya toca pagarle (bonos de hace una semana, residuales de hace 15 días)."""
+    """Lo que ya toca pagarle (ventas con 8 días, renovaciones con 15)."""
     return [m for m in movs if not m.pagada and m.pagar_desde <= hoy]
 
 
@@ -121,8 +122,8 @@ def texto_cuenta(c: dict) -> str:
     """Para mandárselo al vendedor por WhatsApp."""
     s = lambda x: f"S/{x:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")  # noqa: E731
     return (f"💼 {c['vendedor']} ({c['codigo']}), tu cuenta de {c['mes']}:\n"
-            f"• {c['doctores_nuevos']} doctor(es) nuevo(s) en VIP: {s(c['bonos'])} de bono\n"
-            f"• {c['doctores_que_pagaron']} doctor(es) pagaron su mes: {s(c['residual'])} de residual\n"
+            f"• {c['doctores_nuevos']} venta(s): {s(c['bonos'])}\n"
+            f"• {c['doctores_que_pagaron']} cliente(s) renovaron: {s(c['residual'])}\n"
             f"Total del mes: {s(c['total'])}\n"
             f"Listo para cobrar: {s(c['por_cobrar_ya'])} · Por liquidar más adelante: {s(c['por_cobrar_despues'])}")
 
@@ -130,7 +131,7 @@ def texto_cuenta(c: dict) -> str:
 async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:
     """Héctor 16-dic 04:36: el vendedor ve, por cada cliente suyo, si está al día, si debe su mes o si tiene
     algo adicional por cobrar (una recarga pedida y no pagada). Solo plan y pagos: nunca llamadas ni recados."""
-    from . import cobro
+    from . import activacion, cobro
     from .modelos import PLANES
     salida = []
     for f in await libreta.todas_las_fichas():
@@ -139,6 +140,12 @@ async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:
         nombre = cobro.trato_tarjeta(f)
         p = PLANES.get(f.plan, {})
         pendiente = await libreta.cobro_reciente(f.cliente_id)
+        if p.get("por_pagar"):
+            e = activacion.estado(f, datetime.now(LIMA))
+            debe = pendiente.monto if pendiente and e["fase"] == "por_pagar" else 0.0
+            salida.append({"cliente": nombre, "plan": pendiente.plan if debe else f.plan, "debe": round(debe, 2),
+                           "estado": e["texto"].rstrip("."), "adicional": 0.0})
+            continue
         if p.get("prueba"):
             fin = cobro.fin_prueba(f)
             estado = f"prueba gratis hasta el {fin:%d/%m}" if fin and hoy <= fin else "prueba vencida: aún no paga"

@@ -3,7 +3,7 @@
 Como en el negocio del pollo: cuando el mes del doctor está por vencer, le llega a SU celular por
 WhatsApp la imagen del Yape de la empresa con el MONTO exacto que tiene que pagar. Sin códigos
 (Héctor: la gente los olvida). El doctor manda la captura del Yapeo desde su mismo celular y el bot
-cruza celular + nombre + monto con el aviso de Yape (yape.py). Su vendedor acumula el residual.
+cruza celular + nombre + monto con el aviso de Yape (yape.py). Su vendedor acumula su comisión.
 
   - 3 días antes de vencer y el día que vence: recordatorio con la imagen del Yape.
   - Si vence y no paga, las llamadas van al buzón (no se pierde ninguna) hasta que pague.
@@ -18,13 +18,15 @@ import uuid
 from dataclasses import dataclass, field
 
 from .asistente import su_secretaria
-from .modelos import PLANES, RECARGAS, Ficha
+from .modelos import INSCRIPCION, PLANES, RECARGAS, Ficha
 
 YAPE_QR = os.getenv("SECRETARIA_YAPE_QR", "/srv/privado/yape-qr.png")   # imagen del QR (si no hay texto)
 YAPE_QR_TEXTO = os.getenv("SECRETARIA_YAPE_QR_TEXTO", "")                 # contenido del QR: se dibuja nítido   # la imagen del Yape de la empresa
 YAPE_NUMERO = os.getenv("SECRETARIA_YAPE_NUMERO", "")                   # el celular del Yape
 YAPE_TITULAR = os.getenv("SECRETARIA_YAPE_TITULAR", "")                 # a nombre de quién sale
 DIAS_PERIODO = 30
+# Se dice ANTES de que pague y cada vez que se habla de la devolución (Héctor 25-dic).
+AVISO_DEVOLUCION = f" de su mes (la inscripción de S/{INSCRIPCION:.0f} no se devuelve)"
 AVISAR_ANTES = (3, 0, -1)   # días antes del vencimiento (−1 = el día después: ya está en buzón)
 
 
@@ -60,6 +62,8 @@ def vencido(ficha: Ficha, hoy: date) -> bool:
 
 
 def toca_cobrar(ficha: Ficha, hoy: date) -> bool:
+    if (ficha.desafiliacion or {}).get("hasta"):     # se desafilió: no se le cobra más
+        return False
     if not ficha.pagado_hasta or PLANES.get(ficha.plan, {}).get("prueba") or ficha.ultimo_cobro == hoy.isoformat():
         return False
     faltan = (date.fromisoformat(ficha.pagado_hasta) - hoy).days
@@ -88,19 +92,46 @@ def concepto(c: "Cobro") -> tuple[str, str]:
     return "plan", c.plan
 
 
+def debe_inscripcion(ficha: Ficha) -> bool:
+    """Nunca la pagó y todavía no es cliente: va sumada a su primer mes."""
+    return not ficha.inscripcion and bool(PLANES.get(ficha.plan, {}).get("prueba"))   # incluye «por_pagar»
+
+
+def precio(ficha: Ficha, plan: str = "", recarga: str = "") -> float:
+    """Lo que ESTE cliente tiene que yapear: su recarga, su mes, o su primer mes con la inscripción."""
+    if recarga:
+        return RECARGAS[recarga]["precio"]
+    return round(PLANES[plan]["precio"] + (INSCRIPCION if debe_inscripcion(ficha) else 0), 2)
+
+
+def inscripcion_en(ficha: Ficha, plan: str, monto: float) -> float:
+    """Qué parte de un pago de ese plan es la inscripción (0 si no la debe o el monto no la cubre)."""
+    return INSCRIPCION if debe_inscripcion(ficha) and monto + 0.005 >= precio(ficha, plan) else 0.0
+
+
+def desglose(ficha: Ficha, plan: str) -> str:
+    """'S/79,90 de su primer mes + S/50,00 de inscripción, un pago único', o '' si no la debe."""
+    if not debe_inscripcion(ficha):
+        return ""
+    return f"{_soles(PLANES[plan]['precio'])} de su primer mes + {_soles(INSCRIPCION)} de inscripción, un pago único"
+
+
 def detalle(c: "Cobro", ficha: Ficha) -> str:
     tipo, cual = concepto(c)
     if tipo == "recarga":
         return f"Recarga · {RECARGAS[cual]['minutos']} minutos más"
     vence = f" · vence el {date.fromisoformat(ficha.pagado_hasta).strftime('%d/%m')}" \
         if ficha.pagado_hasta and cual == ficha.plan else ""
-    return f"Plan {nombre_plan(cual)} · {PLANES[cual]['minutos']} minutos{vence}"
+    linea = f"Plan {nombre_plan(cual)} · {PLANES[cual]['minutos']} minutos{vence}"
+    if inscripcion_en(ficha, cual, c.monto):
+        linea += f"\nPrimer mes {_soles(PLANES[cual]['precio'])} + inscripción {_soles(INSCRIPCION)} (pago único)"
+    return linea
 
 
 def tarjeta_png(ficha: Ficha, c: "Cobro | None" = None) -> bytes:
     """La tarjeta de Yape de ESTE cliente: su trato y nombre, el monto de lo que se le pidió y el QR de la empresa."""
     from .tarjeta_yape import tarjeta
-    c = c or Cobro(ficha.cliente_id, ficha.movil, PLANES[ficha.plan]["precio"], ficha.plan, datetime.now())
+    c = c or Cobro(ficha.cliente_id, ficha.movil, precio(ficha, ficha.plan), ficha.plan, datetime.now())
     motivo = ("Tu recarga de minutos", "para tu Secretaria VIP") if concepto(c)[0] == "recarga" else \
         ("Tu Secretaria VIP requiere", "el pago de su sueldo")
     return tarjeta(trato_tarjeta(ficha), c.monto, YAPE_NUMERO, detalle=detalle(c, ficha),
@@ -128,8 +159,8 @@ def confirmacion_png(ficha: Ficha, monto: float, recarga_min: int = 0, quedan_s:
 def nuevo_cobro(ficha: Ficha, ahora: datetime, que: str = "") -> Cobro:
     """que = plan ('vip_75') o recarga ('recarga_30'); vacío = renovar su plan actual."""
     que = que or ficha.plan
-    precio = RECARGAS[que.removeprefix("recarga_")]["precio"] if que.startswith("recarga_") else PLANES[que]["precio"]
-    return Cobro(ficha.cliente_id, ficha.movil, precio, que, ahora)
+    monto = precio(ficha, recarga=que.removeprefix("recarga_")) if que.startswith("recarga_") else precio(ficha, que)
+    return Cobro(ficha.cliente_id, ficha.movil, monto, que, ahora)
 
 
 def _soles(x: float) -> str:
@@ -151,7 +182,14 @@ def mensaje_pedido(ficha: Ficha, c: Cobro, vocativo: str) -> dict:
     else:
         que = f"su plan {nombre_plan(cual)} ({PLANES[cual]['minutos']} minutos al mes)"
         despues = f"Apenas la vea, le activo {su_secretaria(ficha)} personal por 30 días."
-    texto = (f"💜 {vocativo}, para {que} yapee {_soles(c.monto)} {_como_pagar()}. {despues}")
+        if PLANES.get(ficha.plan, {}).get("por_pagar"):
+            despues = "Apenas se confirme, le mando aquí su código de activación."
+            if not ficha.activada:      # los 7 días con devolución son una sola vez
+                despues += (f" Tiene 7 días de prueba: si no le gusta, le devolvemos {_soles(PLANES[cual]['precio'])}"
+                            f"{AVISO_DEVOLUCION}.")
+    partes = desglose(ficha, cual) if tipo == "plan" and inscripcion_en(ficha, cual, c.monto) else ""
+    texto = (f"💜 {vocativo}, para {que} yapee {_soles(c.monto)} {f'({partes}) ' if partes else ''}{_como_pagar()}. "
+             f"{despues}")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png", "monto": c.monto, "cobro": c.id}
 
@@ -181,7 +219,9 @@ def mensaje_fin_prueba(ficha: Ficha, vocativo: str, hoy: date) -> dict:
                          for k, p in PLANES.items() if not p.get("prueba"))
     texto = (f"💜 {vocativo}, su prueba gratis de la secretaria personal termina {cuando}. Para que siga "
              f"contestando sus llamadas, elija su plan respondiendo aquí:\n{opciones}\n"
-             f"Le mando la imagen del Yape con el monto exacto.")
+             + (f"La primera vez se suma {_soles(INSCRIPCION)} de inscripción, un pago único.\n"
+                if debe_inscripcion(ficha) else "")
+             + "Le mando la imagen del Yape con el monto exacto.")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto}
 
 

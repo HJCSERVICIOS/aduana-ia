@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY comun ./comun
 COPY app ./app
 COPY secretaria ./secretaria
+COPY public ./public
 COPY legal ./legal
 COPY ventas_web ./ventas_web
 CMD ["python", "-m", "app.main"]

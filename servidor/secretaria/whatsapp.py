@@ -11,7 +11,7 @@ Sin IA, para que no cueste nada. Formatos:
   minutos                                                 (cuánto queda y en qué se usó)
   recargar 30 | recargar 60                               (pide una recarga de minutos)
   subir plan                                              (pide pasar al plan siguiente)
-  plan 59 | plan 75 | plan 99 | ilimitado                 (elige plan; le llega su tarjeta de Yape)
+  plan 59 | plan 75 | plan 79 | plan 99 | ilimitado       (elige plan; le llega su tarjeta de Yape)
   hecho Carmen                                            (ya hice la llamada pendiente)
   resumen | agenda                                        (resumen de hoy | agenda de hoy)
   llámame señorita | llámame por mi nombre                (cómo te nombra la secretaria)
@@ -64,7 +64,7 @@ def interpretar(texto: str) -> Orden:
         return Orden("minutos")
     if bajo.startswith("recargar") or bajo == "recarga":
         return Orden("recargar", {"paquete": (re.findall(r"\d+", bajo) or [""])[0]})
-    m_plan = re.fullmatch(r"(?:quiero (?:el )?)?(?:plan|vip)\s*(?:vip\s*)?(59|75|99)(?:[.,]90)?", bajo)
+    m_plan = re.fullmatch(r"(?:quiero (?:el )?)?(?:plan|vip)\s*(?:vip\s*)?(59|75|79|99)(?:[.,]90)?", bajo)
     if m_plan:
         return Orden("elegir_plan", {"plan": "vip_" + m_plan.group(1)})
     if bajo in ("ilimitado", "plan ilimitado", "quiero el ilimitado", "quiero ilimitado"):

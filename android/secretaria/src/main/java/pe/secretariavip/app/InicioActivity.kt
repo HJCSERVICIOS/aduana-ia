@@ -3,7 +3,9 @@ package pe.secretariavip.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -11,6 +13,7 @@ import android.widget.EditText
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -29,6 +32,8 @@ class InicioActivity : AppCompatActivity() {
     private lateinit var saludo: TextView
     private lateinit var vozEstado: TextView
     private lateinit var vozBoton: Button
+    private lateinit var desafiliar: Button
+    private var devuelve = false    // está en sus 7 días: se le devuelve su mes
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,10 +49,22 @@ class InicioActivity : AppCompatActivity() {
         vozBoton = Button(this).apply { setOnClickListener { alternarEscucha() } }
         raiz.addView(vozEstado)
         raiz.addView(vozBoton)
+        fun titulo(t: String) = raiz.addView(TextView(this).apply {
+            text = t; textSize = 19f; setTypeface(typeface, Typeface.BOLD); setPadding(0, p, 0, p / 4)
+        })
+        titulo("Ajustes")
         raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
-        setContentView(raiz)
+        desafiliar = Button(this).apply { text = "Desafiliarme"; isEnabled = false }
+        raiz.addView(desafiliar)
+        raiz.addView(Button(this).apply { text = "Mis celulares conectados"; setOnClickListener { verSesiones() } })
+        raiz.addView(Button(this).apply { text = "Borrar mi cuenta"; setOnClickListener { confirmarBorrado() } })
+        titulo("Legal")
+        Legal.DOCUMENTOS.forEach { (nombre, ruta) ->
+            raiz.addView(Button(this).apply { text = nombre; setOnClickListener { Legal.abrir(this@InicioActivity, ruta) } })
+        }
+        setContentView(ScrollView(this).apply { addView(raiz) })
         cargar()
         actualizar(false)
     }
@@ -170,12 +187,57 @@ class InicioActivity : AppCompatActivity() {
     private fun cargar() = thread {
         val r = runCatching { Servidor.get("/app/yo", llave()) }
         runOnUiThread {
-            r.onSuccess { saludo.text = "Hola, ${it.optString("nombre")}\nPlan: ${it.optString("plan")}" }
+            r.onSuccess {
+                val estado = it.optJSONObject("estado") ?: JSONObject()
+                saludo.text = "Hola, ${it.optString("nombre")}\n${estado.optString("texto")}"
+                val yaSeFue = estado.optString("fase") in listOf("desafiliado", "se_va", "por_pagar")
+                desafiliar.isEnabled = true
+                desafiliar.visibility = if (yaSeFue) android.view.View.GONE else android.view.View.VISIBLE
+                desafiliar.setOnClickListener { preguntarDesafiliar(estado.optString("si_se_va")) }
+                devuelve = estado.optString("fase") in listOf("garantia", "por_activar")
+            }
             r.onFailure { e ->
                 if (e is Servidor.Error && e.codigo == 401) volverAEntrar()
                 else saludo.text = "Sin conexión. Intente de nuevo."
             }
         }
+    }
+
+    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su mes, no la inscripción (las reglas las pone el servidor) ──
+    private fun preguntarDesafiliar(quePasa: String) {
+        val motivo = EditText(this).apply { hint = "¿Por qué se va? (opcional)"; inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_CLASS_TEXT }
+        AlertDialog.Builder(this)
+            .setTitle("¿Desea desafiliarse?")
+            .setMessage(quePasa)
+            .setView(motivo)
+            .setPositiveButton("Sí, desafiliarme") { _, _ -> desafiliarse(motivo.text.toString()) }
+            .setNegativeButton("Me quedo", null)
+            .show()
+    }
+
+    private fun desafiliarse(motivo: String) = thread {
+        val r = runCatching { Servidor.post("/app/desafiliar", JSONObject().put("confirmo", true).put("motivo", motivo), llave()) }
+        runOnUiThread {
+            r.onFailure { e ->
+                if (e is Servidor.Error && e.codigo == 401) volverAEntrar()
+                else aviso("No se pudo", e.message ?: "Sin conexión. Intente de nuevo.")
+            }
+            r.onSuccess {
+                cargar()
+                val apagada = it.optString("hasta").isBlank()
+                if (apagada) EscuchaService.apagar(this)
+                AlertDialog.Builder(this).setTitle("Listo").setMessage(it.optString("texto"))
+                    .setPositiveButton("Entendido", null)
+                    // Solo abre el marcador con ##004# escrito: la llamada la hace él.
+                    .apply { if (apagada) setNeutralButton("Quitar el desvío") { _, _ -> quitarDesvio() } }
+                    .show()
+            }
+        }
+    }
+
+    private fun quitarDesvio() {
+        runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "##004#", null))) }
+            .onFailure { aviso("Márquelo a mano", "Marque ##004# y llame.") }
     }
 
     private fun actualizar(avisarSiAlDia: Boolean) = thread {
@@ -211,6 +273,45 @@ class InicioActivity : AppCompatActivity() {
     private fun salir() = thread {
         runCatching { Servidor.post("/app/salir", JSONObject(), llave()) }
         runOnUiThread { volverAEntrar() }
+    }
+
+    /** En qué celulares está abierta la cuenta, y un botón para cerrarla en todos (celular perdido). */
+    private fun verSesiones() = thread {
+        val r = runCatching { Servidor.get("/app/sesiones", llave()).getJSONArray("sesiones") }
+        runOnUiThread {
+            r.onFailure { aviso("Sin conexión", it.message ?: "Intente de nuevo.") }
+            r.onSuccess { lista ->
+                val texto = (0 until lista.length()).map { lista.getJSONObject(it) }.joinToString("\n") {
+                    "• ${it.optString("equipo")}" + if (it.optBoolean("esta")) " (este)" else ""
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Celulares conectados")
+                    .setMessage("$texto\n\nSi no reconoce alguno, cierre todos. Para volver a entrar se pide un código.")
+                    .setPositiveButton("Cerrar en todos") { _, _ -> pedirYSalir("/app/salir-de-todo", "No se pudieron cerrar") }
+                    .setNegativeButton("Está bien", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun confirmarBorrado() {
+        AlertDialog.Builder(this)
+            .setTitle("¿Borrar su cuenta?")
+            .setMessage("Se borran sus datos, recados, citas y mensajes de voz, y su secretaria deja de contestar. " +
+                (if (devuelve) "Le devolvemos su mes por Yape; la inscripción no se devuelve. " else "Pierde los días que le queden pagados. ") +
+                "No se puede deshacer.")
+            .setPositiveButton("Sí, borrar todo") { _, _ -> pedirYSalir("/app/borrar-cuenta", "No se pudo borrar") }
+            .setNegativeButton("No", null)
+            .show()
+    }
+
+    /** Solo sale de la app si el servidor confirmó: nunca dice «borrado» si no fue verdad. */
+    private fun pedirYSalir(ruta: String, siFalla: String) = thread {
+        val r = runCatching { Servidor.post(ruta, JSONObject(), llave()) }
+        runOnUiThread {
+            r.onSuccess { volverAEntrar() }
+            r.onFailure { aviso(siFalla, it.message ?: "Intente de nuevo.") }
+        }
     }
 
     private fun volverAEntrar() {
