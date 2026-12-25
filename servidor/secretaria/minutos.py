@@ -57,6 +57,11 @@ def periodo(ficha: Ficha, ahora: datetime | None = None) -> tuple[str, datetime]
         return "prueba-" + desde.date().isoformat(), desde
     if ficha.pagado_hasta:
         from .cobro import DIAS_PERIODO
+        if ficha.primer_periodo:     # sus 7 días de prueba y su primer mes comparten los mismos minutos
+            desde = datetime.fromisoformat(ficha.primer_periodo)
+            fin = (desde + timedelta(days=7 + DIAS_PERIODO)).date()
+            if momento.date() < fin or (momento.date() == fin and ficha.pagado_hasta <= fin.isoformat()):
+                return "activada-" + desde.date().isoformat(), desde
         inicio = date.fromisoformat(ficha.pagado_hasta) - timedelta(days=DIAS_PERIODO)
         while inicio > momento.date():          # pagó por adelantado: aún corre el período anterior
             inicio -= timedelta(days=DIAS_PERIODO)

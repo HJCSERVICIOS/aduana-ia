@@ -8,8 +8,8 @@
 	handle /revision/* {
 		reverse_proxy 127.0.0.1:8090
 	}
-	# App de Secretaria VIP: descarga, versión y entrada con código (docs/seguridad-apk.md)
-	@app path /app/*
+	# Secretaria VIP: la app (docs/seguridad-apk.md) y la página del vendedor (/vender)
+	@app path /app/* /vender /vender/*
 	handle @app {
 		header Strict-Transport-Security "max-age=31536000"
 		header X-Content-Type-Options nosniff

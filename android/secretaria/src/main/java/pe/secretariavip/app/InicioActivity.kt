@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -29,6 +30,7 @@ class InicioActivity : AppCompatActivity() {
     private lateinit var saludo: TextView
     private lateinit var vozEstado: TextView
     private lateinit var vozBoton: Button
+    private lateinit var desafiliar: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +49,8 @@ class InicioActivity : AppCompatActivity() {
         raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
+        desafiliar = Button(this).apply { text = "Desafiliarme"; isEnabled = false }
+        raiz.addView(desafiliar)
         setContentView(raiz)
         cargar()
         actualizar(false)
@@ -170,12 +174,56 @@ class InicioActivity : AppCompatActivity() {
     private fun cargar() = thread {
         val r = runCatching { Servidor.get("/app/yo", llave()) }
         runOnUiThread {
-            r.onSuccess { saludo.text = "Hola, ${it.optString("nombre")}\nPlan: ${it.optString("plan")}" }
+            r.onSuccess {
+                val estado = it.optJSONObject("estado") ?: JSONObject()
+                saludo.text = "Hola, ${it.optString("nombre")}\n${estado.optString("texto")}"
+                val yaSeFue = estado.optString("fase") in listOf("desafiliado", "se_va", "por_pagar")
+                desafiliar.isEnabled = true
+                desafiliar.visibility = if (yaSeFue) android.view.View.GONE else android.view.View.VISIBLE
+                desafiliar.setOnClickListener { preguntarDesafiliar(estado.optString("si_se_va")) }
+            }
             r.onFailure { e ->
                 if (e is Servidor.Error && e.codigo == 401) volverAEntrar()
                 else saludo.text = "Sin conexión. Intente de nuevo."
             }
         }
+    }
+
+    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su dinero (las reglas las pone el servidor) ──
+    private fun preguntarDesafiliar(quePasa: String) {
+        val motivo = EditText(this).apply { hint = "¿Por qué se va? (opcional)"; inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_CLASS_TEXT }
+        AlertDialog.Builder(this)
+            .setTitle("¿Desea desafiliarse?")
+            .setMessage(quePasa)
+            .setView(motivo)
+            .setPositiveButton("Sí, desafiliarme") { _, _ -> desafiliarse(motivo.text.toString()) }
+            .setNegativeButton("Me quedo", null)
+            .show()
+    }
+
+    private fun desafiliarse(motivo: String) = thread {
+        val r = runCatching { Servidor.post("/app/desafiliar", JSONObject().put("confirmo", true).put("motivo", motivo), llave()) }
+        runOnUiThread {
+            r.onFailure { e ->
+                if (e is Servidor.Error && e.codigo == 401) volverAEntrar()
+                else aviso("No se pudo", e.message ?: "Sin conexión. Intente de nuevo.")
+            }
+            r.onSuccess {
+                cargar()
+                val apagada = it.optString("hasta").isBlank()
+                if (apagada) EscuchaService.apagar(this)
+                AlertDialog.Builder(this).setTitle("Listo").setMessage(it.optString("texto"))
+                    .setPositiveButton("Entendido", null)
+                    // Solo abre el marcador con ##004# escrito: la llamada la hace él.
+                    .apply { if (apagada) setNeutralButton("Quitar el desvío") { _, _ -> quitarDesvio() } }
+                    .show()
+            }
+        }
+    }
+
+    private fun quitarDesvio() {
+        runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", "##004#", null))) }
+            .onFailure { aviso("Márquelo a mano", "Marque ##004# y llame.") }
     }
 
     private fun actualizar(avisarSiAlDia: Boolean) = thread {

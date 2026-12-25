@@ -151,7 +151,7 @@ def _pegar_avatar(im: Image.Image, y: int, lado: int) -> int:
 
 
 def tarjeta_bienvenida(trato_nombre: str, femenino: bool, *, minutos: int, dias: int, numero: str,
-                       pasos: list[tuple[str, str]]) -> bytes:
+                       pasos: list[tuple[str, str]], lema: str = "") -> bytes:
     """La primera imagen que recibe el cliente al darse de alta (Héctor 9:00): quién es su secretaria
     y los 3 pasos para empezar. Mismo estilo morado que las tarjetas de Yape."""
     alto = 1230
@@ -161,7 +161,7 @@ def tarjeta_bienvenida(trato_nombre: str, femenino: bool, *, minutos: int, dias:
     y = _centrado(d, y, "¡Bienvenida," if femenino else "¡Bienvenido,", _fuente(44), BLANCO) + 8
     y = _centrado(d, y, f"{mayuscula(trato_nombre)}!", _fuente(46), BLANCO) + 22
     y = _centrado(d, y, "Ya tienes tu Secretaria VIP", _fuente(34), TURQUESA) + 12
-    y = _centrado(d, y, f"Prueba gratis: {minutos} minutos por {dias} días", _fuente(28, False), BLANCO) + 30
+    y = _centrado(d, y, lema or f"Prueba gratis: {minutos} minutos por {dias} días", _fuente(28, False), BLANCO) + 30
     for i, (titulo, texto) in enumerate(pasos, 1):
         d.rounded_rectangle((50, y, ANCHO - 50, y + 150), radius=24, fill=BLANCO)
         d.ellipse((72, y + 22, 132, y + 82), fill=TURQUESA)

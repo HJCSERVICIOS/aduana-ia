@@ -149,6 +149,41 @@ del aviso de Yape del flujo de las Dark Kitchen.
 5. Los minutos van por período pagado (30 días), no por mes de calendario.
 `marca/volante.html` es el volante vertical para que los vendedores lo muestren.
 
+## Demo del vendedor, activación y desafiliarse (Héctor 25-dic)
+
+Reemplaza la prueba gratis de 15 minutos: primero paga su mes, después prueba 7 días.
+
+1. **`/vender`** es el aplicativo del vendedor, distinto del que instala el cliente. Se abre en su celular y se
+   agrega a la pantalla de inicio. Entra con su código y su clave (`POST /secretaria/vendedores` la devuelve una sola
+   vez; `POST /secretaria/vendedores/{codigo}/clave` da otra). No ve llamadas, recados ni códigos.
+2. **Demo en vivo** (`demo_viva.py`): escribe el nombre y la profesión del cliente y la secretaria contesta con ese
+   nombre en la pantalla, toma la cita y el WhatsApp aparece al instante. También se le puede escribir. Vive 20 minutos
+   en memoria; no lee ni guarda datos de clientes.
+   Tiene tres lados: «Le escriben» (un paciente pide cita y contesta con números), «La llaman» y «Le avisa» (el WhatsApp
+   del cliente). El guion de 3 minutos está en la misma pantalla.
+3. **Llamada de verdad**: con `SECRETARIA_NUMERO` y `SECRETARIA_RANURAS` puestos, la demo muestra dos QR. El cliente
+   escribe «Hola» al WhatsApp (abre las 24 h gratis) y llama desde el celular que anotó el vendedor. `/portero` lo
+   reconoce, contesta la secretaria real y sale el evento `secretaria_demo` (`celular`, `texto`), que n8n manda tal cual.
+   Lo que él escribe entra por `/secretaria/nuevo/whatsapp`, como cualquier número que no es cliente. Tope: 3 llamadas.
+4. **Paga** (QR de Yape, igual que siempre). Al confirmarse el pago sale `secretaria_codigo_activacion` al WhatsApp del
+   cliente. No vence, sirve una vez, y pedir otro anula el anterior. Se guarda solo su huella.
+5. **Activa** en la app («Tengo un código de activación») o mandando el código por WhatsApp. Ahí empiezan los 7 días de
+   prueba y, después, sus 30 días. Los minutos del plan son uno solo para los 37 días.
+6. **«Desafiliarme»** en la app o por WhatsApp. Dentro de los 7 días se apaga al instante y se le devuelve todo; después
+   no se le cobra más y atiende hasta el último día pagado. La devolución se da una sola vez por persona.
+7. **Devolver** lo hace una persona: `GET /secretaria/devoluciones` dice a quién y cuánto; después de yapearle,
+   `POST /secretaria/devoluciones/{cliente_id}/hecha?operacion=…`.
+8. La comisión del vendedor se anota al activarse, el bono se paga desde el día 8 y ambos se anulan si hay devolución.
+
+**El paciente que escribe, con clientes reales** (`paciente_whatsapp.py`): el cliente manda «mi enlace de citas» y comparte
+ese enlace. El mensaje ya trae su código, porque todos comparten un solo WhatsApp y hay que saber a qué doctor le
+escriben. Usa su horario de citas; si no lo puso, pregunta la hora y se la consulta. Una hora antes sale un recordatorio
+(`secretaria_aviso_whatsapp`, plantilla). Las conversaciones viven en memoria.
+
+Antes de desplegar: correr `supabase/011_secretaria_activacion.sql`. Eventos nuevos para n8n:
+`secretaria_codigo_activacion`, `secretaria_vendedor_pago`, `secretaria_desafiliado`, `secretaria_baja` (a la empresa),
+`secretaria_vendedor_baja`, `secretaria_fin_servicio`, `secretaria_devolucion_hecha`, `secretaria_demo`.
+
 ## Simulador (todo el flujo sin línea, WhatsApp ni Yape reales)
 
 `python -m secretaria.simulador` → http://127.0.0.1:8095/simulador (o `docker compose --profile simulador

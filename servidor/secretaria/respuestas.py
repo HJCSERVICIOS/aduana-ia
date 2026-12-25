@@ -26,6 +26,7 @@ from . import minutos
 from .aviso_voz import vocativo
 from .llamada_simulada import senor_o_senora
 from .modelos import Ficha, Recado
+from .tratamiento import a_quien
 
 SEGUNDOS_PREGUNTA = 10          # el WhatsApp "¿qué le respondo?"
 SEGUNDOS_DEVOLVER = 60          # estimado de la llamada de vuelta (la central registra lo real)
@@ -112,9 +113,8 @@ async def acuse(lib, avisos, f: Ficha, nombre: str, numero: str, ahora: datetime
     if not numero or not f.activa("responder_al_toque") or not f.activa("enviar_mensajes"):
         return False
     from .resumen import SEGUNDOS_PLANTILLA_WHATSAPP
-    quien = (f.profesional or f.nombre).removeprefix("el ").removeprefix("la ")
     texto = (f"{_saludo_hora(ahora)}, {la_persona(nombre)}. Le escribe la secretaria virtual {de_quien(f)}: recibí su "
-             f"mensaje y ya se lo pasé a {quien}. Apenas me indique, le respondo.")
+             f"mensaje y ya se lo pasé {a_quien(f.profesional or f.nombre)}. Apenas me indique, le respondo.")
     await minutos.cobrar_lectura(lib, f, texto, ahora, f"WhatsApp a {nombre} (recibí su mensaje)",
                                  SEGUNDOS_PLANTILLA_WHATSAPP)
     await avisos.enviar("secretaria_aviso_whatsapp", {"cliente_id": f.cliente_id, "numero": numero, "nombre": nombre,
@@ -344,8 +344,7 @@ async def pedir_cita(lib, avisos, f: Ficha, nombre: str, numero: str, inicio: da
     f.por_confirmar = f.por_confirmar[-MAX_PENDIENTES + 1:] + [p]
     await lib.guardar_ficha(f)
     await _preguntar_cita(lib, avisos, f, p, ahora)
-    quien = (f.profesional or f.nombre).removeprefix("el ").removeprefix("la ")
-    return cita, (f"Le separo {una_cita(f)} para el {cuando}. Se la consulto a {quien} y apenas me la confirme "
+    return cita, (f"Le separo {una_cita(f)} para el {cuando}. Se la consulto {a_quien(f.profesional or f.nombre)} y apenas me la confirme "
                   "le aviso por WhatsApp.")
 
 
@@ -373,7 +372,8 @@ async def _preguntar_cita(lib, avisos, f: Ficha, p: dict, ahora: datetime, insis
         "botones": ["✅ Confírmela", "❌ No"], **({} if extra else {"voz": texto})})
 
 
-_SI_CITA = re.compile(r"^(si|confirm|ok|dale|claro|ya|correcto|perfecto|esta bien|de acuerdo)")
+# «Si llama Rosa, dile…» es otra orden, no un «sí» a la cita que se le consultó.
+_SI_CITA = re.compile(r"^(si\b(?! (\w+ ){0,5}(llaman?|vienen?|preguntan?|escriben?)\b)|confirm|ok|dale|claro|ya|correcto|perfecto|esta bien|de acuerdo)")
 _NO_CITA = re.compile(r"^(no|cancel|anul|otra hora|otro dia|cambia)")
 
 

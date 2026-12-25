@@ -20,3 +20,4 @@ android/keystore.properties
 *.keystore
 android/secretaria/libs/
 servidor/anuncios/
+android/.kotlin/

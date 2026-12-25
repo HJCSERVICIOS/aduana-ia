@@ -80,12 +80,19 @@ def de_quien(profesional: str) -> str:
     return "de " + p
 
 
+def a_quien(profesional: str) -> str:
+    """'el doctor Carlos Concha' → 'al doctor Carlos Concha'; 'la doctora Ana Ríos' → 'a la doctora Ana Ríos'."""
+    p = (profesional or "").strip()
+    return "al " + p[3:] if p.lower().startswith("el ") else "a " + p
+
+
 def saludo(ficha: Ficha, momento: str = "Buenos días") -> str:
     """Lo que dice la secretaria al contestar (el cliente lo escucha antes de aprobarlo)."""
     if ficha.saludo:
         return ficha.saludo
     from .asistente import la_asistente
-    return f"{momento}, soy {la_asistente(ficha)} {de_quien(ficha.profesional)}."
+    nombre = f"{ficha.nombre_asistente}, " if ficha.nombre_asistente else ""      # «soy Laura, la asistente…»
+    return f"{momento}, soy {nombre}{la_asistente(ficha)} {de_quien(ficha.profesional)}."
 
 
 def aplicar(ficha: Ficha, *, tratamiento: str | None = None, nombre: str | None = None,

@@ -53,6 +53,10 @@ Rutas con sesión: `Authorization: Bearer <llave>`. El celular debe ser el `movi
 Pendiente: guardar sesiones en Supabase (hoy en memoria: un reinicio pide volver a entrar);
 pantalla «mis sesiones»; aviso por WhatsApp cuando se entra desde un celular nuevo.
 
+La primera vez entra con su **código de activación**: `POST /app/activar {celular, codigo, equipo}`. Llega al WhatsApp del
+cliente cuando se confirma su pago, tiene 8 caracteres, sirve una vez y solo con ese celular. Máximo 5 intentos cada 15
+minutos. `POST /app/desafiliar` usa el cliente de la sesión, nunca uno que venga en el cuerpo.
+
 ## 7. Datos y Ley 29733 (datos de salud = sensibles)
 
 - Viajan cifrados (TLS) y en el celular quedan cifrados; mínimos en el teléfono (se piden al servidor).

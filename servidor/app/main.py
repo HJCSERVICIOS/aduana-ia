@@ -31,6 +31,9 @@ from .portero import Medicion, armar_escena, contador_troleos, decidir, para_pla
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
 from secretaria.api_app import crear_router as router_app
+from secretaria.app_activacion import crear_router as router_activacion
+from secretaria.vendedor_app import crear_router as router_vender
+from secretaria.demo_viva import demos
 from secretaria.libreta import crear_libreta
 from secretaria.modelos import LlamadaDia
 from secretaria.resumen import programador as programador_secretaria
@@ -107,6 +110,11 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
     _solo_local(req)
     numero = normalizar(numero)
     sus = await correlador.resolver(numero, diversion, history)
+    if not sus.usuario_id and config.secretaria_ranuras and estado["libreta"] is not None:
+        demo = demos.entra_llamada(numero, estado.get("avisos"))   # el cliente prueba la demo del vendedor
+        if demo:
+            logger.info(f"Portero {numero} → demostración de Secretaria VIP")
+            return f"secretaria/{demo}"
     usuario = sus.usuario_id or config.titular_id
     reportes = 0
     if estado["almacen"] is not None:
@@ -173,7 +181,9 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
 
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
+api.include_router(router_vender(estado))   # demo y ventas de Secretaria VIP: /vender
 api.include_router(router_app(estado))
+api.include_router(router_activacion(estado))   # /app/activar y /app/desafiliar
 
 
 async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una_llamada):
@@ -194,6 +204,8 @@ async def principal():
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     estado["almacen"] = almacen
+    # Con número y ranuras, la demo del vendedor ofrece llamar de verdad
+    estado["demo_real"] = bool(config.secretaria_numero and config.secretaria_ranuras)
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook)

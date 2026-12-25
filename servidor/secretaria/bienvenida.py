@@ -12,6 +12,8 @@ Más adelante, la app de Android (Play Store) solo suma botones; no es obligator
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from .modelos import PLANES, Ficha
 
 
@@ -44,6 +46,10 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
     numero = numero or "(número por asignar)"
     p = PLANES[ficha.plan]
     prueba = f"Tiene {p['minutos']} minutos gratis por {p['dias']} días. " if p.get("prueba") else ""
+    if ficha.garantia_hasta:
+        fin = datetime.fromisoformat(ficha.garantia_hasta)
+        prueba = (f"Ya está activa con {p['minutos']} minutos. Tiene hasta el {fin:%d/%m a las %H:%M} para probarla: si no "
+                  "le gusta, escríbame «desafiliarme» y le devolvemos su dinero. ")
     texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy {g(ficha, 'su secretaria personal', 'su secretario personal')}. {prueba}"
              f"Para empezar:\n"
              f"1️⃣ Guárdeme como «{g(ficha, 'Mi Secretaria', 'Mi Secretario')}».\n"
@@ -61,4 +67,5 @@ def tarjeta_png(ficha: Ficha, numero: str) -> bytes:
     from .tarjeta_yape import tarjeta_bienvenida
     p = PLANES[ficha.plan]
     return tarjeta_bienvenida(trato_y_nombre(ficha), ficha.genero == "f", minutos=p["minutos"],
-                              dias=p.get("dias", 30), numero=numero, pasos=pasos(numero))
+                              dias=p.get("dias", 30), numero=numero, pasos=pasos(numero),
+                              lema="" if p.get("prueba") else f"Plan activo: {p['minutos']} minutos")

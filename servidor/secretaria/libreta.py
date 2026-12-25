@@ -249,6 +249,17 @@ class LibretaMemoria:
         self.movimientos += movimientos
         return True
 
+    async def registrar_movimientos(self, movimientos: list):
+        for m in movimientos:
+            m.id = m.id or uuid.uuid4().hex[:10]
+        self.movimientos += movimientos
+
+    async def anular_comisiones(self, cliente_id: str) -> int:
+        """Se le devolvió el dinero al cliente: se borran las comisiones de esa venta aún no pagadas."""
+        antes = len(self.movimientos)
+        self.movimientos = [m for m in self.movimientos if m.cliente_id != cliente_id or m.pagada]
+        return antes - len(self.movimientos)
+
     async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
         from .comisiones import por_pagar
         listos = por_pagar([m for m in self.movimientos if m.codigo == codigo], hoy)
@@ -525,11 +536,21 @@ class LibretaSupabase:
         if await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
                                                  "fecha": fecha.isoformat(), "operacion": operacion or None}) is None:
             return False
+        await self.registrar_movimientos(movimientos)
+        return True
+
+    async def anular_comisiones(self, cliente_id) -> int:
+        r = await self.c.delete(f"{self.base}/secretaria_comisiones",
+                                params={"cliente_id": f"eq.{cliente_id}", "pagada": "is.false"},
+                                headers={"Prefer": "return=representation"})
+        r.raise_for_status()
+        return len(r.json())
+
+    async def registrar_movimientos(self, movimientos):
         for m in movimientos:
             d = {**asdict(m), "fecha": m.fecha.isoformat(), "pagar_desde": m.pagar_desde.isoformat()}
             d.pop("id", None)
             await self._post("secretaria_comisiones", d)
-        return True
 
     async def marcar_comisiones_pagadas(self, codigo, hoy):
         from .comisiones import por_pagar
