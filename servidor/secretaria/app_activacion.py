@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.almacen import normalizar
 
-from . import activacion
+from . import activacion, legal
 from .api_app import Entrar, _celular
 from .libreta import LIMA
 
@@ -38,6 +38,8 @@ def crear_router(estado: dict) -> APIRouter:
     @r.post("/activar")
     async def activar(cuerpo: Entrar, req: Request):
         lib, avisos = listos()
+        if not cuerpo.acepto:
+            raise HTTPException(400, "Marque que leyó y acepta los Términos y Condiciones y la Política de Privacidad.")
         cel = _celular(cuerpo.celular)
         if not accesos.puede_intentar(cel, req.client.host if req.client else ""):
             raise HTTPException(429, "Demasiados intentos. Espere 15 minutos.")
@@ -45,6 +47,8 @@ def crear_router(estado: dict) -> APIRouter:
             ficha = next((f for f in await lib.todas_las_fichas() if normalizar(f.movil) == cel), None)
             if not ficha or not await activacion.activar(lib, avisos, ficha, cuerpo.codigo, datetime.now(LIMA)):
                 raise HTTPException(401, "Ese código no corresponde a ese celular o ya se usó.")
+            legal.aceptar(ficha, "app", datetime.now(LIMA))
+            await lib.guardar_ficha(ficha)
         llave, s = accesos.abrir(ficha.cliente_id, cel, cuerpo.equipo)
         return {"llave": llave, "vence": s.vence.isoformat(), "cliente_id": s.cliente_id,
                 "estado": activacion.estado(ficha, datetime.now(LIMA))}

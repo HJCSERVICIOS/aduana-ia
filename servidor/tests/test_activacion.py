@@ -51,7 +51,7 @@ def m():
 
 def registrar(m, cel=CEL, dni="41234567", nombre="carlos concha", h=None):
     return m.c.post("/vender/clientes", headers=h or m.h, json={
-        "nombre": nombre, "profesion": "Médico", "celular": cel, "dni": dni, "plan": "vip_59"})
+        "nombre": nombre, "profesion": "Médico", "celular": cel, "dni": dni, "plan": "vip_59", "acepto": True})
 
 
 def pagar(m, operacion="111", monto=59.90, plan="vip_59", cel=CEL):
@@ -62,7 +62,8 @@ def pagar(m, operacion="111", monto=59.90, plan="vip_59", cel=CEL):
 
 
 def activar(m, codigo, cel=CEL):
-    return m.c.post("/app/activar", json={"celular": cel, "codigo": codigo, "equipo": "Samsung"})
+    return m.c.post("/app/activar", json={"celular": cel, "codigo": codigo, "equipo": "Samsung",
+                                             "acepto": True})
 
 
 def ficha(m, cel=CEL):

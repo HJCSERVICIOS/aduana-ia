@@ -146,6 +146,7 @@ class Ficha:
     garantia_hasta: str = ""    # ISO: hasta cuándo puede desafiliarse y recibir su dinero
     garantia_monto: float = 0.0 # todo lo que pagó dentro de esos días: es lo que se le devuelve
     primer_periodo: str = ""    # ISO: inicio del tramo 7 + 30 días (un solo paquete de minutos)
+    aceptaciones: list[dict] = field(default_factory=list)   # [{"version","fecha","medio"}] de los documentos legales (legal.py)
     desafiliacion: dict = field(default_factory=dict)   # {"fecha","motivo","devolucion","devuelto"} o {"hasta"}
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)

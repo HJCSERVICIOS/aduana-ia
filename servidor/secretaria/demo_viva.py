@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 import httpx
 from fastapi import FastAPI
 
-from . import agenda
+from . import agenda, legal
 from . import llamada_simulada as ls
 from .aviso_voz import vocativo
 from .emergencia import es_emergencia
@@ -176,7 +176,7 @@ class Demo:
     async def llamar(self) -> LlamadaDemo:
         ahora = datetime.now(LIMA)
         self.llamada = L = LlamadaDemo(self.ficha.cliente_id, NUMERO_DE_QUIEN_LLAMA, ahora.timestamp())
-        L.dice_ella(f"{saludo(self.ficha, _momento(ahora))} ¿Me dice su nombre, por favor?")
+        L.dice_ella(legal.saludo(self.ficha, _momento(ahora)))
         return L
 
     async def decir(self, texto: str) -> list[dict]:

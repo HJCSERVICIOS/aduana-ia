@@ -13,7 +13,7 @@ import hmac
 import re
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -22,7 +22,7 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
-from . import activacion, asistente, aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
+from . import activacion, asistente, aviso_voz, bienvenida, cobro, comisiones, legal, minutos, tratamiento, voz, yape
 from .pagos import PagoRepetido, aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
@@ -31,6 +31,7 @@ from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
+ESPERA_ALTA = timedelta(hours=1)     # lo que espera un alta a que confirmen que se aceptaron los documentos
 NO_ES_YAPE = "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"
 MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
 TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
@@ -177,13 +178,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
         """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
         autorizar(x_token)
+        if f.get("acepto_terminos") is not True:
+            raise HTTPException(400, legal.FALTA_ACEPTAR)
         f = {k: v for k, v in f.items() if k in CAMPOS_ALTA}   # lo demás se ignora (lista blanca)
         if PLANES.get(f.get("plan") or PLAN_POR_DEFECTO, {}).get("precio"):
             raise HTTPException(403, "Un plan pagado se activa solo con un pago confirmado (/secretaria/pagos)")
-        await _registrar(f)
+        await _registrar(f, "panel")
         return {"ok": True}
 
-    async def _registrar(f: dict) -> Ficha:
+    async def _registrar(f: dict, acepto: str) -> Ficha:
+        """acepto: quién confirmó que el cliente aceptó los documentos legales, y por dónde. Quien llama ya lo comprobó."""
         f = {"profesional": "", **f}
         try:
             ficha = Ficha(**{k: v for k, v in f.items() if k in Ficha.__dataclass_fields__})
@@ -218,7 +222,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if await libreta().ficha(ficha.cliente_id) is not None:
             # El alta nunca pisa una ficha existente (así nadie reinicia su prueba ni cambia su plan).
             raise HTTPException(409, "Ese cliente ya existe")
+        legal.aceptar(ficha, acepto, datetime.now(LIMA))
         await libreta().guardar_ficha(ficha)
+        await avisos().enviar("secretaria_contrato", legal.mensaje_contrato(ficha))
         if not falta_pagar:   # su secretaria y los 3 pasos para empezar (si falta pagar, le llega al activarla)
             await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
                 ficha, config.secretaria_numero or "", aviso_voz.vocativo(ficha, inicio=False)))
@@ -245,14 +251,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": "Este celular no está registrado como vendedor de Secretaria VIP."}
         t = m.texto.strip()
         bajo = t.lower()
-        if re.match(r"^(alta|registrar|registro)\b", bajo):
-            a = vw.leer_alta(t)
-            if isinstance(a, str):
-                return {"respuesta": a}
-            if await libreta().ficha("cli-" + a.celular):
-                return {"respuesta": f"El celular {a.celular} ya tiene Secretaria VIP. Si es otro cliente, revise el número."}
+        altas = estado.setdefault("_altas", {})       # celular del vendedor → (hora, alta) esperando su «sí»
+        hora, a = altas.pop(cel, (None, None))        # cualquier otro mensaje la descarta
+        if a and datetime.now(LIMA) - hora <= ESPERA_ALTA and legal.dijo_que_si(t):
             try:
-                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo))
+                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo), f"vendedor {v.codigo} por WhatsApp")
             except HTTPException as e:
                 return {"respuesta": f"No pude registrarlo: {e.detail}"}
             await avisos().enviar("secretaria_elegir_plan", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
@@ -260,6 +263,19 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": f"✅ Listo, registré a {cobro.trato_tarjeta(ficha)}. Ya le mandé los planes a su "
                                  f"WhatsApp ({ficha.movil}): que elija uno, yapee y me mande la captura. Al confirmarse "
                                  "el pago le llega solo su código de activación."}
+        if a and re.fullmatch(r"no\b.*", bajo):
+            return {"respuesta": f"No registré a {a.nombre}. Cuando haya leído y aceptado los documentos, mándeme el "
+                                 "alta otra vez."}
+        if a and legal.dijo_que_si(t):
+            return {"respuesta": "Pasó mucho rato desde ese pedido. Mándeme el alta otra vez, por favor."}
+        if re.match(r"^(alta|registrar|registro)\b", bajo):
+            a = vw.leer_alta(t)
+            if isinstance(a, str):
+                return {"respuesta": a}
+            if await libreta().ficha("cli-" + a.celular):
+                return {"respuesta": f"El celular {a.celular} ya tiene Secretaria VIP. Si es otro cliente, revise el número."}
+            altas[cel] = (datetime.now(LIMA), a)
+            return {"respuesta": legal.pregunta_al_vendedor(a.nombre)}
         if "cuenta" in bajo:
             c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
             filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
@@ -294,7 +310,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if cod:
             espera[cel] = cod
         datos = re.sub(r"(?i)^.*?\)\.?", "", m.texto) if cod else m.texto
-        a = vw.leer_alta(f"alta {datos} {cel}")
+        pendientes = estado.setdefault("_altas_propias", {})      # celular → (hora, alta) esperando su «sí, acepto»
+        hora, a = pendientes.pop(cel, (None, None))
+        if not (a and datetime.now(LIMA) - hora <= ESPERA_ALTA and legal.dijo_que_si(m.texto)):
+            a = vw.leer_alta(f"alta {datos} {cel}")
+            if not isinstance(a, str):
+                pendientes[cel] = (datetime.now(LIMA), a)
+                return {"respuesta": legal.pregunta_al_cliente(a.nombre)}
         if isinstance(a, str):
             return {"respuesta": "¡Hola! Soy Secretaria VIP 😊. Para registrarlo, escríbame su "
                                  "nombre y apellido, su profesión (o «ninguna») y su DNI. Ejemplo: «Ana Ríos, "
@@ -305,7 +327,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         datos_ficha = vw.ficha_de_alta(a, "")
         datos_ficha["referido_por"] = quien.cliente_id if quien else ""
         try:
-            ficha = await _registrar(datos_ficha)
+            ficha = await _registrar(datos_ficha, "whatsapp")
         except HTTPException as e:
             return {"respuesta": f"No pude registrarlo: {e.detail}"}
         espera.pop(cel, None)
@@ -727,6 +749,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             if activacion.leer_codigo(texto):
                 async with candado_pagos:
                     if await activacion.activar(lib, avisos(), ficha, texto, ahora):
+                        legal.aceptar(ficha, "whatsapp", ahora)     # el mensaje del código le dice que activar es aceptar
+                        await lib.guardar_ficha(ficha)
                         return {"respuesta": "✅ ¡Activada! Ya le mandé los primeros pasos."}
                 return {"respuesta": "Ese código no es el último que le mandé. Revíselo, o pida uno nuevo a su vendedor."}
             return {"respuesta": "Ya recibimos su pago. Escríbame su código de activación (8 letras y números) o "
@@ -943,7 +967,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     async def _saludo_para_escuchar(ficha: Ficha, intro: str) -> dict:
         """Texto + nota de voz del saludo, para que el cliente lo escuche en su celular y lo corrija."""
-        texto = tratamiento.saludo(ficha) + " ¿Me dice su nombre, por favor?"
+        texto = legal.saludo(ficha)
         return {"respuesta": f"{intro}\n«{texto}»\nPara cambiarlo: «llámame señor / señora / señorita / "
                              f"por mi nombre» o «mi nombre: ...». Opciones: {', '.join(tratamiento.opciones(ficha))}.",
                 "audio": await aviso_voz.sintetizar(texto, asistente.voz_piper(ficha))}

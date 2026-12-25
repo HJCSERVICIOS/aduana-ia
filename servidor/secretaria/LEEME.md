@@ -467,3 +467,12 @@ PaddleOCR tarda ~3 s por foto (1,5 s la primera carga), usa ~1,1 GB de RAM y ley
 incluso con fotos borrosas y chuecas. Ojo: la letra a mano de esas pruebas es de fuentes de computadora,
 mucho más clara que la de un médico de verdad. Gemini falta medirlo con la clave real:
 `GOOGLE_API_KEY=… taskset -c 0,1 python -m herramientas.medir_fotos --gemini` en la VPS.
+
+## Documentos legales
+
+- Textos en `herramientas/legal_secretaria/`; los datos de la empresa van en `datos.json`. Tras cambiar algo:
+  `python3 -m herramientas.armar_legal_secretaria` (escribe `public/`). Si cambia el fondo, suba `version` ahí y
+  `VERSION` en `legal.py`. `--abogado CARPETA` los saca los tres en PDF.
+- Se ven en `/app/privacidad`, `/app/terminos` y `/app/contrato-encargo.pdf`. Con dominio propio: `SECRETARIA_LEGAL_URL`.
+- Nadie se registra ni activa sin aceptar; queda en `aceptaciones` de su ficha (versión, fecha y por dónde).
+- Antes de desplegar: `supabase/012_secretaria_legal.sql` y `SECRETARIA_URL_PUBLICA` puesta (sin ella los enlaces salen cortados).

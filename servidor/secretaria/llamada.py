@@ -34,7 +34,7 @@ from app.avisos import Avisos
 from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
-from . import agenda, aviso_voz, configuracion, minutos
+from . import agenda, aviso_voz, configuracion, legal, minutos
 from .demo_viva import demos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo
@@ -432,7 +432,8 @@ class SesionSecretaria:
         self.ficha.configurada = True
         await self.libreta.guardar_ficha(self.ficha)
         texto = configuracion.resumen(self.ficha)
-        await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
+        await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id,
+                                                            "texto": legal.al_configurar(texto)})
         await p.result_callback({"leer": texto})
 
     async def h_colgar(self, p: FunctionCallParams):

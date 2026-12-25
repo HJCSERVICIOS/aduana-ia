@@ -16,7 +16,7 @@ from secretaria.api import crear_router
 from secretaria.libreta import LibretaMemoria
 
 H = {"x-token": "x"}
-BASE = {"cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
+BASE = {"acepto_terminos": True, "cliente_id": "dr-1", "negocio": "Consultorio Ríos", "nombre": "Ana Ríos", "tratamiento": "doctora",
         "rubro": "medico", "dni": "40123456", "movil": "987111222"}
 
 
@@ -56,7 +56,7 @@ def test_alta_no_acepta_plan_pagado_ni_campos_del_servidor(api):
         async with await _cliente(app) as c:
             r = await c.post("/secretaria/fichas", json={**BASE, "plan": "vip_99"}, headers=H)
             assert r.status_code == 403                                  # el VIP solo llega con un pago
-            r = await c.post("/secretaria/fichas", headers=H, json={
+            r = await c.post("/secretaria/fichas", headers=H, json={"acepto_terminos": True, 
                 **BASE, "pagado_hasta": "2099-12-31", "prueba_desde": "2099-01-01", "referido_por": "yo"})
             assert r.status_code == 200
             f = await lib.ficha("dr-1")

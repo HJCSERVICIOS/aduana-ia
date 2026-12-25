@@ -3,6 +3,7 @@ package pe.secretariavip.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -12,6 +13,7 @@ import android.widget.EditText
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -46,12 +48,20 @@ class InicioActivity : AppCompatActivity() {
         vozBoton = Button(this).apply { setOnClickListener { alternarEscucha() } }
         raiz.addView(vozEstado)
         raiz.addView(vozBoton)
+        fun titulo(t: String) = raiz.addView(TextView(this).apply {
+            text = t; textSize = 19f; setTypeface(typeface, Typeface.BOLD); setPadding(0, p, 0, p / 4)
+        })
+        titulo("Ajustes")
         raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
         desafiliar = Button(this).apply { text = "Desafiliarme"; isEnabled = false }
         raiz.addView(desafiliar)
-        setContentView(raiz)
+        titulo("Legal")
+        Legal.DOCUMENTOS.forEach { (nombre, ruta) ->
+            raiz.addView(Button(this).apply { text = nombre; setOnClickListener { Legal.abrir(this@InicioActivity, ruta) } })
+        }
+        setContentView(ScrollView(this).apply { addView(raiz) })
         cargar()
         actualizar(false)
     }

@@ -32,7 +32,7 @@ from loguru import logger
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from . import configuracion, minutos
+from . import configuracion, legal, minutos
 from .api import crear_router
 from .vendedor_app import crear_router as crear_vender
 from .emergencia import es_emergencia
@@ -441,8 +441,7 @@ def crear_app() -> FastAPI:
                                                    detalle="; ".join(detalle) or "colgó sin dejar mensaje",
                                                    urgente=bool(detalle and detalle[-1].startswith("POSIBLE"))))
             return {"guion": guion}
-        from .tratamiento import saludo
-        guion.append(f"🤖 «{saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')} ¿Me dice su nombre, por favor?»")
+        guion.append(f"🤖 «{legal.saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')}»")
         if not nombre:
             guion.append("No dio su nombre: la secretaria insiste y luego toma el mensaje igual.")
         elif len(nombre.split()) < 2:
@@ -527,7 +526,6 @@ def crear_app() -> FastAPI:
         import time
         from . import llamada_simulada as ls
         from .aviso_voz import vocativo
-        from .tratamiento import saludo
         f = await lib.ficha(p["cliente_id"])
         if not f:
             raise HTTPException(404, "Cliente no registrado")
@@ -576,8 +574,7 @@ def crear_app() -> FastAPI:
                     L.paso = "jefe"
                     L.dice_ella(f"Hola, {vocativo(f, False)}. Dígame, ¿qué órdenes me deja?")
             else:
-                L.dice_ella(f"{saludo(f, 'Buenos días' if ahora().hour < 12 else 'Buenas tardes')} "
-                            "¿Me dice su nombre, por favor?")
+                L.dice_ella(legal.saludo(f, "Buenos días" if ahora().hour < 12 else "Buenas tardes"))
             return {"id": L.id, "nuevo": L.dialogo, "terminada": False, "asistente": f.asistente}
 
         desde = len(L.dialogo)
@@ -718,7 +715,7 @@ def crear_app() -> FastAPI:
             from .configuracion import resumen as resumen_config
             await lib.registrar_llamada(LlamadaDia(f.cliente_id, ahora(), normalizar(f.movil), "jefe", nombre="usted",
                                                    detalle="configuró su secretaria por voz", segundos=0))
-            await buzon.enviar("secretaria_configurada", {"cliente_id": f.cliente_id, "texto": resumen_config(f)})
+            await buzon.enviar("secretaria_configurada", {"cliente_id": f.cliente_id, "texto": legal.al_configurar(resumen_config(f))})
             conversaciones.pop(f.cliente_id, None)
         return {"nuevo": c.dialogo[desde:], "dialogo": c.dialogo, "terminada": c.terminada, "paso": c.paso,
                 "asistente": f.asistente}
