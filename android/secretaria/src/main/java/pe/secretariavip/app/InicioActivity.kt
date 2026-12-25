@@ -3,6 +3,7 @@ package pe.secretariavip.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -48,6 +49,10 @@ class InicioActivity : AppCompatActivity() {
         vozBoton = Button(this).apply { setOnClickListener { alternarEscucha() } }
         raiz.addView(vozEstado)
         raiz.addView(vozBoton)
+        fun titulo(t: String) = raiz.addView(TextView(this).apply {
+            text = t; textSize = 19f; setTypeface(typeface, Typeface.BOLD); setPadding(0, p, 0, p / 4)
+        })
+        titulo("Ajustes")
         raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
@@ -55,6 +60,10 @@ class InicioActivity : AppCompatActivity() {
         raiz.addView(desafiliar)
         raiz.addView(Button(this).apply { text = "Mis celulares conectados"; setOnClickListener { verSesiones() } })
         raiz.addView(Button(this).apply { text = "Borrar mi cuenta"; setOnClickListener { confirmarBorrado() } })
+        titulo("Legal")
+        Legal.DOCUMENTOS.forEach { (nombre, ruta) ->
+            raiz.addView(Button(this).apply { text = nombre; setOnClickListener { Legal.abrir(this@InicioActivity, ruta) } })
+        }
         setContentView(ScrollView(this).apply { addView(raiz) })
         cargar()
         actualizar(false)

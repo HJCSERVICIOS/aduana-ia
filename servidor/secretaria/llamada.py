@@ -36,7 +36,7 @@ from app.avisos import Avisos
 from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
-from . import agenda, aviso_voz, bloqueos, configuracion, minutos
+from . import agenda, aviso_voz, bloqueos, configuracion, legal, minutos
 from .demo_viva import demos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo, palabras_de_nombre
@@ -489,7 +489,8 @@ class SesionSecretaria:
         self.ficha.avance_config = []
         await self.libreta.guardar_ficha(self.ficha)
         texto = configuracion.resumen(self.ficha)
-        await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
+        await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id,
+                                                            "texto": legal.al_configurar(texto)})
         await p.result_callback({"decir": configuracion.cierre(self.ficha), "resumen_enviado_por_whatsapp": texto})
         # Terminó el cuestionario: la central cuelga sola aunque ella olvide llamar a colgar (Héctor 19-dic)
         self._tarea(self.terminar(demora=FIN_CONFIG_S))

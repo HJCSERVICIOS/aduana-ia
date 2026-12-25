@@ -602,7 +602,7 @@ def test_activar_guarda_la_sesion_para_despues_de_un_reinicio(clave):
     f = lib.fichas["medico-1"]
     f.por_activar = {"plan": "vip_75", "monto": 75.9}
     codigo = correr(activacion.enviar_codigo(lib, estado["avisos"], f))
-    r = cli.post("/app/activar", json={"celular": f.movil, "codigo": codigo, "equipo": "x"})
+    r = cli.post("/app/activar", json={"celular": f.movil, "codigo": codigo, "equipo": "x", "acepto": True})
     accesos._sesiones.clear()
     h = {"Authorization": f"Bearer {r.json()['llave']}"}
     assert cli.post("/app/desafiliar", json={"confirmo": True}, headers=h).json()["devolucion"] == 75.9

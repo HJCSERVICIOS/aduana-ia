@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from app.config import config
 
-from . import cobro, comisiones
+from . import cobro, comisiones, legal
 from .modelos import PLANES, Ficha
 
 DIAS_GARANTIA = 7
@@ -69,6 +69,7 @@ async def enviar_codigo(lib, avisos, ficha: Ficha) -> str:
              + (f"1️⃣ Descargue la app: {enlace}\n2️⃣ Toque «Tengo un código de activación» y escríbalo.\n" if enlace else
                 "Escríbalo en la app, en «Tengo un código de activación».\n")
              + "También puede mandarme el código por aquí mismo y la activo.\n"
+             f"Al activarla confirma que leyó y acepta estos documentos:\n{legal.enlaces()}\n"
              f"Desde que la active tiene {DIAS_GARANTIA} días de prueba: si no le gusta, se desafilia y le "
              "devolvemos su dinero. No comparta este código.")
     await avisos.enviar("secretaria_codigo_activacion", {

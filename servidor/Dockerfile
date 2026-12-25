@@ -5,4 +5,5 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY secretaria ./secretaria
+COPY public ./public
 CMD ["python", "-m", "app.main"]

@@ -4,9 +4,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.method.LinkMovementMethod
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,6 +27,7 @@ class EntrarActivity : AppCompatActivity() {
     private lateinit var boton: Button
     private lateinit var mensaje: TextView
     private lateinit var tengoCodigo: Button
+    private lateinit var acepto: CheckBox
     private var esperandoCodigo = false
     private var activando = false
 
@@ -44,7 +47,12 @@ class EntrarActivity : AppCompatActivity() {
         }
         boton = Button(this).apply { text = "Pedir código por WhatsApp"; setOnClickListener { siguiente() } }
         tengoCodigo = Button(this).apply { text = "Tengo un código de activación"; setOnClickListener { modoActivar(!activando) } }
-        listOf(mensaje, celular, codigo, boton, tengoCodigo).forEach(raiz::addView)
+        // Llega sin marcar: la marca él antes de activar. Los nombres abren el documento en el navegador.
+        acepto = CheckBox(this).apply {
+            text = Legal.casilla(); textSize = 16f; movementMethod = LinkMovementMethod.getInstance()
+            visibility = android.view.View.GONE
+        }
+        listOf(mensaje, celular, codigo, acepto, boton, tengoCodigo).forEach(raiz::addView)
         setContentView(raiz)
     }
 
@@ -54,6 +62,7 @@ class EntrarActivity : AppCompatActivity() {
         celular.isEnabled = true
         codigo.setText("")
         codigo.visibility = if (si) android.view.View.VISIBLE else android.view.View.GONE
+        acepto.visibility = codigo.visibility
         codigo.hint = if (si) "Código: ABCD-EFGH" else "Código de 6 números"
         codigo.inputType = if (si) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS else InputType.TYPE_CLASS_NUMBER
@@ -66,6 +75,10 @@ class EntrarActivity : AppCompatActivity() {
     private fun siguiente() {
         val cel = celular.text.toString()
         val conCodigo = activando || esperandoCodigo
+        if (activando && !acepto.isChecked) {
+            mensaje.text = "Marque que leyó y acepta los Términos y Condiciones y la Política de Privacidad"
+            return
+        }
         boton.isEnabled = false
         tengoCodigo.isEnabled = false
         thread {
@@ -75,7 +88,8 @@ class EntrarActivity : AppCompatActivity() {
                 } else {
                     val equipo = "${Build.MANUFACTURER} ${Build.MODEL}"
                     Servidor.post(if (activando) "/app/activar" else "/app/entrar", JSONObject()
-                        .put("celular", cel).put("codigo", codigo.text.toString()).put("equipo", equipo))
+                        .put("celular", cel).put("codigo", codigo.text.toString()).put("equipo", equipo)
+                        .put("acepto", acepto.isChecked))
                 }
             }
             runOnUiThread {

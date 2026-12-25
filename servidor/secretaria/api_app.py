@@ -4,6 +4,7 @@ Públicas (sin llave):
 - GET  /app/descargar           página con el botón de descarga y la guía «instalar apps desconocidas»
 - GET  /app/secretaria-vip.apk  el archivo (solo por HTTPS; por WhatsApp va ESTE enlace, nunca el archivo)
 - GET  /app/version             qué versión es la última, su sha256 y la huella de nuestra firma
+- GET  /app/privacidad, /app/terminos y /app/contrato-encargo.pdf   documentos legales (legal.py)
 - POST /app/codigo              pide el código por WhatsApp
 - POST /app/entrar              cambia el código por una llave de sesión
 
@@ -39,7 +40,7 @@ from app.almacen import normalizar
 from app.config import config
 
 from . import activacion as afiliacion
-from . import asistente, cuenta
+from . import asistente, cuenta, legal
 from .acceso_app import Accesos, BuscadorDeSesiones, _huella
 from .libreta import LIMA, BaseNoDisponible
 
@@ -57,6 +58,7 @@ class Entrar(BaseModel):
     celular: str
     codigo: str
     equipo: str = ""   # "Samsung A15" (para que el cliente vea sus sesiones)
+    acepto: bool = False   # marcó la casilla de los Términos y la Política de Privacidad (obligatoria al activar)
 
 
 class CerrarSesion(BaseModel):
@@ -115,6 +117,16 @@ def crear_router(estado: dict) -> APIRouter:
         if not ruta.is_file():
             raise HTTPException(404, "Todavía no hay versión publicada")
         return FileResponse(ruta, media_type=TIPO_APK, filename=APK, headers=SIN_CACHE)
+
+    def documento(archivo: str, tipo: str):
+        async def abrir():
+            return FileResponse(legal.CARPETA / archivo, media_type=tipo, headers={"Cache-Control": "no-cache"})
+        return abrir
+
+    for archivo in ("privacidad.html", "terminos.html"):
+        for ruta in (archivo, archivo.removesuffix(".html")):
+            r.get(f"/{ruta}")(documento(archivo, "text/html; charset=utf-8"))
+    r.get("/contrato-encargo.pdf")(documento("contrato-encargo.pdf", "application/pdf"))
 
     @r.get("/version")
     async def version():

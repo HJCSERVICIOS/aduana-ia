@@ -42,7 +42,7 @@ from pydantic import BaseModel, Field
 from app.almacen import normalizar
 from app.config import config
 
-from . import activacion, cobro
+from . import activacion, cobro, legal
 from .acceso_app import Accesos
 from .config_simulada import leer_profesion_libre
 from .demo_viva import DURA, MAX_TURNOS, Demo, demos
@@ -93,6 +93,7 @@ class NuevoCliente(BaseModel):
     celular: str = Field(max_length=20)
     dni: str = Field(max_length=12)
     plan: str
+    acepto: bool = False     # la casilla que marca el CLIENTE; llega sin marcar
 
 
 class ElegirPlan(BaseModel):
@@ -216,13 +217,15 @@ def crear_router(estado: dict) -> APIRouter:
     async def registrar(c: NuevoCliente, x_llave: str | None = Header(default=None)):
         from . import vendedor_whatsapp as vw
         v = await vendedor(x_llave)
+        if not c.acepto:
+            raise HTTPException(400, legal.FALTA_ACEPTAR)
         plan_valido(c.plan)
         nombre, rubro, genero, dicha = leer_cliente(c.nombre, c.profesion)
         cel = leer_celular(c.celular)
         if await libreta().ficha("cli-" + cel):
             raise HTTPException(409, "Ese celular ya está registrado. Búsquelo en «Mis clientes».")
         datos = vw.ficha_de_alta(vw.Alta(nombre, rubro, genero, cel, c.dni), v.codigo)
-        f = await estado["registrar"]({**datos, "profesion": dicha})
+        f = await estado["registrar"]({**datos, "profesion": dicha}, f"casilla en la página del vendedor {v.codigo}")
         return await pedir_pago(f, c.plan)
 
     @r.post("/clientes/{cliente_id}/cobro")

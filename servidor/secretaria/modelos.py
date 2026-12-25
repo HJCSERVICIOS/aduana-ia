@@ -149,6 +149,7 @@ class Ficha:
     garantia_hasta: str = ""    # ISO: hasta cuándo puede desafiliarse y recibir su dinero
     garantia_monto: float = 0.0 # todo lo que pagó dentro de esos días: es lo que se le devuelve
     primer_periodo: str = ""    # ISO: inicio del tramo 7 + 30 días (un solo paquete de minutos)
+    aceptaciones: list[dict] = field(default_factory=list)   # [{"version","fecha","medio"}] de los documentos legales (legal.py)
     desafiliacion: dict = field(default_factory=dict)   # {"fecha","motivo","devolucion","devuelto"} o {"hasta"}
     # Sin servicio 30 días → se borra todo, con aviso 7 días antes (cuenta.py)
     sin_servicio_desde: str = ""   # AAAA-MM-DD

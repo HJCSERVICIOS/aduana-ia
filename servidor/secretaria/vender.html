@@ -69,6 +69,9 @@
   .plan { display:flex; align-items:center; gap:12px; border:1.5px solid var(--linea); border-radius:14px; padding:12px 14px; margin-top:8px; background:#fff; font-weight:400; font-size:17px; }
   .plan input { width:20px; height:20px; accent-color:var(--morado); flex:none; } .plan b { margin-left:auto; font-variant-numeric:tabular-nums; } .plan small { display:block; color:var(--gris); }
   .plan:has(input:checked) { border-color:var(--morado); background:#faf3fc; }
+  .acepto { display:flex; gap:12px; align-items:flex-start; font-weight:400; font-size:17px; margin:10px 0 0; } .acepto input { width:24px; height:24px; flex:none; margin:1px 0 0; accent-color:var(--morado); } .acepto a { color:var(--morado); font-weight:600; }
+  dialog { width:min(560px, 94vw); height:88vh; padding:0 16px 16px; border:0; border-radius:18px; color:inherit; } dialog[open] { display:flex; flex-direction:column; } dialog::backdrop { background:rgba(42,22,49,.6); }
+  #legal-texto { flex:1; overflow-y:auto; overflow-wrap:anywhere; } #legal-texto main { padding:8px 0; } #legal-texto table { width:100%; border-collapse:collapse; font-size:15px; } #legal-texto td, #legal-texto th { border-bottom:1px solid var(--linea); padding:7px 5px; text-align:left; vertical-align:top; }
   .tarjeta { width:100%; border-radius:16px; display:block; }
   .fase { display:inline-block; border-radius:99px; font-size:14px; font-weight:600; padding:3px 11px; background:#eee5f1; color:var(--morado); }
   .fase.garantia, .fase.activo { background:#dcf5e6; color:#11663a; } .fase.vencido, .fase.desafiliado, .fase.se_va { background:#fdeaea; color:#8d1616; }
@@ -158,6 +161,11 @@
         <label for="n-cel">Celular (el que usa en WhatsApp)</label><input id="n-cel" inputmode="numeric" required maxlength="20">
         <label for="n-dni">DNI</label><input id="n-dni" inputmode="numeric" required maxlength="12">
         <label>Plan</label><div id="n-planes"></div>
+        <div class="caja">
+          <p class="nota" style="margin:0">Esto lo lee y lo marca <b>su cliente</b>:</p>
+          <p style="margin:8px 0 0">El primer pago es su mes más <b>S/ 50.00 de inscripción, un pago único</b>. Si se desafilia dentro de los 7 días de prueba, se le devuelve el mes. <b>La inscripción no se devuelve.</b></p>
+          <label class="acepto"><input type="checkbox" id="n-acepto" required><span>He leído y acepto los <a href="/app/terminos" data-legal>Términos y Condiciones</a> y la <a href="/app/privacidad" data-legal>Política de Privacidad</a>.</span></label>
+        </div>
         <button class="btn">Registrar y cobrar</button>
       </form>
     </div>
@@ -177,6 +185,7 @@
   <div class="error" id="error" role="alert" hidden></div>
 </main>
 <nav id="menu" hidden><button data-p="demo">Demostración</button><button data-p="nuevo">Registrar</button><button data-p="clientes">Mis clientes</button></nav>
+<dialog id="legal" aria-label="Documento legal"><div id="legal-texto" tabindex="0"></div><button class="btn" id="legal-cerrar">Cerrar</button></dialog>
 <datalist id="profesiones"><option>Médico<option>Médica<option>Odontólogo<option>Odontóloga<option>Psicólogo<option>Psicóloga<option>Abogado<option>Abogada<option>Contador<option>Contadora<option>Ingeniero<option>Ingeniera<option>Arquitecto<option>Arquitecta<option>Empresario<option>Empresaria</datalist>
 <script>
 'use strict';
@@ -297,10 +306,17 @@ $('b-quiero').onclick = () => { const d = DEMO; nuevo(); $('n-nombre').value = d
 // ---------- registrar y cobrar ----------
 function nuevo(){ pararSondeo(); COBRO = null; $('f-nuevo').reset(); $('n-datos').hidden = false; $('n-cobro').hidden = true; }
 $('f-nuevo').onsubmit = e => { e.preventDefault(); con(e.submitter, async () => { const plan = $('f-nuevo').elements.plan.value;
-  await cobrar(await pedir('/clientes', {nombre:$('n-nombre').value, profesion:$('n-prof').value, celular:$('n-cel').value, dni:$('n-dni').value, plan})); }); };
+  await cobrar(await pedir('/clientes', {nombre:$('n-nombre').value, profesion:$('n-prof').value, celular:$('n-cel').value, dni:$('n-dni').value, plan, acepto:$('n-acepto').checked})); }); };
 async function cobrar(c){ COBRO = c; $('n-datos').hidden = true; $('n-cobro').hidden = false; $('c-tarjeta').removeAttribute('src'); mostrarCobro(c);
   if (c.fase === 'por_pagar') try { $('c-tarjeta').src = URL.createObjectURL(await pedir(`/clientes/${encodeURIComponent(c.id)}/tarjeta.png`)); } catch (e) { error(e.message); }
   pararSondeo(); sondeo = setInterval(async () => { if (document.hidden || !COBRO) return; try { const x = (await pedir('/clientes')).find(y => y.id === COBRO.id); if (x) mostrarCobro(x); } catch (e) {} }, 5000); scrollTo(0, 0); }
+// Los documentos se leen aquí mismo, sin salir del registro. Si no cargan, el enlace se abre aparte.
+for (const a of document.querySelectorAll('[data-legal]')) a.onclick = async e => { e.preventDefault();
+  try { const r = await fetch(a.href); if (!r.ok) throw 0; const doc = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('main');
+    for (const x of doc.querySelectorAll('a')) x.target = '_blank';
+    $('legal-texto').replaceChildren(document.adoptNode(doc)); $('legal').showModal(); $('legal-texto').scrollTop = 0; }
+  catch (x) { open(a.href, '_blank'); } };
+$('legal-cerrar').onclick = () => $('legal').close();
 function pararSondeo(){ clearInterval(sondeo); sondeo = null; }
 function mostrarCobro(c){ COBRO = c; $('c-pagar').hidden = c.fase !== 'por_pagar'; $('c-activar').hidden = c.fase !== 'por_activar';
   $('c-titulo').textContent = {por_pagar:`${mayus(c.nombre)} debe yapear ${soles(c.por_cobrar)}`, por_activar:'¡Pago confirmado!', garantia:'¡Ya está activa!'}[c.fase] || mayus(c.nombre);

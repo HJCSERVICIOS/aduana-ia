@@ -90,5 +90,6 @@ def mensaje_buzon(ficha: Ficha, motivo: str) -> str:
     quien = ficha.profesional or ficha.nombre or "la persona que busca"
     quien = quien[:1].upper() + quien[1:]
     por = " porque está de vacaciones" if motivo == "vacaciones" else " en este momento"
-    return (f"Hola. {quien} no está disponible{por}. Deje su nombre, su número y su mensaje después del tono; "
+    return (f"Hola, le habla su asistente virtual. {quien} no está disponible{por}. Esta llamada se graba y sus datos se "
+            "tratan según nuestra Política de Privacidad. Deje su nombre, su número y su mensaje después del tono; "
             "si desea una cita, dígame el día y la hora, y se lo haré llegar. Gracias.")
