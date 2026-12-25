@@ -8,7 +8,7 @@ package pe.aduanaia.app
 data class Plan(
     val clave: String,
     val nombre: String,
-    val precio: String,          // soles al mes, con IGV; "0" = gratis
+    val precio: String,          // soles al mes, con IGV
     val troleadas: Int,
     val incluye: List<String>,
     val recomendado: Boolean = false,
@@ -19,7 +19,6 @@ data class EstadoPlan(
     val vencido: Boolean,
     val vence: String,           // ISO, "" si no hay plan
     val pendiente: String,       // elegido, falta el pago
-    val pruebaDisponible: Boolean,
     val tope: Int,
     val quedan: Int,
     // Solo si la app se activó con un código de compra
@@ -31,11 +30,6 @@ data class EstadoPlan(
 
 object Planes {
     val TODOS = listOf(
-        Plan("prueba", "Prueba", "0", 2, listOf(
-            "7 días gratis, una sola vez",
-            "Bloqueo de llamadas molestas",
-            "2 troleadas con los abuelitos grabados",
-        )),
         Plan("basico", "Básico", "19,90", 10, listOf(
             "Bloqueo de llamadas molestas",
             "10 troleadas en vivo al mes",
@@ -58,17 +52,12 @@ object Planes {
 
     fun buscar(clave: String): Plan? = TODOS.find { it.clave == clave }
 
-    /** La prueba desaparece cuando ya se usó, salvo que sea el plan de ahora. */
-    fun visibles(e: EstadoPlan?): List<Plan> =
-        TODOS.filter { it.clave != "prueba" || e == null || e.pruebaDisponible || e.plan == "prueba" }
-
-    fun precio(p: Plan): String = if (p.precio == "0") "Gratis" else "S/ ${p.precio} al mes"
+    fun precio(p: Plan): String = "S/ ${p.precio} al mes"
 
     fun textoBoton(p: Plan?, e: EstadoPlan?): String = when {
         p == null -> "Elige un plan"
         p.clave == e?.plan -> if (e.pendiente.isEmpty()) "Este es tu plan" else "Quedarme con ${p.nombre}"
         p.clave == e?.pendiente -> "Ya lo elegiste: falta el pago"
-        p.clave == "prueba" -> "Empezar mi prueba gratis"
         else -> "Elegir ${p.nombre}"
     }
 
@@ -98,8 +87,7 @@ object Planes {
         when {
             plan != null -> {
                 lineas += "${plan.nombre} · hasta el ${fecha(e.vence)}"
-                lineas += "Te quedan ${e.quedan} de ${e.tope} troleadas" +
-                    if (plan.clave == "prueba") "" else " este mes"
+                lineas += "Te quedan ${e.quedan} de ${e.tope} troleadas este mes"
                 if (e.garantiaHasta.isNotEmpty()) lineas += "Prueba con devolución hasta el ${fecha(e.garantiaHasta)}"
                 if (!e.renueva) lineas += "No se renueva: te desafiliaste."
             }

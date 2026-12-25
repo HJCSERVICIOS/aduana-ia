@@ -76,7 +76,6 @@ class Central(private val ajustes: Ajustes) {
                 vencido = it.getBoolean("vencido"),
                 vence = it.getString("vence"),
                 pendiente = it.getString("pendiente"),
-                pruebaDisponible = it.getBoolean("prueba_disponible"),
                 tope = it.getInt("troleadas_tope"),
                 quedan = it.getInt("troleadas_quedan"),
                 activado = it.optBoolean("activado"),

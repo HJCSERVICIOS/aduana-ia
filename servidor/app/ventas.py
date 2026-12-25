@@ -30,10 +30,11 @@ import httpx
 
 from .almacen import normalizar
 from .config import config
-from .planes import DIAS_PRUEBA, PLANES, VERSION_REGLAS, planes
+from .planes import PLANES, VERSION_REGLAS, planes
 from .portero import LIMA
 
 DIAS_PAGADOS = 30
+DIAS_PRUEBA = 7                         # ya pagó: si se desafilia dentro de ellos, se le devuelve todo
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ"      # sin I, L, O
 NUMEROS = "23456789"                    # sin 0, 1
 SESION_S = 12 * 3600
@@ -237,7 +238,7 @@ class Ventas:
         celular = _celular(celular)
         if len(nombre.strip()) < 3:
             raise VentaInvalida("Escribe el nombre del cliente.")
-        if plan not in PLANES or not PLANES[plan].precio:
+        if plan not in PLANES:
             raise VentaInvalida("Elige Básico, Plus o Full.")
         if not acepta:
             raise VentaInvalida("El cliente debe leer y aceptar los términos antes de pagar.")

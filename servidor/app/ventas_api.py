@@ -17,9 +17,9 @@ from pydantic import BaseModel, Field
 
 from .config import config
 from .correlacion import correlador
-from .planes import DIAS_PRUEBA, PLANES
+from .planes import PLANES
 from .portero import LIMA
-from .ventas import VentaInvalida, ventas
+from .ventas import DIAS_PRUEBA, VentaInvalida, ventas
 
 WEB = Path(__file__).resolve().parents[1] / "ventas_web"
 SEGURIDAD = {
@@ -127,7 +127,7 @@ def crear_router(estado: dict) -> APIRouter:
         return {"nombre": v["nombre"], "codigo": v["codigo"], "ventas": await ventas.lista(v["codigo"]),
                 "planes": [{"clave": p.clave, "nombre": p.nombre, "precio": p.precio, "troleadas": p.troleadas,
                             "audios": p.audios_whatsapp, "elige": p.elige_numeros, "recomendado": p.recomendado}
-                           for p in PLANES.values() if p.precio],
+                           for p in PLANES.values()],
                 "yape": {"numero": config.aduana_yape_numero, "titular": config.aduana_yape_titular},
                 "app": config.aduana_app_url}
 

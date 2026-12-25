@@ -101,7 +101,7 @@ class PlanesActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.estadoPlan).text = Planes.resumen(estado)
         val lista = findViewById<LinearLayout>(R.id.listaPlanes)
         lista.removeAllViews()
-        for (plan in Planes.visibles(estado)) {
+        for (plan in Planes.TODOS) {
             val vista = LayoutInflater.from(this).inflate(R.layout.item_plan, lista, false) as MaterialCardView
             vista.findViewById<TextView>(R.id.nombre).text = plan.nombre
             vista.findViewById<TextView>(R.id.precio).text = Planes.precio(plan)

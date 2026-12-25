@@ -4,7 +4,7 @@ Tarifario aprobado por Héctor el 18-dic-2026. Dos reglas que cuidan la plata:
 
 - ELEGIR no es PAGAR. Elegir un plan pagado lo deja «pendiente»; solo `activar()` lo enciende,
   y esa ruta pide PLANES_TOKEN, que la app no conoce. Así nadie se regala un plan.
-- La prueba (7 días) usa solo abuelitos grabados y se toma una vez por cliente.
+- No hay plan gratis: todos pagan primero. Los 7 días con devolución están en ventas.py.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -20,7 +20,6 @@ from loguru import logger
 
 from .portero import LIMA, mes_actual
 
-DIAS_PRUEBA = 7
 # Cambia cuando cambie lo que el cliente acepta: R.string.plan_reglas (android) o los Términos y la
 # Política de Privacidad. Va igual en herramientas/legal/datos.json y en Legal.VERSION (android).
 VERSION_REGLAS = "2026-12-25"
@@ -31,14 +30,13 @@ class Plan:
     clave: str
     nombre: str
     precio: float            # soles al mes, con IGV
-    troleadas: int           # en vivo (IA) al mes; en la prueba, grabadas en total
+    troleadas: int           # en vivo (IA) al mes
     audios_whatsapp: int = 0
     elige_numeros: bool = False  # el cliente marca a quién trolear
     recomendado: bool = False
 
 
 PLANES = {p.clave: p for p in (
-    Plan("prueba", "Prueba", 0, 2),
     Plan("basico", "Básico", 19.90, 10),
     Plan("plus", "Plus", 29.90, 30, audios_whatsapp=10, recomendado=True),
     Plan("full", "Full", 39.90, 60, audios_whatsapp=20, elige_numeros=True),
@@ -51,7 +49,6 @@ class Suscripcion:
     plan: str = ""                 # el que está o estuvo encendido
     vence: str = ""                # ISO con zona horaria
     pendiente: str = ""            # elegido, falta el pago
-    prueba_usada: bool = False
     reglas_version: str = ""       # qué texto aceptó y cuándo
     reglas_aceptadas: str = ""
 
@@ -66,6 +63,13 @@ class PlanInvalido(ValueError):
 
 
 # ---------- dónde se guarda ----------
+
+def _suscripcion(usuario_id: str, datos: dict | None) -> Suscripcion:
+    """Ignora lo que ya no se usa (la vieja columna `prueba_usada`)."""
+    datos = datos or {}
+    campos = {k: datos[k] for k in Suscripcion.__dataclass_fields__ if datos.get(k) is not None}
+    return Suscripcion(**{"usuario_id": usuario_id, **campos})
+
 
 class AlmacenPlanes:
     """En memoria y, si se le da una ruta, también en un JSON que sobrevive al reinicio."""
@@ -86,7 +90,7 @@ class AlmacenPlanes:
 
     async def leer(self, usuario_id: str) -> Suscripcion:
         d = self.datos["suscripciones"].get(usuario_id)
-        return Suscripcion(**d) if d else Suscripcion(usuario_id)
+        return _suscripcion(usuario_id, d)
 
     async def guardar(self, s: Suscripcion):
         self.datos["suscripciones"][s.usuario_id] = asdict(s)
@@ -128,9 +132,7 @@ class AlmacenPlanesSupabase:
 
     async def leer(self, usuario_id: str) -> Suscripcion:
         fila = await self._fila("aduana_suscripciones", {"usuario_id": usuario_id})
-        if not fila:
-            return Suscripcion(usuario_id)
-        return Suscripcion(**{k: fila[k] for k in Suscripcion.__dataclass_fields__ if fila.get(k) is not None})
+        return _suscripcion(usuario_id, fila)
 
     async def guardar(self, s: Suscripcion):
         cuerpo = {k: (None if v == "" else v) for k, v in asdict(s).items()}
@@ -158,11 +160,6 @@ def crear_almacen_planes(url: str, key: str, ruta: str):
 
 # ---------- reglas ----------
 
-def _periodo(plan: Plan, ahora: datetime) -> str:
-    # Las 2 de la prueba son en total, aunque los 7 días crucen de un mes a otro.
-    return "prueba" if plan.clave == "prueba" else mes_actual(ahora)
-
-
 class Planes:
     def __init__(self, almacen=None):
         self.almacen = almacen or AlmacenPlanes()
@@ -179,11 +176,6 @@ class Planes:
         s = replace(s, reglas_version=VERSION_REGLAS, reglas_aceptadas=ahora.isoformat())
         if activo and activo.clave == clave:
             s = replace(s, pendiente="")          # se queda con el que ya tiene
-        elif clave == "prueba":
-            if s.prueba_usada or activo:
-                raise PlanInvalido("La prueba gratis se usa una sola vez.")
-            s = replace(s, plan="prueba", vence=(ahora + timedelta(days=DIAS_PRUEBA)).isoformat(),
-                        prueba_usada=True, pendiente="")
         else:
             s = replace(s, pendiente=clave)       # el plan actual sigue hasta que se confirme el pago
         await self.almacen.guardar(s)
@@ -193,8 +185,8 @@ class Planes:
                       ahora: datetime | None = None) -> Suscripcion:
         """Pago confirmado. Repetir la misma operación no cambia nada."""
         ahora = ahora or datetime.now(LIMA)
-        if clave not in PLANES or clave == "prueba":
-            raise PlanInvalido("Solo se activan planes pagados.")
+        if clave not in PLANES:
+            raise PlanInvalido("Ese plan no existe.")
         if vence.tzinfo is None or vence <= ahora:
             raise PlanInvalido("La fecha de vencimiento debe ser futura y llevar zona horaria.")
         dueno = await self.almacen.dueno_del_pago(operacion)
@@ -202,7 +194,7 @@ class Planes:
             raise PlanInvalido("Esa operación ya se usó para otro cliente.")
         s = await self.almacen.leer(usuario_id)
         if dueno is None:
-            s = replace(s, plan=clave, vence=vence.isoformat(), pendiente="", prueba_usada=True)
+            s = replace(s, plan=clave, vence=vence.isoformat(), pendiente="")
             # Primero el plan: si falla lo segundo, el reintento lo repite igual y el cliente no pierde su pago.
             await self.almacen.guardar(s)
             await self.almacen.registrar_pago(operacion, usuario_id, clave, vence.isoformat())
@@ -218,14 +210,13 @@ class Planes:
         ahora = ahora or datetime.now(LIMA)
         s = await self.almacen.leer(usuario_id)
         plan = s.activo(ahora)
-        usadas = await self.almacen.usos(usuario_id, _periodo(plan, ahora)) if plan else 0
+        usadas = await self.almacen.usos(usuario_id, mes_actual(ahora)) if plan else 0
         tope = plan.troleadas if plan else 0
         return {
             "plan": plan.clave if plan else "",
             "vencido": bool(s.plan) and plan is None,
             "vence": s.vence if plan else "",
             "pendiente": s.pendiente,
-            "prueba_disponible": not s.prueba_usada,
             "troleadas_tope": tope,
             "troleadas_quedan": max(0, tope - usadas),
         }
@@ -237,22 +228,20 @@ class Planes:
             plan = (await self.almacen.leer(usuario_id)).activo(ahora)
             if plan is None:
                 return "colgar"
-            quedan = await self.almacen.usos(usuario_id, _periodo(plan, ahora)) < plan.troleadas
+            quedan = await self.almacen.usos(usuario_id, mes_actual(ahora)) < plan.troleadas
         except httpx.HTTPError as e:
             # Sin base de datos no se sabe el plan: grabados, que no gastan IA.
             logger.warning(f"Plan de {usuario_id} no disponible: {e}")
             return "grabado"
-        if plan.clave == "prueba":
-            return "grabado" if quedan else "colgar"
         return "ia" if quedan else "grabado"
 
     async def contar(self, usuario_id: str, tipo: str, ahora: datetime | None = None):
-        """Descuenta una troleada. Las grabadas solo cuentan en la prueba: en los pagados no tienen tope."""
+        """Descuenta una troleada. Las grabadas no tienen tope: solo cuentan las en vivo."""
         ahora = ahora or datetime.now(LIMA)
         try:
             plan = (await self.almacen.leer(usuario_id)).activo(ahora)
-            if plan and (tipo == "grabado") == (plan.clave == "prueba"):
-                await self.almacen.sumar(usuario_id, _periodo(plan, ahora))
+            if plan and tipo == "ia":
+                await self.almacen.sumar(usuario_id, mes_actual(ahora))
         except httpx.HTTPError as e:
             logger.error(f"No se descontó la troleada de {usuario_id}: {e}")
 

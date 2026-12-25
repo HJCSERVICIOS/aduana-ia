@@ -28,14 +28,14 @@ def gastar(p, n, ahora=HOY):
 
 def test_tarifario_aprobado():
     assert [(p.clave, p.precio, p.troleadas, p.audios_whatsapp) for p in PLANES.values()] == [
-        ("prueba", 0, 2, 0), ("basico", 19.90, 10, 0), ("plus", 29.90, 30, 10), ("full", 39.90, 60, 20)]
+        ("basico", 19.90, 10, 0), ("plus", 29.90, 30, 10), ("full", 39.90, 60, 20)]
     assert [p.clave for p in PLANES.values() if p.elige_numeros] == ["full"]
 
 
 def test_la_app_muestra_los_mismos_planes():
     kt = (Path(__file__).resolve().parents[2] / "android/app/src/main/java/pe/aduanaia/app/Planes.kt").read_text("utf-8")
     enapp = re.findall(r'Plan\("(\w+)", "([^"]+)", "([\d,]+)", (\d+)', kt)
-    assert enapp == [(p.clave, p.nombre, f"{p.precio:.2f}".replace(".", ",") if p.precio else "0", str(p.troleadas))
+    assert enapp == [(p.clave, p.nombre, f"{p.precio:.2f}".replace(".", ","), str(p.troleadas))
                      for p in PLANES.values()]
 
 
@@ -56,23 +56,18 @@ def test_elegir_un_plan_pagado_no_lo_enciende():
 def test_hay_que_aceptar_las_reglas():
     p = Planes()
     with pytest.raises(PlanInvalido):
-        corre(p.elegir("ana", "prueba", False, HOY))
+        corre(p.elegir("ana", "basico", False, HOY))
     assert corre(p.almacen.leer("ana")).reglas_aceptadas == ""
 
 
-def test_prueba_dos_grabadas_siete_dias_y_una_sola_vez():
+def test_no_hay_plan_gratis_y_los_datos_viejos_no_estorban():
     p = Planes()
-    corre(p.elegir("ana", "prueba", True, HOY))
-    assert corre(p.troleo("ana", HOY)) == "grabado"
-    gastar(p, 1)
-    enero = HOY + timedelta(days=5)      # cruza de mes: no se renuevan
-    assert corre(p.estado("ana", enero))["troleadas_quedan"] == 1
-    gastar(p, 1, enero)
-    assert corre(p.troleo("ana", enero)) == "colgar"
-    fin = HOY + timedelta(days=7)
-    assert corre(p.estado("ana", fin))["vencido"]
     with pytest.raises(PlanInvalido):
-        corre(p.elegir("ana", "prueba", True, fin))
+        corre(p.elegir("ana", "prueba", True, HOY))
+    p.almacen.datos["suscripciones"]["ana"] = {
+        "usuario_id": "ana", "plan": "prueba", "vence": FIN.isoformat(), "prueba_usada": True}
+    assert corre(p.troleo("ana", HOY)) == "colgar"
+    assert corre(p.estado("ana", HOY))["plan"] == ""
 
 
 @pytest.mark.parametrize("clave,tope", [("basico", 10), ("plus", 30), ("full", 60)])

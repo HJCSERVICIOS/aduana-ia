@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlanesTest {
-    private val nuevo = EstadoPlan("", false, "", "", true, 0, 0)
-    private val basico = EstadoPlan("basico", false, "2027-01-24T10:00:00-05:00", "", false, 10, 7)
+    private val nuevo = EstadoPlan("", false, "", "", 0, 0)
+    private val basico = EstadoPlan("basico", false, "2027-01-24T10:00:00-05:00", "", 10, 7)
     private val full = Planes.buscar("full")
 
     @Test fun `sin aceptar las reglas no se elige`() {
@@ -26,9 +26,8 @@ class PlanesTest {
         assertEquals("Quedarme con Básico", Planes.textoBoton(Planes.buscar("basico"), e))
     }
 
-    @Test fun `la prueba usada ya no se ofrece`() {
-        assertEquals(4, Planes.visibles(nuevo).size)
-        assertEquals(listOf("basico", "plus", "full"), Planes.visibles(basico).map { it.clave })
+    @Test fun `no hay plan gratis`() {
+        assertEquals(listOf("basico", "plus", "full"), Planes.TODOS.map { it.clave })
     }
 
     @Test fun `el resumen dice cuantas quedan y que falta pagar`() {
@@ -40,7 +39,7 @@ class PlanesTest {
         assertEquals("Todavía no tienes un plan.", Planes.resumen(nuevo))
     }
 
-    private val enPrueba = EstadoPlan("plus", false, "2027-01-31T10:00:00-05:00", "", false, 30, 30,
+    private val enPrueba = EstadoPlan("plus", false, "2027-01-31T10:00:00-05:00", "", 30, 30,
         activado = true, garantiaHasta = "2027-01-01T10:00:00-05:00")
 
     @Test fun `desafiliarse en la prueba devuelve todo`() {

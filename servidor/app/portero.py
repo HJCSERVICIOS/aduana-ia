@@ -8,8 +8,8 @@ Aquí está la decisión, para poder probarla:
 - "colgar":  nadie habla (robot o llamada muerta) o habla tarde, como el
              operador de un marcador predictivo. Es el 98 % de lo no deseado.
 - "ia":      habla una persona enseguida: atiende el bot (recepción o troleo).
-- "grabado": spam conocido y ya se gastaron las troleadas en vivo del plan (o es la
-             prueba gratis): lo atienden los abuelitos grabados, costo cero.
+- "grabado": spam conocido y ya se gastaron las troleadas en vivo del plan:
+             lo atienden los abuelitos grabados, costo cero.
 
 Cuántas troleadas tocan lo dice el plan de cada cliente (planes.py).
 """
