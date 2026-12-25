@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+
+import httpx
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -231,6 +233,14 @@ async def principal():
         ranuras += [bucle_ranura(100 + i, estado["libreta"], avisos, partial(atender_secretaria, hombre=True))
                     for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
+        from secretaria.whatsapp_meta import Puente, WhatsAppMeta
+        meta = WhatsAppMeta.desde_env()
+        interno = httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://interno",
+                                    headers={"x-token": config.api_token}, timeout=120.0)
+        estado["whatsapp"] = Puente(meta, estado["libreta"], interno)
+        avisos.oyentes.append(estado["whatsapp"].al_aviso)
+        logger.info("WhatsApp de la Secretaria: " + ("Meta conectado" if meta.activo else
+                                                     "SIN claves de Meta (los avisos no salen)"))
         logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
     await asyncio.gather(servidor.serve(), *ranuras)
 
