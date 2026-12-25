@@ -4,9 +4,9 @@ name: iPhone
 
 on:
   push:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "servidor/legal/**", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["ios/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "servidor/legal/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
