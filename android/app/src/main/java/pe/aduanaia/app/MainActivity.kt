@@ -47,6 +47,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPlan).setOnClickListener {
             startActivity(Intent(this, PlanesActivity::class.java))
         }
+        findViewById<Button>(R.id.btnActivar).setOnClickListener {
+            startActivity(Intent(this, ActivarActivity::class.java))
+        }
         // La app no crea cuentas: activar el filtro es el registro, y ahí se aceptan los términos.
         val casilla = findViewById<CheckBox>(R.id.aceptoLegal)
         Legal.enlazar(findViewById(R.id.textoLegal), casilla)
@@ -77,6 +80,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Activar o desafiliarse cambia estos datos desde otra pantalla.
+        findViewById<EditText>(R.id.numeroAduana).setText(ajustes.numeroAduana)
+        findViewById<EditText>(R.id.servidorUrl).setText(ajustes.servidorUrl)
+        findViewById<EditText>(R.id.servidorToken).setText(ajustes.servidorToken)
+        findViewById<CheckBox>(R.id.aceptoLegal).isChecked = ajustes.legalAceptado == Legal.VERSION
         refrescarEstado()
         refrescarPlan()
         findViewById<TextView>(R.id.registro).text =
@@ -116,6 +124,11 @@ class MainActivity : AppCompatActivity() {
         refrescarEstado()
 
         if (!enviar) return
+        if (ajustes.plan()?.activado == true) {
+            // La central todavía guarda un solo personaje para todos; lo del cliente queda en su teléfono.
+            aviso("Guardado en tu teléfono ✅")
+            return
+        }
         if (ajustes.servidorUrl.isEmpty() || ajustes.servidorToken.isEmpty()) {
             aviso("Guardado en el teléfono. Falta la dirección o el token del servidor.")
             return

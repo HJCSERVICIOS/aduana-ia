@@ -39,4 +39,27 @@ class PlanesTest {
         )
         assertEquals("Todavía no tienes un plan.", Planes.resumen(nuevo))
     }
+
+    private val enPrueba = EstadoPlan("plus", false, "2027-01-31T10:00:00-05:00", "", false, 30, 30,
+        activado = true, garantiaHasta = "2027-01-01T10:00:00-05:00")
+
+    @Test fun `desafiliarse en la prueba devuelve todo`() {
+        assertTrue(Planes.puedeDesafiliarse(enPrueba))
+        assertTrue(Planes.avisoDesafiliar(enPrueba).contains("te devolvemos todo"))
+        assertTrue(Planes.resumen(enPrueba).contains("Prueba con devolución hasta el 01/01/2027"))
+    }
+
+    @Test fun `despues de la prueba no hay devolucion y sigue hasta vencer`() {
+        val e = enPrueba.copy(garantiaHasta = "")
+        assertTrue(Planes.avisoDesafiliar(e).contains("no hay devolución"))
+        assertTrue(Planes.avisoDesafiliar(e).contains("31/01/2027"))
+    }
+
+    @Test fun `el boton solo sale a quien activo con codigo y sigue afiliado`() {
+        assertFalse(Planes.puedeDesafiliarse(null))
+        assertFalse(Planes.puedeDesafiliarse(enPrueba.copy(activado = false)))
+        assertFalse(Planes.puedeDesafiliarse(enPrueba.copy(renueva = false)))
+        assertEquals("Te desafiliaste. Te vamos a devolver S/ 29,90.",
+            Planes.resumen(enPrueba.copy(plan = "", devolucion = 29.9)))
+    }
 }

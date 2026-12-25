@@ -39,6 +39,13 @@
             android:layout_height="wrap_content"
             android:text="Ver planes" />
 
+        <Button
+            android:id="@+id/btnActivar"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activar con mi código" />
+
         <!-- 1. Activar -->
         <TextView style="@style/Titulo" android:text="1. Activar el filtro" />
 

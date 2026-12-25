@@ -89,6 +89,23 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 - Públicas en `/terminos` y `/privacidad` (rutas en el `Caddyfile`; si el proxy es de otro proyecto, agregarlas ahí). Esas direcciones van en Google Play.
 - La app pide aceptarlas al activar el filtro y al elegir plan, y las muestra siempre en la sección **Legal**. Si cambia un texto, subir la versión en `datos.json`, `VERSION_REGLAS` y `Legal.VERSION`: se pide aceptar de nuevo.
 
+## Venta en la calle: demo del vendedor, código de activación y 7 días de prueba
+
+```
+Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cliente yapea
+  └─ pago confirmado → se crea el código (ABCD-EFGH) → WhatsApp del cliente
+       └─ app: «Activar con mi código» → 7 días de prueba + 30 días pagados
+            ├─ se desafilia en los 7 días → se apaga y queda la devolución pendiente en /panel
+            └─ se desafilia después → sigue hasta que vence y no se renueva
+```
+
+- **Páginas:** `/vendedor` (código + clave de cada vendedor) y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
+- **El pago se confirma de dos formas:** a mano en `/panel` con el número de operación, o solo: el celular de cobro reenvía el aviso de Yape a `POST /ventas/yape/aviso` (`X-Token: YAPE_TOKEN`) y calza con el monto y los 3 números de seguridad que el vendedor escribió. Si hay duda, queda por confirmar a mano.
+- **Nadie mueve plata aquí:** la devolución se paga a mano y se marca con su número de operación.
+- **WhatsApp:** los mensajes salen como eventos a n8n (`aduana_codigo`, `aduana_renovada`, `aduana_devolucion`, `aduana_devuelto`, con `celular` y `texto`). Falta el flujo en n8n; mientras tanto el código se ve en `/panel`.
+- **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
+- **Antes de vender a clientes de verdad:** la central todavía es de un solo dueño. Sabe de quién es cada llamada y cuenta las troleadas de cada cliente, pero cuando deja pasar una llamada la transfiere siempre a `MOVIL_TITULAR`, y el personaje y las listas son los mismos para todos.
+
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.
 - Si el bot está caído, Asterisk manda la llamada directo a tu celular.

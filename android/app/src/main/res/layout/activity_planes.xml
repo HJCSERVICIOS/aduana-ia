@@ -86,6 +86,15 @@
             android:layout_marginTop="8dp" />
 
         <Button
+            android:id="@+id/btnDesafiliar"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Desafiliarme"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btnVolver"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"

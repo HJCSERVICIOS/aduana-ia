@@ -74,6 +74,14 @@ class Config:
     # Clave SOLO para confirmar pagos (/plan/activar). Nunca va en la app. Vacía = nadie activa.
     planes_token: str = os.getenv("PLANES_TOKEN", "")
 
+    # Venta con vendedores (ventas.py). Sin Supabase se guarda en este archivo.
+    ventas_guardado: str = os.getenv("VENTAS_GUARDADO", "datos/ventas.json")
+    aduana_yape_numero: str = os.getenv("ADUANA_YAPE_NUMERO", "")     # a dónde yapea el cliente
+    aduana_yape_titular: str = os.getenv("ADUANA_YAPE_TITULAR", "")
+    aduana_app_url: str = os.getenv("ADUANA_APP_URL", "")             # enlace de descarga de la app
+    # Número de la Aduana al que el cliente desvía sus llamadas; la app lo recibe al activarse.
+    numero_aduana: str = os.getenv("NUMERO_ADUANA", "")
+
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre

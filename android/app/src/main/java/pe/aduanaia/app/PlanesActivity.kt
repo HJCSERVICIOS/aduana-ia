@@ -1,5 +1,7 @@
 package pe.aduanaia.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -9,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
 
 /** El cliente elige su plan. Los pagados quedan «por pagar»: el cobro todavía no está en la app. */
@@ -35,10 +38,11 @@ class PlanesActivity : AppCompatActivity() {
         Legal.enlazar(findViewById(R.id.textoLegal), findViewById(R.id.aceptoLegal))
         findViewById<CheckBox>(R.id.aceptoLegal).setOnCheckedChangeListener { _, _ -> pintarBoton() }
         findViewById<Button>(R.id.btnElegir).setOnClickListener { elegir() }
+        findViewById<Button>(R.id.btnDesafiliar).setOnClickListener { preguntarDesafiliar() }
         findViewById<Button>(R.id.btnVolver).setOnClickListener { finish() }
         pintar()
 
-        if (central.conectada) conCentral { central.plan() }
+        if (central.conectada) conCentral({ central.plan() })
         else mensaje("Para elegir, primero conecta la app con la central (dirección y token, en la pantalla principal).")
     }
 
@@ -51,16 +55,42 @@ class PlanesActivity : AppCompatActivity() {
         val plan = Planes.buscar(elegido) ?: return
         enviando = true
         pintarBoton()
-        conCentral { central.elegir(plan.clave) }
+        conCentral({ central.elegir(plan.clave) })
     }
 
-    private fun conCentral(pedido: () -> EstadoPlan) {
+    private fun preguntarDesafiliar() {
+        val e = estado ?: return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("¿Desafiliarte de Aduana?")
+            .setMessage(Planes.avisoDesafiliar(e))
+            .setNegativeButton("Me quedo", null)
+            .setPositiveButton("Desafiliarme") { _, _ ->
+                findViewById<Button>(R.id.btnDesafiliar).isEnabled = false
+                conCentral({ central.desafiliar() }) { if (it.plan.isEmpty()) despedir() }
+            }
+            .show()
+    }
+
+    /** Ya no hay quien conteste: las llamadas vuelven a sonar y se quita el desvío de la operadora. */
+    private fun despedir() {
+        ajustes.numeroAduana = ""
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Falta un paso: quita los desvíos")
+            .setMessage("Se abre el marcador con el código listo. Presiona llamar, así tus llamadas dejan de ir a la Aduana.")
+            .setCancelable(false)
+            .setPositiveButton("Quitar los desvíos") { _, _ ->
+                startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(Filtro.CODIGO_QUITAR_DESVIOS))))
+            }
+            .show()
+    }
+
+    private fun conCentral(pedido: () -> EstadoPlan, alLograr: (EstadoPlan) -> Unit = {}) {
         thread {
             val resultado = runCatching(pedido)
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 enviando = false
-                resultado.onSuccess { estado = it; mensaje("") }
+                resultado.onSuccess { estado = it; mensaje(""); alLograr(it) }
                     .onFailure { mensaje(it.message ?: "Algo falló. Inténtalo otra vez.") }
                 pintar()
             }
@@ -90,6 +120,10 @@ class PlanesActivity : AppCompatActivity() {
             vista.strokeWidth = ((if (vista.isChecked) 3 else 1) * resources.displayMetrics.density).toInt()
             vista.setOnClickListener { elegido = plan.clave; pintar() }
             lista.addView(vista)
+        }
+        findViewById<Button>(R.id.btnDesafiliar).apply {
+            visibility = if (Planes.puedeDesafiliarse(estado)) View.VISIBLE else View.GONE
+            isEnabled = true
         }
         pintarBoton()
     }

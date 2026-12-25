@@ -208,6 +208,11 @@ class Planes:
             await self.almacen.registrar_pago(operacion, usuario_id, clave, vence.isoformat())
         return s
 
+    async def apagar(self, usuario_id: str):
+        """Se desafilió con devolución: queda sin plan desde este momento."""
+        s = await self.almacen.leer(usuario_id)
+        await self.almacen.guardar(replace(s, plan="", vence="", pendiente=""))
+
     async def estado(self, usuario_id: str, ahora: datetime | None = None) -> dict:
         """Lo que muestra la app en «Mi plan»."""
         ahora = ahora or datetime.now(LIMA)

@@ -3,7 +3,7 @@
 {$DOMINIO_API} {
 	encode gzip
 	# Solo las rutas que usan la app y n8n.
-	@api path /salud /decision/* /ajustes /rechazo /plan
+	@api path /salud /decision/* /ajustes /rechazo /plan /plan/desafiliar /activar /vendedor /vendedor/* /panel /ventas /ventas/*
 	# Revisión humana (escuchar y aprobar audios): servicio post-llamada
 	handle /revision/* {
 		reverse_proxy 127.0.0.1:8090

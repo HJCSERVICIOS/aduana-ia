@@ -22,6 +22,11 @@ data class EstadoPlan(
     val pruebaDisponible: Boolean,
     val tope: Int,
     val quedan: Int,
+    // Solo si la app se activó con un código de compra
+    val activado: Boolean = false,
+    val garantiaHasta: String = "",   // ISO mientras corren los 7 días con devolución
+    val renueva: Boolean = true,
+    val devolucion: Double = 0.0,     // soles que Aduana todavía le debe
 )
 
 object Planes {
@@ -73,8 +78,20 @@ object Planes {
         return p.clave != e?.plan || e.pendiente.isNotEmpty()
     }
 
+    /** Se puede desafiliar quien activó con código y no lo ha hecho ya. */
+    fun puedeDesafiliarse(e: EstadoPlan?): Boolean = e != null && e.activado && e.renueva && e.plan.isNotEmpty()
+
+    /** Lo que se le explica antes de confirmar. */
+    fun avisoDesafiliar(e: EstadoPlan): String =
+        if (e.garantiaHasta.isNotEmpty())
+            "Estás en tus 7 días de prueba (hasta el ${fecha(e.garantiaHasta)}). Aduana se apaga ahora y te devolvemos todo lo que pagaste."
+        else
+            "Tus 7 días de prueba ya pasaron, así que no hay devolución. Aduana sigue funcionando hasta el ${fecha(e.vence)} y después no se renueva."
+
     /** Lo que se lee en «Mi plan». `null` = la central todavía no respondió nunca. */
     fun resumen(e: EstadoPlan?): String {
+        if (e != null && e.devolucion > 0 && e.plan.isEmpty())
+            return "Te desafiliaste. Te vamos a devolver S/ ${"%.2f".format(e.devolucion).replace('.', ',')}."
         if (e == null) return "Elige cuántas troleadas quieres al mes."
         val plan = buscar(e.plan)
         val lineas = mutableListOf<String>()
@@ -83,6 +100,8 @@ object Planes {
                 lineas += "${plan.nombre} · hasta el ${fecha(e.vence)}"
                 lineas += "Te quedan ${e.quedan} de ${e.tope} troleadas" +
                     if (plan.clave == "prueba") "" else " este mes"
+                if (e.garantiaHasta.isNotEmpty()) lineas += "Prueba con devolución hasta el ${fecha(e.garantiaHasta)}"
+                if (!e.renueva) lineas += "No se renueva: te desafiliaste."
             }
             e.vencido -> lineas += "Tu plan venció. Elige uno para que los abuelitos vuelvan a contestar."
             e.pendiente.isEmpty() -> lineas += "Todavía no tienes un plan."

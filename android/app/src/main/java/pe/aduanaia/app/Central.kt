@@ -13,14 +13,34 @@ class Central(private val ajustes: Ajustes) {
     val conectada: Boolean
         get() = Filtro.urlServidorValida(ajustes.servidorUrl) && ajustes.servidorToken.isNotEmpty()
 
-    fun plan(): EstadoPlan = pedir(null)
+    fun plan(): EstadoPlan = pedir("/plan", null)
 
     fun elegir(clave: String): EstadoPlan =
-        pedir(JSONObject().put("plan", clave).put("acepta_reglas", true))
+        pedir("/plan", JSONObject().put("plan", clave).put("acepta_reglas", true))
 
-    private fun pedir(cuerpo: JSONObject?): EstadoPlan {
+    fun desafiliar(): EstadoPlan = pedir("/plan/desafiliar", JSONObject())
+
+    /** Cambia el código de compra por la llave de este teléfono y deja la app conectada. */
+    fun activar(celular: String, codigo: String): EstadoPlan {
+        val r = JSONObject(enviar(ajustes.servidorUrl.ifEmpty { SERVIDOR }, "/activar",
+            JSONObject().put("celular", celular).put("codigo", codigo)))
+        if (ajustes.servidorUrl.isEmpty()) ajustes.servidorUrl = SERVIDOR
+        ajustes.servidorToken = r.getString("token")
+        r.optString("numero_aduana").let { if (it.isNotEmpty()) ajustes.numeroAduana = it }
+        val plan = r.getJSONObject("plan").toString()
+        ajustes.planGuardado = plan
+        return leer(plan)
+    }
+
+    private fun pedir(ruta: String, cuerpo: JSONObject?): EstadoPlan {
+        val texto = enviar(ajustes.servidorUrl, ruta, cuerpo)
+        ajustes.planGuardado = texto
+        return leer(texto)
+    }
+
+    private fun enviar(servidor: String, ruta: String, cuerpo: JSONObject?): String {
         val (codigo, texto) = try {
-            val c = URL("${ajustes.servidorUrl}/plan").openConnection() as HttpURLConnection
+            val c = URL("$servidor$ruta").openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = 8000
                 c.readTimeout = 8000
@@ -40,13 +60,16 @@ class Central(private val ajustes: Ajustes) {
         } catch (e: Exception) {
             throw Falla("No se pudo conectar con la central. Revisa tu internet.")
         }
-        if (codigo == 400) throw Falla(JSONObject(texto).optString("detail"))
-        if (codigo !in 200..299) throw Falla("La central respondió $codigo.")
-        ajustes.planGuardado = texto
-        return leer(texto)
+        if (codigo !in 200..299) {
+            val detalle = runCatching { JSONObject(texto).get("detail") as? String }.getOrNull()
+            throw Falla(detalle ?: "La central respondió $codigo.")
+        }
+        return texto
     }
 
     companion object {
+        const val SERVIDOR = "https://aduana.paenchanchar.com"
+
         fun leer(texto: String): EstadoPlan = JSONObject(texto).let {
             EstadoPlan(
                 plan = it.getString("plan"),
@@ -56,6 +79,10 @@ class Central(private val ajustes: Ajustes) {
                 pruebaDisponible = it.getBoolean("prueba_disponible"),
                 tope = it.getInt("troleadas_tope"),
                 quedan = it.getInt("troleadas_quedan"),
+                activado = it.optBoolean("activado"),
+                garantiaHasta = it.optString("garantia_hasta"),
+                renueva = it.optBoolean("renueva", true),
+                devolucion = it.optDouble("devolucion", 0.0),
             )
         }
     }

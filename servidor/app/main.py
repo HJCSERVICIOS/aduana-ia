@@ -29,6 +29,8 @@ from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
 from .planes import PlanInvalido, crear_almacen_planes, planes
 from .portero import Medicion, armar_escena, decidir, para_playback
+from .ventas import VentaInvalida, crear_almacen_ventas, ventas
+from .ventas_api import al_fallar, crear_router as router_ventas
 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
@@ -55,6 +57,18 @@ def _autorizar(token: str | None):
     esperado = config.api_token
     if not esperado or not token or not hmac.compare_digest(token, esperado):
         raise HTTPException(status_code=401, detail="Token inválido")
+
+
+async def _cliente(token: str | None) -> dict | None:
+    """La cuenta del cliente si el token salió de su código de activación; None si es el de la central."""
+    cuenta = await ventas.cuenta_de(token or "")
+    if cuenta is None:
+        _autorizar(token)
+    return cuenta
+
+
+async def _estado_plan(cuenta: dict | None) -> dict:
+    return await rutas_ventas.ver_cliente(cuenta) if cuenta else await planes.estado(config.titular_id)
 
 
 def _legal(clave: str, ext: str) -> FileResponse:
@@ -130,11 +144,10 @@ async def decision(llamada_id: str, cuerpo: Decision, x_token: str | None = Head
 @api.post("/rechazo")
 async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     """Plan B: la app avisa "rechacé este número". La hora la pone el servidor."""
-    _autorizar(x_token)
+    cuenta = await _cliente(x_token)
     if len(cuerpo.numero) > 30:
         raise HTTPException(status_code=400, detail="numero demasiado largo")
-    # MVP: un solo usuario por token. Con varios usuarios, el token identifica a cada uno.
-    correlador.registrar_rechazo(config.titular_id, cuerpo.numero)
+    correlador.registrar_rechazo(cuenta["usuario_id"] if cuenta else config.titular_id, cuerpo.numero)
     return {"ok": True}
 
 
@@ -230,19 +243,18 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
 
 @api.get("/plan")
 async def ver_plan(x_token: str | None = Header(default=None)):
-    _autorizar(x_token)
-    return await planes.estado(config.titular_id)
+    return await _estado_plan(await _cliente(x_token))
 
 
 @api.post("/plan")
 async def elegir_plan(cuerpo: EleccionPlan, x_token: str | None = Header(default=None)):
     """La app elige. Un plan pagado queda pendiente: aquí nunca se enciende."""
-    _autorizar(x_token)
+    cuenta = await _cliente(x_token)
     try:
-        await planes.elegir(config.titular_id, cuerpo.plan, cuerpo.acepta_reglas)
+        await planes.elegir(cuenta["usuario_id"] if cuenta else config.titular_id, cuerpo.plan, cuerpo.acepta_reglas)
     except PlanInvalido as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return await planes.estado(config.titular_id)
+    return await _estado_plan(cuenta)
 
 
 @api.post("/plan/activar")
@@ -260,6 +272,9 @@ async def activar_plan(cuerpo: PagoConfirmado, x_token_planes: str | None = Head
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
 api.include_router(router_app(estado))
+rutas_ventas = router_ventas(estado)
+api.include_router(rutas_ventas)
+api.add_exception_handler(VentaInvalida, al_fallar)
 
 
 async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una_llamada):
@@ -281,6 +296,8 @@ async def principal():
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     estado["almacen"] = almacen
     planes.almacen = crear_almacen_planes(config.supabase_url, config.supabase_key, config.planes_guardado)
+    ventas.almacen = crear_almacen_ventas(config.supabase_url, config.supabase_key, config.ventas_guardado)
+    correlador.telefonos.update(await ventas.telefonos())
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook)
