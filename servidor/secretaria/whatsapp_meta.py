@@ -39,23 +39,65 @@ MAX_PIE = 1024
 MAX_PARAMETRO = 1000   # Meta corta las variables de plantilla largas
 
 
-# Plantillas que hay que aprobar en Meta (todas con UNA variable {{1}} en medio del texto; Meta no deja una
-# variable al inicio ni al final). Héctor 25-dic: primero bienvenida, resumen y cobro.
-PLANTILLAS = {
-    "secretaria_bienvenida": ("SECRETARIA_WA_PLANTILLA_BIENVENIDA", "secretaria_bienvenida"),
-    "secretaria_resumen_diario": ("SECRETARIA_WA_PLANTILLA_RESUMEN", "secretaria_resumen"),
-    "secretaria_cobro": ("SECRETARIA_WA_PLANTILLA_COBRO", "secretaria_cobro"),
-    "secretaria_fin_prueba": ("SECRETARIA_WA_PLANTILLA_COBRO", "secretaria_cobro"),
-}
+# Plantillas de Meta: nombres y variables EXACTOS del archivo que envía el hilo de Meta
+# (/mnt/project-files/aduana-ia/plantillas-meta/plantillas_secretaria_vip.json, 25-dic).
+#   secretaria_bienvenida: cabecera imagen; {{1}} trato y nombre, {{2}} activa hasta; botón «Configurar»
+#   secretaria_resumen:    {{1}} trato y nombre, {{2}} día, {{3}} llamadas atendidas, {{4}} recados pendientes,
+#                          {{5}} citas de mañana; botón «Ver detalle»
+#   secretaria_cobro:      cabecera imagen; {{1}} trato y nombre, {{2}} plan, {{3}} vence el, {{4}} monto (79.90)
+#   secretaria_aviso:      {{1}} trato y nombre, {{2}} el aviso (todo lo demás y el cobro ya vencido) — por aprobar
+#   secretaria_recado:     {{1}} de parte de quién, {{2}} el mensaje (a quien llamó) — por aprobar
+P_BIENVENIDA = os.getenv("SECRETARIA_WA_PLANTILLA_BIENVENIDA", "secretaria_bienvenida")
+P_RESUMEN = os.getenv("SECRETARIA_WA_PLANTILLA_RESUMEN", "secretaria_resumen")
+P_COBRO = os.getenv("SECRETARIA_WA_PLANTILLA_COBRO", "secretaria_cobro")
+_MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre")
+# Botones de las plantillas → lo que equivale escribir
+BOTONES_PLANTILLA = {"ver detalle": "resumen del día", "configurar": "configurar"}
+_DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
-def plantilla_de(evento: str, rol: str, general: str, tercero: str) -> str:
-    if rol == "tercero":
-        return tercero
-    if evento in PLANTILLAS:
-        var, defecto = PLANTILLAS[evento]
-        return os.getenv(var, defecto)
-    return general
+def _monto(x: float) -> str:
+    return f"{x:.2f}"   # la plantilla ya dice «S/ » y el ejemplo aprobado es 79.90
+
+
+async def variables_plantilla(e, ficha, libreta, ahora: datetime) -> tuple[str, list[str], str]:
+    """(nombre de plantilla, variables, imagen de cabecera) para un envío fuera de la ventana de 24 h."""
+    from datetime import date, timedelta
+    from . import cobro
+    from .modelos import PLAN_POR_DEFECTO, PLANES
+    if e.rol == "tercero":
+        quien = (ficha.profesional or ficha.nombre) if ficha else "su profesional"
+        return "", [quien, e.texto], ""
+    trato = cobro.trato_tarjeta(ficha) if ficha else "estimado cliente"
+    if ficha and e.evento == "secretaria_bienvenida":
+        fin = cobro.fin_prueba(ficha)
+        if not fin and ficha.pagado_hasta:
+            try:
+                fin = date.fromisoformat(ficha.pagado_hasta)
+            except ValueError:
+                fin = None
+        return P_BIENVENIDA, [trato, fin.strftime("%d/%m/%Y") if fin else "-"], e.imagen
+    if ficha and e.evento == "secretaria_resumen_diario" and libreta is not None:
+        hoy = ahora.date()
+        llamadas = await libreta.llamadas_del_dia(ficha.cliente_id, hoy)
+        recados = await libreta.recados(ficha.cliente_id)
+        manana = datetime.combine(hoy + timedelta(days=1), datetime.min.time(), ahora.tzinfo)
+        citas = await libreta.citas_entre(ficha.cliente_id, manana, manana + timedelta(days=1))
+        dia = f"{_DIAS[hoy.weekday()]} {hoy.day} de {_MESES[hoy.month - 1]}"
+        return P_RESUMEN, [trato, dia, str(len(llamadas)), str(len(recados)), str(len(citas))], ""
+    if ficha and e.evento in ("secretaria_cobro", "secretaria_fin_prueba"):
+        plan = ficha.plan if not PLANES.get(ficha.plan, {}).get("prueba") else PLAN_POR_DEFECTO
+        p = PLANES.get(plan, {})
+        try:
+            vence = date.fromisoformat(e.datos.get("vence") or ficha.pagado_hasta)
+        except (TypeError, ValueError):
+            vence = cobro.fin_prueba(ficha)
+        if vence and vence >= ahora.date():
+            return P_COBRO, [trato, "mensual", vence.strftime("%d/%m/%Y"),
+                             _monto(float(e.datos.get("monto") or p.get("precio", 0)))], e.imagen
+        # ya venció: sv_cobro dice «vence el», así que va como aviso general
+    return "", [trato, e.texto], ""
 
 
 def a_wa(numero: str) -> str:
@@ -142,10 +184,16 @@ class WhatsAppMeta:
 
     # ---------------- salida ----------------
 
-    def _plantilla(self, nombre: str, texto: str) -> dict:
-        return {"type": "template", "template": {
-            "name": nombre, "language": {"code": self.idioma},
-            "components": [{"type": "body", "parameters": [{"type": "text", "text": plano(texto)}]}]}}
+    async def _plantilla(self, nombre: str, variables: list, cabecera: str = "", bajar_ruta=None) -> dict:
+        componentes = []
+        if cabecera and bajar_ruta:
+            contenido = await bajar_ruta(cabecera)
+            media = await self.subir(contenido, "image/png", "imagen.png") if contenido else ""
+            if media:
+                componentes.append({"type": "header", "parameters": [{"type": "image", "image": {"id": media}}]})
+        componentes.append({"type": "body", "parameters": [{"type": "text", "text": plano(str(v))} for v in variables]})
+        return {"type": "template", "template": {"name": nombre, "language": {"code": self.idioma},
+                                                 "components": componentes}}
 
     async def entregar(self, e: salida.Envio, ventana: bool, bajar_ruta=None) -> int:
         """Manda un envío. Devuelve cuántos mensajes salieron bien."""
@@ -153,8 +201,9 @@ class WhatsAppMeta:
             logger.warning(f"WhatsApp: {e.evento} sin número de destino ({e.rol}); no se manda")
             return 0
         if e.plantilla or not ventana:
-            nombre = plantilla_de(e.evento, e.rol, self.plantilla, self.plantilla_tercero)
-            return int(await self.mandar(e.para, self._plantilla(nombre, e.texto)))
+            nombre, variables, cabecera = e.datos.get("_plantilla") or ("", [e.texto], "")
+            nombre = nombre or (self.plantilla_tercero if e.rol == "tercero" else self.plantilla)
+            return int(await self.mandar(e.para, await self._plantilla(nombre, variables, cabecera, bajar_ruta)))
         ok = 0
         texto = (e.texto or "")[:MAX_TEXTO]
         botones = [str(b) for b in e.botones][:3]
@@ -229,6 +278,8 @@ class Puente:
                 e.datos = {**e.datos, "_voz_piper": asistente.voz_piper(ficha)}
             ventana = (e.rol == "jefe" and ficha is not None and ventana_abierta(ficha, ahora)) or (
                 e.rol in ("jefe", "vendedor") and self._escribio_hoy(e.para, ahora))
+            if e.plantilla or not ventana:
+                e.datos = {**e.datos, "_plantilla": await variables_plantilla(e, ficha, self.libreta, ahora)}
             await self.meta.entregar(e, ventana, self.bajar_ruta)
 
     # ---------------- entrada ----------------
@@ -289,8 +340,9 @@ class Puente:
         elif tipo == "interactive":
             i = m.get("interactive", {})
             texto = (i.get("button_reply") or i.get("list_reply") or {}).get("title", "")
-        elif tipo == "button":   # botón de una plantilla
+        elif tipo == "button":   # botón de una plantilla («Ver detalle», «Configurar»)
             texto = m.get("button", {}).get("text", "")
+            texto = BOTONES_PLANTILLA.get(texto.strip().lower(), texto)
         r = None
         if tipo == "audio" and rol == "jefe":
             audio, mime = await self.meta.bajar(m["audio"]["id"])
