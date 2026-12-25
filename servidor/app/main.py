@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -31,7 +32,7 @@ MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
 from .planes import PlanInvalido, crear_almacen_planes, planes
-from .portero import Medicion, armar_escena, decidir, para_playback
+from .portero import Medicion, armar_escena_grabada, decidir, para_playback
 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
@@ -161,6 +162,20 @@ async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     return {"ok": True}
 
 
+@api.get("/saludo", response_class=PlainTextResponse)
+async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = ""):
+    """Qué suena al contestar: "alo" (abuelito) o "silencio" si el dueño del número tiene
+    solo Secretaria VIP (ahí no debe oírse a los abuelitos; el portero escucha callado)."""
+    _solo_local(req)
+    if estado.get("libreta") is None:
+        return "alo"
+    sus = await correlador.resolver(normalizar(numero), diversion, history)
+    ficha = await estado["libreta"].ficha(sus.usuario_id or config.titular_id)
+    if ficha and ficha.tiene("secretaria") and not ficha.tiene("aduana"):
+        return "silencio"
+    return "alo"
+
+
 async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str):
     """Qué toca hacer con la llamada. Solo consulta: no descuenta ni avisa nada."""
     sus = await correlador.resolver(numero, diversion, history)
@@ -223,7 +238,7 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
 async def escena(req: Request, tema: str = ""):
     """Lista de audios de los abuelitos para Playback()."""
     _solo_local(req)
-    return para_playback(armar_escena(tema))
+    return para_playback(armar_escena_grabada())
 
 
 @api.get("/ajustes")
@@ -300,6 +315,9 @@ async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una
     while True:
         try:
             await atender(config, almacen, avisos, ranura)
+            # Que el des-registro SIP de la ranura que terminó llegue ANTES que el registro de
+            # la nueva (si no, Asterisk borra el contacto recién registrado y no contesta nadie).
+            await asyncio.sleep(2)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -337,9 +355,13 @@ async def principal():
     estado["avisos"] = avisos
     servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
+    if config.abuelos_ranuras > 0:
+        from .abuelos import atender_una_llamada as atender_abuelos
+        ranuras += [bucle_ranura(200 + i, almacen, avisos, atender_abuelos) for i in range(config.abuelos_ranuras)]
     if config.secretaria_ranuras > 0:
         from secretaria.llamada import atender_una_llamada as atender_secretaria
-        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas)
+        estado["libreta"] = crear_libreta(config.supabase_url, config.supabase_key, config.secretaria_fichas,
+                                             config.secretaria_guardado)
         ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
                     for i in range(config.secretaria_ranuras)]
         # Ranuras con voz de hombre para quienes eligieron «secretario» (Héctor 23:41)
@@ -347,6 +369,15 @@ async def principal():
         ranuras += [bucle_ranura(100 + i, estado["libreta"], avisos, partial(atender_secretaria, hombre=True))
                     for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
+        from secretaria.whatsapp_meta import Puente, WhatsAppMeta
+        meta = WhatsAppMeta.desde_env()
+        interno = httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://interno",
+                                    headers={"x-token": config.api_token}, timeout=120.0)
+        from secretaria.marcador import Marcador
+        estado["whatsapp"] = Puente(meta, estado["libreta"], interno, central=Marcador(estado["libreta"]).marcar)
+        avisos.oyentes.append(estado["whatsapp"].al_aviso)
+        logger.info("WhatsApp de la Secretaria: " + ("Meta conectado" if meta.activo else
+                                                     "SIN claves de Meta (los avisos no salen)"))
         logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
     await asyncio.gather(servidor.serve(), limpiar_grabaciones(almacen), *ranuras)
 

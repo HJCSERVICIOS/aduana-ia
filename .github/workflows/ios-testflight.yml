@@ -1,0 +1,85 @@
+# Firma las apps y las sube a TestFlight. Se corre a mano (Actions → iPhone a TestFlight → Run).
+# Requiere la cuenta Apple Developer pagada y estos secretos en GitHub (los pega Héctor, nunca por chat):
+#   APPLE_EQUIPO        Team ID (10 letras/números, en developer.apple.com → Membership)
+#   ASC_ISSUER_ID       App Store Connect → Usuarios y acceso → Integraciones → Issuer ID
+#   ASC_KEY_ID          id de la llave (rol Admin)
+#   ASC_KEY_P8          contenido completo del archivo .p8
+name: iPhone a TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Qué app subir"
+        type: choice
+        options: [AduanaIA, SecretariaVIP]
+
+permissions:
+  contents: read
+
+jobs:
+  subir:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      ESQUEMA: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar que estén los secretos
+        env:
+          EQ: ${{ secrets.APPLE_EQUIPO }}
+          IS: ${{ secrets.ASC_ISSUER_ID }}
+          KI: ${{ secrets.ASC_KEY_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for v in EQ IS KI P8; do [ -n "${!v}" ] || { echo "Falta un secreto de Apple en GitHub"; exit 1; }; done
+      - name: Llave de App Store Connect (solo en esta Mac, se borra al terminar)
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s' "$P8" > "$RUNNER_TEMP/asc/llave.p8"
+          chmod 600 "$RUNNER_TEMP/asc/llave.p8"
+      - name: Generar el proyecto
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Archivar firmado (firma automática en la nube de Apple)
+        env:
+          EQ: ${{ secrets.APPLE_EQUIPO }}
+          IS: ${{ secrets.ASC_ISSUER_ID }}
+          KI: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          xcodebuild archive -project AppsIPhone.xcodeproj -scheme "$ESQUEMA" \
+            -destination "generic/platform=iOS" -archivePath "build/$ESQUEMA.xcarchive" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" DEVELOPMENT_TEAM="$EQ" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/llave.p8" \
+            -authenticationKeyID "$KI" -authenticationKeyIssuerID "$IS"
+      - name: Subir a TestFlight
+        env:
+          EQ: ${{ secrets.APPLE_EQUIPO }}
+          IS: ${{ secrets.ASC_ISSUER_ID }}
+          KI: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          cat > build/exportar.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$EQ</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "build/$ESQUEMA.xcarchive" \
+            -exportOptionsPlist build/exportar.plist -exportPath build/exportado \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/llave.p8" \
+            -authenticationKeyID "$KI" -authenticationKeyIssuerID "$IS"
+      - name: Borrar la llave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
