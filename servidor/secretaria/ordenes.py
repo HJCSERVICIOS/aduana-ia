@@ -74,6 +74,15 @@ def es_pase_directo_por_nombre(ficha: Ficha, nombre: str) -> dict | None:
 
 # ---------- aplicar ----------
 
+def _misma_persona(guardado: str, dicho: str) -> bool:
+    """«María Ramos (hija)» y «Juan Ramos (hijo)» son dos personas (20-dic: el 2.º borraba al 1.º).
+    Con nombre completo tiene que calzar entero; con una sola palabra («Ernesto») basta esa."""
+    from .libreta import mismo_nombre_completo, nombre_completo
+    if nombre_completo(dicho) and nombre_completo(guardado):
+        return mismo_nombre_completo(dicho, guardado) or mismo_nombre_completo(guardado, dicho)
+    return mismo_nombre(guardado, dicho)
+
+
 def _fecha(o: Orden, hoy: date) -> date | None:
     try:
         f = date.fromisoformat(o.fecha)
@@ -167,13 +176,13 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
                 f" (la espera {agenda.a_las(datetime.combine(f, time.fromisoformat(hora)))})" if hora else "")
                 + ", le paso la llamada.")
         elif o.tipo == "pase_directo" and o.nombre:
-            ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
+            ficha.pase_directo = [p for p in ficha.pase_directo if not _misma_persona(p.get("nombre", ""), o.nombre)]
             ficha.pase_directo.append({"nombre": o.nombre, "numero": numero})
             cambio_ficha = True
             hechas.append(f"Cuando llame {o.nombre}, le paso la llamada directo" +
                           ("." if numero else ". Mándame su contacto para reconocer su número."))
         elif o.tipo == "quitar_pase_directo" and o.nombre:
-            ficha.pase_directo = [p for p in ficha.pase_directo if not mismo_nombre(p.get("nombre", ""), o.nombre)]
+            ficha.pase_directo = [p for p in ficha.pase_directo if not _misma_persona(p.get("nombre", ""), o.nombre)]
             cambio_ficha = True
             hechas.append(f"{o.nombre} ya no pasa directo: lo atiendo yo.")
         elif o.tipo == "contacto" and o.nombre and numero:
@@ -184,6 +193,9 @@ async def aplicar(libreta, ficha: Ficha, ordenes: list[Orden], ahora: datetime |
             cambio_ficha = True
             hechas.append(f"Guardé a {o.nombre}: {numero}.")
         elif o.tipo == "trato" and (o.texto or o.nombre):
+            primer = (ficha.nombre.split() or [""])[0].lower()
+            if o.texto and (o.texto.lower().strip(" .") in (primer, "mi nombre", "por mi nombre", "su nombre")):
+                o.texto = "nombre"     # «llámame por mi nombre»: Gemini a veces devuelve el nombre mismo
             try:
                 nuevo = tratamiento.aplicar(ficha, tratamiento=o.texto or None, nombre=o.nombre or None)
             except ValueError as e:
