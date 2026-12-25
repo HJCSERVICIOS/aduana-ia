@@ -100,6 +100,7 @@ class LibretaMemoria:
         self.llamadas: list[LlamadaDia] = []
         self.vendedores: dict = {}
         self.bajas: set[str] = set()   # DNI de cuentas borradas (en la base, solo su huella)
+        self.devoluciones_baja: dict[str, dict] = {}
         self.yapeos: list = []
         self.cobros: list = []
         self.movimientos: list = []
@@ -126,7 +127,8 @@ class LibretaMemoria:
         import os
         tmp = self.guardar_en + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
+            # 0600: aquí van datos de clientes sin cifrar (solo ensayos; con clientes de verdad se usa la base)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
                 json.dump([asdict(x) for x in self.fichas.values()], f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.guardar_en)
         except OSError as e:
@@ -276,6 +278,17 @@ class LibretaMemoria:
         self.movimientos += movimientos
         return True
 
+    async def registrar_movimientos(self, movimientos: list):
+        for m in movimientos:
+            m.id = m.id or uuid.uuid4().hex[:10]
+        self.movimientos += movimientos
+
+    async def anular_comisiones(self, cliente_id: str) -> int:
+        """Se le devolvió el dinero al cliente: se borran las comisiones de esa venta aún no pagadas."""
+        antes = len(self.movimientos)
+        self.movimientos = [m for m in self.movimientos if m.cliente_id != cliente_id or m.pagada]
+        return antes - len(self.movimientos)
+
     async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
         from .comisiones import por_pagar
         listos = por_pagar([m for m in self.movimientos if m.codigo == codigo], hoy)
@@ -341,6 +354,10 @@ class LibretaMemoria:
         if not f:
             return False
         baja = "baja-" + uuid.uuid4().hex
+        from .activacion import devolucion_pendiente
+        if monto := devolucion_pendiente(f):
+            self.devoluciones_baja[baja] = {"cliente_id": baja, "nombre": "(borró su cuenta)", "celular": f.movil,
+                                            "monto": monto, "desde": f.desafiliacion.get("fecha", ""), "motivo": ""}
         if f.dni:
             self.bajas.add(f.dni)
         self._recados = {k: r for k, r in self._recados.items() if r.cliente_id != cliente_id}
@@ -357,7 +374,16 @@ class LibretaMemoria:
         for otra in self.fichas.values():
             if otra.referido_por == cliente_id:
                 otra.referido_por = ""
+        self._guardar_archivo()
         return True
+
+    async def devoluciones_de_bajas(self) -> list[dict]:
+        """A quién se le debe su dinero aunque ya borró su cuenta."""
+        return list(self.devoluciones_baja.values())
+
+    async def baja_devuelta(self, baja: str, operacion: str) -> dict | None:
+        """Ya se le yapeó: recién ahí se olvida su celular. None si no debía nada."""
+        return self.devoluciones_baja.pop(baja, None)
 
     async def limpiar(self, dias_recados: int, dias_historia: int, dias_yapes: int) -> None:
         t = ahora()
@@ -615,11 +641,21 @@ class LibretaSupabase:
         if await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
                                                  "fecha": fecha.isoformat(), "operacion": operacion or None}) is None:
             return False
+        await self.registrar_movimientos(movimientos)
+        return True
+
+    async def anular_comisiones(self, cliente_id) -> int:
+        r = await self.c.delete(f"{self.base}/secretaria_comisiones",
+                                params={"cliente_id": f"eq.{cliente_id}", "pagada": "is.false"},
+                                headers={"Prefer": "return=representation"})
+        r.raise_for_status()
+        return len(r.json())
+
+    async def registrar_movimientos(self, movimientos):
         for m in movimientos:
             d = {**asdict(m), "fecha": m.fecha.isoformat(), "pagar_desde": m.pagar_desde.isoformat()}
             d.pop("id", None)
             await self._post("secretaria_comisiones", d)
-        return True
 
     async def marcar_comisiones_pagadas(self, codigo, hoy):
         from .comisiones import por_pagar
@@ -722,6 +758,21 @@ class LibretaSupabase:
 
     async def borrar_cliente(self, cliente_id):
         return bool((await self._pedir("POST", "rpc/secretaria_borrar_cliente", json={"p_cliente": cliente_id})).json())
+
+    async def devoluciones_de_bajas(self):
+        r = await self._pedir("GET", "secretaria_bajas", params={"devolucion": "gt.0", "devuelto": "is.null"})
+        return [{"cliente_id": d["id"], "nombre": "(borró su cuenta)", "celular": d["celular"],
+                 "monto": float(d["devolucion"]), "desde": d["creado"], "motivo": ""} for d in r.json()]
+
+    async def baja_devuelta(self, baja, operacion):
+        """El filtro «devuelto is null» hace que dos toques seguidos no la marquen dos veces."""
+        pendiente = next((d for d in await self.devoluciones_de_bajas() if d["cliente_id"] == baja), None)
+        if not pendiente:
+            return None
+        r = await self._pedir("PATCH", "secretaria_bajas", params={"id": f"eq.{baja}", "devuelto": "is.null"},
+                              headers={"Prefer": "return=representation"},
+                              json={"devuelto": ahora().isoformat(), "operacion": operacion, "celular": ""})
+        return pendiente if r.json() else None
 
     async def limpiar(self, dias_recados, dias_historia, dias_yapes):
         await self._pedir("POST", "rpc/secretaria_limpiar", json={

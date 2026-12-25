@@ -20,12 +20,15 @@ Con llave (cabecera Authorization: Bearer <llave>):
 
 Pública: GET /app/modelos/<archivo>  modelos de voz (Vosk + Silero VAD + Whisper) que la app baja la primera vez.
 Los pone herramientas/bajar_modelos_voz.sh en DESCARGAS_DIR/modelos/ junto con modelos.json.
+
+/app/activar y /app/desafiliar están en app_activacion.py.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
@@ -35,9 +38,10 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
+from . import activacion as afiliacion
 from . import asistente, cuenta
 from .acceso_app import Accesos, BuscadorDeSesiones, _huella
-from .libreta import BaseNoDisponible
+from .libreta import LIMA, BaseNoDisponible
 
 APK = "secretaria-vip.apk"
 TIPO_APK = "application/vnd.android.package-archive"
@@ -155,7 +159,8 @@ def crear_router(estado: dict) -> APIRouter:
         f = await libreta().ficha(s.cliente_id)
         if not f:
             raise HTTPException(404)
-        return {"cliente_id": f.cliente_id, "nombre": f.nombre or f.negocio, "plan": f.plan}
+        return {"cliente_id": f.cliente_id, "nombre": f.nombre or f.negocio, "plan": f.plan,
+                "estado": afiliacion.estado(f, datetime.now(LIMA))}
 
     def modelos() -> list[dict]:
         ruta = carpeta / "modelos" / "modelos.json"
@@ -202,6 +207,8 @@ def crear_router(estado: dict) -> APIRouter:
         f = await libreta().ficha(s.cliente_id)
         if not f:
             raise HTTPException(404)
+        if afiliacion.por_pagar(f):
+            raise HTTPException(403, "Su Secretaria VIP no está activa")
         procesar = estado.get("orden_del_jefe")
         if procesar is None:
             raise HTTPException(503, "Secretaria apagada")
@@ -249,12 +256,12 @@ def crear_router(estado: dict) -> APIRouter:
         """El cliente sale de la SESIÓN, nunca del cuerpo. La app pide confirmar antes de llamar aquí."""
         s, _ = await sesion(authorization)
         try:
-            await cuenta.borrar(libreta(), accesos, estado, s.cliente_id)
+            debe = await cuenta.borrar(libreta(), accesos, estado, s.cliente_id)
         except (BaseNoDisponible, OSError):
             raise HTTPException(503, "No se pudo borrar todo ahora. Intente de nuevo en unos minutos.")
         if estado.get("avisos"):
             despues.add_task(estado["avisos"].enviar, "app_cuenta_borrada",
-                             {"celular": s.celular, "texto": cuenta.DESPEDIDA})
+                             {"celular": s.celular, "texto": cuenta.despedida(debe)})
         return {"ok": True}
 
     return r

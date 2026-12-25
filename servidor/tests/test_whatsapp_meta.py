@@ -189,3 +189,17 @@ def test_bienvenida_resumen_y_cobro_usan_su_plantilla():
         asyncio.run(puente.al_aviso(ev, {"cliente_id": "doc-1", "texto": "hola"}))
     assert [m["template"]["name"] for m in falsa.mensajes()] == \
         ["secretaria_bienvenida", "secretaria_resumen", "secretaria_cobro"]
+
+
+def test_quien_prueba_la_demo_o_esta_pagando_recibe_texto_libre_si_acaba_de_escribir():
+    """Un desconocido que escribe entra por /nuevo/whatsapp; lo que sigue le llega sin plantilla."""
+    falsa, puente, _, _ = armar_todo([])
+    aviso = lambda: asyncio.run(puente.al_aviso("secretaria_demo", {"celular": "944555666", "texto": "📞 Lo llamó Rosa"}))
+    aviso()
+    assert falsa.mensajes()[-1]["type"] == "template"      # solo llamó: Meta exige plantilla
+    entrante = {"entry": [{"changes": [{"value": {"metadata": {"phone_number_id": "PHONE1"}, "messages": [
+        {"id": "w1", "from": "51944555666", "type": "text", "text": {"body": "hola"}}]}}]}]}
+    assert asyncio.run(puente.recibir(entrante)) == 1
+    assert "Secretaria VIP" in falsa.mensajes()[-1]["text"]["body"] and falsa.mensajes()[-1]["to"] == "51944555666"
+    aviso()
+    assert falsa.mensajes()[-1]["type"] == "text" and "Rosa" in falsa.mensajes()[-1]["text"]["body"]

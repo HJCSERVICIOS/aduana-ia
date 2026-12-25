@@ -37,6 +37,7 @@ from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
 from . import agenda, aviso_voz, bloqueos, configuracion, minutos
+from .demo_viva import demos
 from .emergencia import es_emergencia
 from .libreta import LIMA, clave_correcta, nombre_completo, palabras_de_nombre
 from .asistente import voz_piper
@@ -116,6 +117,9 @@ class SesionSecretaria:
     # ---------- al entrar la llamada ----------
     async def preparar(self, cliente_id: str, numero: str, vuelta: str = ""):
         self.numero = numero
+        demo = demos.de_ficha(cliente_id)
+        if demo:     # demostración del vendedor: su propia libreta en memoria, nada llega a la base
+            self.libreta, self.avisos = demo.libreta, demo.avisos
         self.ficha = await self.libreta.ficha(cliente_id)
         if not self.ficha:
             return

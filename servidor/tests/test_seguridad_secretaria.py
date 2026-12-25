@@ -6,6 +6,7 @@ docs/seguridad-secretaria.md); sin eso se saltan."""
 import asyncio
 import json
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -398,10 +399,22 @@ def test_los_registros_no_llevan_codigos_ni_recados():
     assert "app_codigo" in todo and not any(x in todo for x in ("123456", "987654321", "secreto"))
 
 
+def test_cada_campo_de_la_ficha_tiene_su_columna():
+    """La base rechaza la ficha entera si le falta una sola columna, y ahí se perdería todo cambio del cliente."""
+    from dataclasses import fields
+    from pathlib import Path
+    sql = "\n".join(p.read_text(encoding="utf-8") for p in
+                    sorted((Path(__file__).parents[2] / "supabase").glob("*_secretaria*.sql")))
+    trozos = [t.split(";")[0] for t in sql.split("public.secretaria_clientes")[1:]]
+    faltan = [f.name for f in fields(Ficha) if not any(re.search(rf"\b{f.name}\s+(text|jsonb|int|boolean|numeric)", t)
+                                                       for t in trozos)]
+    assert not faltan, f"agregue estas columnas en un SQL nuevo: {faltan}"
+
+
 # ---------- contra Postgres de verdad ----------
 @pytest.mark.skipif(not os.getenv("POSTGREST_URL"), reason="sin base de prueba (POSTGREST_URL)")
 def test_base_real(clave):
-    """003 + 007 + 008 con el cifrado: guardar, leer, sesiones, borrar cuenta y borrado automático."""
+    """003 + 007 + 008 + 011 + 013 con el cifrado: guardar, leer, sesiones, borrar cuenta y borrado automático."""
     url = os.environ["POSTGREST_URL"]
     lib = LibretaSupabase("http://x", os.environ["POSTGREST_JWT"])
     lib.base = url
@@ -461,5 +474,135 @@ def test_base_real(clave):
         for f_ in ("secretaria_borrar_cliente", "secretaria_limpiar"):
             assert (await anon.post(f"/rpc/{f_}", json={})).status_code in (401, 403, 404), f_
         assert (await anon.post("/rpc/secretaria_borrar_cliente", json={"p_cliente": "real-2"})).status_code in (401, 403)
-        await lib.borrar_cliente("real-2")
+
+        f2 = await lib.ficha("real-2")             # se va en sus 7 días: la devolución sobrevive a la cuenta
+        fin = hoy + timedelta(days=5)
+        f2.plan, f2.garantia_hasta, f2.garantia_monto = "vip_75", fin.isoformat(), 75.9
+        f2.pagado_hasta = fin.date().isoformat()
+        await lib.guardar_ficha(f2)
+        assert await cuenta.borrar(lib, Accesos(), {"avisos": Avisos()}, "real-2") == 75.9
+        debe = [d for d in await lib.devoluciones_de_bajas() if d["celular"] == "912345678"]
+        assert [d["monto"] for d in debe] == [75.9] and await lib.ficha("real-2") is None
+        assert (await lib.baja_devuelta(debe[0]["cliente_id"], "op1"))["celular"] == "912345678"
+        assert await lib.baja_devuelta(debe[0]["cliente_id"], "op1") is None
+        assert "912345678" not in (await crudo.get("/secretaria_bajas")).text
+        await lib.guardar_ficha(ficha("real-1", plan="por_pagar", sin_servicio_desde="2026-01-01",
+                                      borrado_avisado="2026-01-02"))
+        assert await cuenta.borrar_abandonadas(lib, Accesos(), {"avisos": Avisos()}, hoy) == 1
     correr(flujo())
+
+
+# ---------- borrar la cuenta con dinero de por medio, y a quien ya no tiene servicio ----------
+def en_garantia(cid="medico-1", movil="987654321"):
+    fin = datetime.now(LIMA) + timedelta(days=5)
+    return ficha(cid, movil, dni="41234567", plan="vip_75", garantia_hasta=fin.isoformat(), garantia_monto=75.9,
+                 pagado_hasta=(fin.date() + timedelta(days=30)).isoformat(), activada=datetime.now(LIMA).isoformat())
+
+
+def test_borrar_en_los_siete_dias_no_pierde_la_devolucion(app):
+    from secretaria.api import crear_router
+    cli, lib, avisos, estado, entrar, _ = app
+    cli.app.include_router(crear_router(estado, lambda t: None, lambda r: None))
+    lib.fichas["medico-1"] = en_garantia()
+    assert cli.post("/app/borrar-cuenta", json={}, headers=entrar()).status_code == 200
+    assert "medico-1" not in lib.fichas and "S/75,90" in avisos.enviados[-1][1]["texto"]
+    assert any(e == "secretaria_baja" and "987654321" in d["texto"] for e, d in avisos.enviados)   # la empresa se entera
+    debe = cli.get("/secretaria/devoluciones").json()
+    assert [(d["celular"], d["monto"]) for d in debe] == [("987654321", 75.9)]
+    ruta = f"/secretaria/devoluciones/{debe[0]['cliente_id']}/hecha"
+    assert cli.post(ruta).json()["monto"] == 75.9
+    assert avisos.enviados[-1][1]["celular"] == "987654321"
+    assert cli.post(ruta).status_code == 409 and cli.get("/secretaria/devoluciones").json() == []
+
+
+def test_si_no_se_anota_la_devolucion_no_se_borra(app, monkeypatch):
+    cli, lib, _, _, entrar, _ = app
+    lib.fichas["medico-1"] = en_garantia()
+    a = entrar()
+
+    async def no_guarda(_f):          # la base falló sin avisar
+        lib.fichas["medico-1"] = en_garantia()
+    monkeypatch.setattr(lib, "guardar_ficha", no_guarda)
+    assert cli.post("/app/borrar-cuenta", json={}, headers=a).status_code == 503 and "medico-1" in lib.fichas
+
+
+def test_sin_servicio_se_avisa_y_a_los_30_dias_se_borra():
+    hoy = datetime.now(LIMA)
+    ayer, lejos = ((hoy + timedelta(days=d)).date().isoformat() for d in (-1, 400))
+    lib = LibretaMemoria([
+        ficha("vencido", plan="vip_75", pagado_hasta=ayer), ficha("activo", plan="vip_75", pagado_hasta=lejos),
+        ficha("nunca-pago", plan="por_pagar"), ficha("sin-fecha", plan="vip_75"),
+        ficha("por-activar", plan="por_pagar", por_activar={"plan": "vip_75", "monto": 75.9}),
+        ficha("se-le-debe", plan="por_pagar", desafiliacion={"devolucion": 75.9, "devuelto": ""}),
+        ficha("vuelve", plan="vip_75", pagado_hasta=ayer)])
+    avisos, vistos = Avisos(), {}
+    estado = {"avisos": avisos}
+    for dia in range(31):
+        if dia == 25:
+            lib.fichas["vuelve"].pagado_hasta = lejos
+        antes = set(lib.fichas)
+        correr(cuenta.borrar_abandonadas(lib, Accesos(), estado, hoy + timedelta(days=dia)))
+        vistos.update({c: dia for c in antes - set(lib.fichas)})
+    assert vistos == {"vencido": 29, "nunca-pago": 29}
+    assert sorted(d["cliente_id"] for _, d in avisos.enviados) == ["nunca-pago", "vencido", "vuelve"]
+    assert lib.fichas["vuelve"].sin_servicio_desde == lib.fichas["vuelve"].borrado_avisado == ""
+
+
+def test_apagado_un_mes_no_borra_sin_avisar_antes():
+    """El servidor estuvo apagado: aunque ya pasaron 90 días, primero avisa."""
+    hoy = datetime.now(LIMA)
+    lib = LibretaMemoria([ficha(plan="por_pagar", sin_servicio_desde=(hoy - timedelta(days=90)).date().isoformat())])
+    estado = {"avisos": Avisos()}
+    correr(cuenta.borrar_abandonadas(lib, Accesos(), estado, hoy))
+    assert lib.fichas and estado["avisos"].enviados[0][0] == "secretaria_por_borrar"
+
+
+def test_borrar_se_lleva_su_saludo_y_la_copia_del_buzon(monkeypatch, tmp_path):
+    from secretaria import buzon
+    monkeypatch.setattr(retencion, "CARPETA_BUZON", str(tmp_path / "b"))
+    monkeypatch.setattr(buzon, "CARPETA_SALUDOS", str(tmp_path / "s"))
+    for r in ("b/medico-1-955-1.ogg", "s/medico-1-0123456789.wav", "s/medico-1-b-0123456789.wav"):
+        (tmp_path / r).parent.mkdir(exist_ok=True)
+        (tmp_path / r).write_bytes(b"x")
+    assert retencion.borrar_audios_de("medico-1") == 2
+    assert [x.name for x in tmp_path.rglob("*.*")] == ["medico-1-b-0123456789.wav"]
+
+
+def test_tope_de_timbrazos_de_emergencia(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from secretaria import marcador
+    monkeypatch.setattr(marcador, "CARPETA_FRASES", str(tmp_path / "f"))
+    monkeypatch.setattr(marcador, "CARPETA_SALIENTES", str(tmp_path / "o"))
+    monkeypatch.setattr(marcador, "_EMERGENCIAS", {})
+
+    async def voz(*_):
+        return True
+    m = marcador.Marcador(sintetizar_fn=voz, troncal=True, prueba="")
+    e = SimpleNamespace(evento="secretaria_timbrazo", para="987654321", datos={"cliente_id": "c", "emergencia": True})
+    hechas = [bool(correr(m.marcar(e))) for _ in range(8)]
+    assert hechas == [True] * marcador.EMERGENCIAS_HORA + [False] * 2
+
+
+def test_activar_guarda_la_sesion_para_despues_de_un_reinicio(clave):
+    """Al reiniciar se olvida la memoria: la sesión abierta con el código de activación debe seguir en la base."""
+    from secretaria import activacion, app_activacion
+    lib, accesos, guardadas = LibretaMemoria([ficha(plan="por_pagar")]), Accesos(), {}
+
+    async def guardar(h, s):
+        guardadas[h] = s
+
+    async def leer(h):
+        return guardadas.get(h)
+    lib.guardar_sesion_app, lib.sesion_app = guardar, leer
+    estado = {"libreta": lib, "avisos": Avisos(), "accesos": accesos}
+    api = FastAPI()
+    api.include_router(app_activacion.crear_router(estado))
+    cli = TestClient(api)
+    f = lib.fichas["medico-1"]
+    f.por_activar = {"plan": "vip_75", "monto": 75.9}
+    codigo = correr(activacion.enviar_codigo(lib, estado["avisos"], f))
+    r = cli.post("/app/activar", json={"celular": f.movil, "codigo": codigo, "equipo": "x"})
+    accesos._sesiones.clear()
+    h = {"Authorization": f"Bearer {r.json()['llave']}"}
+    assert cli.post("/app/desafiliar", json={"confirmo": True}, headers=h).json()["devolucion"] == 75.9

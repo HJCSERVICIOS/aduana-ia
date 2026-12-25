@@ -12,7 +12,11 @@ PLANES = {
     "prueba": {"precio": 0.00, "minutos": 15, "dias": 7, "prueba": True},
     "vip_59": {"precio": 59.90, "minutos": 45},
     "vip_75": {"precio": 75.90, "minutos": 57},
+    # Héctor 19-dic y 25-dic: S/79,90. 60 minutos (decidido el 25-dic).
+    "vip_79": {"precio": 79.90, "minutos": 60, "principal": True},
     "vip_99": {"precio": 99.90, "minutos": 75},
+    # Registrado pero apagado: falta que pague, que active su código o se desafilió (activacion.py, 25-dic).
+    "por_pagar": {"precio": 0.00, "minutos": 0, "dias": 0, "prueba": True, "por_pagar": True},
     "ilimitado": {"precio": 400.00, "minutos": 750, "ilimitado": True},  # uso justo: 750 min/mes (Héctor 8:31)
 }
 PLAN_POR_DEFECTO = "prueba"
@@ -139,6 +143,16 @@ class Ficha:
     horario_atencion: str = "08:00-18:00"
     vacaciones_hasta: str = ""  # "" = trabajando; "si" = hasta que diga «ya volví»; "AAAA-MM-DD" = vuelve ese día
     cambio_pendiente: str = ""  # «cambia la regla de los bancos» → espera cómo la quiere
+    # Pagar → código → activar → 7 días para desafiliarse con devolución (activacion.py, Héctor 25-dic)
+    por_activar: dict = field(default_factory=dict)     # {"plan","monto","meses","fecha","huella"}: pagó y falta activar
+    activada: str = ""          # ISO: cuándo escribió su código (la última vez)
+    garantia_hasta: str = ""    # ISO: hasta cuándo puede desafiliarse y recibir su dinero
+    garantia_monto: float = 0.0 # todo lo que pagó dentro de esos días: es lo que se le devuelve
+    primer_periodo: str = ""    # ISO: inicio del tramo 7 + 30 días (un solo paquete de minutos)
+    desafiliacion: dict = field(default_factory=dict)   # {"fecha","motivo","devolucion","devuelto"} o {"hasta"}
+    # Sin servicio 30 días → se borra todo, con aviso 7 días antes (cuenta.py)
+    sin_servicio_desde: str = ""   # AAAA-MM-DD
+    borrado_avisado: str = ""      # AAAA-MM-DD
     prueba_desde: str = ""      # ISO: cuándo empezó la prueba gratis (vence a los PLANES["prueba"]["dias"])
     hora_agenda: str = "09:00"   # WhatsApp con todo lo que tiene que hacer hoy (Héctor: 9 de la mañana)
     hora_resumen: str = "20:00"  # WhatsApp con todo lo que pasó en el día

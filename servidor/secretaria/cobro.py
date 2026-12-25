@@ -60,6 +60,8 @@ def vencido(ficha: Ficha, hoy: date) -> bool:
 
 
 def toca_cobrar(ficha: Ficha, hoy: date) -> bool:
+    if (ficha.desafiliacion or {}).get("hasta"):     # se desafilió: no se le cobra más
+        return False
     if not ficha.pagado_hasta or PLANES.get(ficha.plan, {}).get("prueba") or ficha.ultimo_cobro == hoy.isoformat():
         return False
     faltan = (date.fromisoformat(ficha.pagado_hasta) - hoy).days
@@ -151,6 +153,10 @@ def mensaje_pedido(ficha: Ficha, c: Cobro, vocativo: str) -> dict:
     else:
         que = f"su plan {nombre_plan(cual)} ({PLANES[cual]['minutos']} minutos al mes)"
         despues = f"Apenas la vea, le activo {su_secretaria(ficha)} personal por 30 días."
+        if PLANES.get(ficha.plan, {}).get("por_pagar"):
+            despues = "Apenas se confirme, le mando aquí su código de activación."
+            if not ficha.activada:      # los 7 días con devolución son una sola vez
+                despues += " Tiene 7 días de prueba: si no le gusta, le devolvemos su dinero."
     texto = (f"💜 {vocativo}, para {que} yapee {_soles(c.monto)} {_como_pagar()}. {despues}")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/cobro/{ficha.cliente_id}/tarjeta.png", "monto": c.monto, "cobro": c.id}

@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import hmac
-
-import httpx
+import sys
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -34,6 +34,9 @@ from .portero import Medicion, armar_escena_grabada, contador_troleos, decidir, 
 from secretaria import minutos as secretaria_minutos
 from secretaria.api import crear_router as router_secretaria
 from secretaria.api_app import crear_router as router_app
+from secretaria.app_activacion import crear_router as router_activacion
+from secretaria.vendedor_app import crear_router as router_vender
+from secretaria.demo_viva import demos
 from secretaria.libreta import crear_libreta
 from secretaria.modelos import LlamadaDia
 from secretaria.resumen import programador as programador_secretaria
@@ -125,6 +128,11 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
     _solo_local(req)
     numero = normalizar(numero)
     sus = await correlador.resolver(numero, diversion, history)
+    if not sus.usuario_id and config.secretaria_ranuras and estado["libreta"] is not None:
+        demo = demos.entra_llamada(numero, estado.get("avisos"))   # el cliente prueba la demo del vendedor
+        if demo:
+            logger.info(f"Portero {numero} → demostración de Secretaria VIP")
+            return f"secretaria/{demo}"
     usuario = sus.usuario_id or config.titular_id
     reportes = 0
     if estado["almacen"] is not None:
@@ -191,7 +199,9 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
 
 
 api.include_router(router_secretaria(estado, _autorizar, _solo_local))
+api.include_router(router_vender(estado))   # demo y ventas de Secretaria VIP: /vender
 api.include_router(router_app(estado))
+api.include_router(router_activacion(estado))   # /app/activar y /app/desafiliar
 
 
 async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una_llamada):
@@ -209,12 +219,17 @@ async def bucle_ranura(ranura: int, almacen, avisos: Avisos, atender=atender_una
 
 
 async def principal():
+    # Sin «diagnose»: ante un error, loguru escribiría el valor de cada variable (recados, celulares, códigos).
+    logger.remove()
+    logger.add(sys.stderr, diagnose=False)
     if not config.google_api_key:
         raise SystemExit("Falta GOOGLE_API_KEY en el .env")
     if not config.api_token:
         logger.warning("API_TOKEN vacío: la API rechazará todas las decisiones y ajustes.")
     almacen = crear_almacen(config.supabase_url, config.supabase_key)
     estado["almacen"] = almacen
+    # Con número y ranuras, la demo del vendedor ofrece llamar de verdad
+    estado["demo_real"] = bool(config.secretaria_numero and config.secretaria_ranuras)
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
     avisos = Avisos(config.n8n_webhook, config.n8n_clave)
@@ -240,7 +255,7 @@ async def principal():
                     for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
         from secretaria.retencion import programador as borrado_automatico
-        ranuras.append(borrado_automatico(estado["libreta"]))
+        ranuras.append(borrado_automatico(estado["libreta"], estado))
         from secretaria.whatsapp_meta import Puente, WhatsAppMeta
         meta = WhatsAppMeta.desde_env()
         interno = httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://interno",

@@ -17,8 +17,8 @@
 	handle /revision/* {
 		reverse_proxy 127.0.0.1:8090
 	}
-	# App de Secretaria VIP: descarga, versión y entrada con código (docs/seguridad-apk.md)
-	@app path /app/*
+	# Secretaria VIP: la app (docs/seguridad-apk.md) y la página del vendedor (/vender)
+	@app path /app/* /vender /vender/*
 	handle @app {
 		reverse_proxy 127.0.0.1:{$API_PORT:8080}
 	}

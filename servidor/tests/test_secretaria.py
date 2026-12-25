@@ -702,8 +702,8 @@ def test_habilidades_apagadas_no_mandan_avisos():
 def test_planes_de_hector_e_ilimitado():
     from secretaria.modelos import PLANES
 
-    assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k != "ilimitado"] == [
-        (0.00, 15), (59.90, 45), (75.90, 57), (99.90, 75)]
+    assert [(p["precio"], p["minutos"]) for k, p in PLANES.items() if k not in ("ilimitado", "por_pagar")] == [
+        (0.00, 15), (59.90, 45), (75.90, 57), (79.90, 60), (99.90, 75)]
     f = ficha(plan="vip_99")
     assert minutos.plan_siguiente(f)[0] == "ilimitado"
     lib = LibretaMemoria([f])
@@ -1086,12 +1086,13 @@ def test_vendedor_da_de_alta_por_whatsapp():
                                                        "texto": "alta Ana Ríos, médica, 911 222 333, DNI 12345678"}).json()
     assert "doctora Ana Ríos" in r["respuesta"]
     e = c.get("/simulador/estado").json()
-    assert e["clientes"][0]["vendedor"] == "MDP01" and e["clientes"][0]["plan"] == "prueba"
-    assert any("¡Bienvenida, doctora!" in m["texto"] for m in e["chats"]["911222333"])
+    assert e["clientes"][0]["vendedor"] == "MDP01" and e["clientes"][0]["plan"] == "por_pagar"
+    # Héctor 25-dic: primero paga su mes; la bienvenida le llega recién al activarla (test_activacion.py)
+    assert not any("¡Bienvenida" in m["texto"] for m in e["chats"]["911222333"])
     r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Ana Ríos, 911222333, 12345678"})
     assert "ya tiene Secretaria VIP" in r.json()["respuesta"]
     r = c.post("/secretaria/vendedor/whatsapp", json={"celular": "955111222", "texto": "alta Beto Paz, 922333444, 12345678"})
-    assert "ya usó su prueba" in r.json()["respuesta"]
+    assert "ya está registrado" in r.json()["respuesta"]
     assert "Listo para cobrar" in c.post("/secretaria/vendedor/whatsapp",
                                          json={"celular": "955111222", "texto": "mi cuenta"}).json()["respuesta"]
 
@@ -1645,7 +1646,7 @@ def test_asistente_hombre_o_mujer():
     assert "profesión libre" in c.dialogo[-1]["texto"]
     assert asistente.voz_gemini(f) != asistente.voz_gemini(Ficha(cliente_id="x", negocio="x", profesional="x"))
     f.profesional = "el ingeniero Pedro Pérez"
-    assert "soy el asistente virtual del ingeniero" in tratamiento.saludo(f)
+    assert "soy Martín, el asistente virtual del ingeniero" in tratamiento.saludo(f)
     assert "mis amigos secretarios virtuales" in referidos.promesa(f) and "abrazo" in referidos.promesa(f)
     assert asistente.leer("mujer") == "f" and asistente.leer("que sea varón") == "m" and asistente.leer("no sé") is None
     from secretaria.prompts import instrucciones

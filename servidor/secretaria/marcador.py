@@ -32,10 +32,12 @@ CARPETA_SALIENTES = os.getenv("SECRETARIA_SALIENTES_DIR", "/srv/salientes")
 CARPETA_FRASES = os.path.join(os.getenv("SECRETARIA_ANUNCIOS_DIR", "/srv/anuncios"), "marcar")
 TOPE_DIA = int(os.getenv("SECRETARIA_MARCAR_TOPE_DIA", "15"))
 ESPACIO_MISMO_NUMERO_S = 600
+EMERGENCIAS_HORA = 6     # timbrazos de emergencia por cliente: que nadie lo despierte 50 veces (el WhatsApp llega igual)
 TIMBRE_DEVOLVER_S = 30
 ID_VALIDO = re.compile(r"^[0-9a-f]{12}$")
 
 PENDIENTES: dict[str, dict] = {}     # id → {cliente_id, numero, evento, recado_id, estado, creado}
+_EMERGENCIAS: dict[str, list[float]] = {}
 _HISTORIAL: list[tuple[float, str, str]] = []   # (cuándo, cliente, número)
 
 
@@ -88,7 +90,12 @@ class Marcador:
             return ""
         ahora = time.time()
         es_emergencia = bool(e.datos.get("emergencia"))
-        motivo = "" if es_emergencia else self._permitido(cliente, numero, ahora)
+        if es_emergencia:
+            hechas = [h for h in _EMERGENCIAS.get(cliente, []) if ahora - h < 3600]
+            motivo = "muchas emergencias en una hora" if len(hechas) >= EMERGENCIAS_HORA else ""
+            _EMERGENCIAS[cliente] = hechas + ([] if motivo else [ahora])
+        else:
+            motivo = self._permitido(cliente, numero, ahora)
         if motivo:
             logger.warning(f"Central: no marco a ...{numero[-3:]} ({motivo})")
             return ""

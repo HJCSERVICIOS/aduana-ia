@@ -25,7 +25,7 @@ import json
 import os
 import re
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 from loguru import logger
@@ -196,6 +196,9 @@ class Puente:
         self.meta, self.libreta, self.interno = meta, libreta, interno
         self.central = central          # quien marca por teléfono (timbrazo, «llámala y dile»)
         self._vistos: OrderedDict[str, None] = OrderedDict()
+        # Quién nos escribió hoy sin ser cliente activo (prueba la demo, está pagando, vendedor): Meta también le
+        # abre la ventana de 24 h. Si el servidor se reinicia se olvida y sale con plantilla, que siempre vale.
+        self._escribio: dict[str, datetime] = {}
 
     async def bajar_ruta(self, ruta: str) -> bytes:
         try:
@@ -224,10 +227,19 @@ class Puente:
                 e.para = salida.numero_admin()
             if ficha and e.voz and not e.voz.endswith(".ogg"):
                 e.datos = {**e.datos, "_voz_piper": asistente.voz_piper(ficha)}
-            ventana = e.rol == "jefe" and ficha is not None and ventana_abierta(ficha, ahora)
+            ventana = (e.rol == "jefe" and ficha is not None and ventana_abierta(ficha, ahora)) or (
+                e.rol in ("jefe", "vendedor") and self._escribio_hoy(e.para, ahora))
             await self.meta.entregar(e, ventana, self.bajar_ruta)
 
     # ---------------- entrada ----------------
+
+    def _escribio_hoy(self, celular: str, ahora: datetime) -> bool:
+        cuando = self._escribio.get(a_wa(celular))
+        return cuando is not None and ahora - cuando < timedelta(hours=24)
+
+    def _anotar_escribio(self, celular: str, ahora: datetime) -> None:
+        self._escribio = {c: t for c, t in self._escribio.items() if ahora - t < timedelta(hours=24)}
+        self._escribio[a_wa(celular)] = ahora
 
     def _nuevo(self, mid: str) -> bool:
         if not mid or mid in self._vistos:
@@ -269,6 +281,7 @@ class Puente:
 
     async def _atender(self, m: dict) -> None:
         de, tipo = m.get("from", ""), m.get("type", "")
+        self._anotar_escribio(de, datetime.now(LIMA))
         rol, ficha = await self._quien(de)
         texto = ""
         if tipo == "text":

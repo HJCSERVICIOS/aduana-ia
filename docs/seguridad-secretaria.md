@@ -10,7 +10,9 @@ La seguridad de la app de Android en sí está en [seguridad-apk.md](seguridad-a
 | Roban la base o una copia de respaldo | Recados, citas, llamadas, pendientes, contactos, DNI y clave del jefe se guardan cifrados. La clave está solo en el `.env`. | `secretaria/cifrado.py` |
 | Copian los mensajes de voz del disco | Se cifran a los pocos minutos y se borran a los 30 días. | `secretaria/retencion.py` |
 | Guardar datos de más | Borrado diario: recados entregados o vencidos 30 días; llamadas, citas y pendientes hechos 180; cruces de Yape 90. | `secretaria/retencion.py`, `008` |
-| El cliente quiere irse | «Borrar mi cuenta» en la app. Quedan sus pagos sin nombre y la huella de su DNI. | `secretaria/cuenta.py`, `008` |
+| El cliente quiere irse | «Borrar mi cuenta» en la app. Quedan sus pagos sin nombre y la huella de su DNI. Si está en sus 7 días, primero se anota su devolución y su celular queda solo hasta que se le yapea. | `secretaria/cuenta.py`, `013` |
+| Datos de quien ya no es cliente | A los 30 días sin servicio (plan vencido, desafiliado o que nunca pagó) se borra todo, con aviso por WhatsApp 7 días antes. No se borra a quien se le debe dinero. | `secretaria/cuenta.py`, `013` |
+| Usar las alertas de emergencia para molestar | Máximo 6 timbrazos de emergencia por hora a cada cliente; el WhatsApp llega siempre. | `secretaria/marcador.py` |
 | Pierde el celular | «Cerrar en todos» en la app o «cerrar sesiones» por WhatsApp; también cambia el enlace del calendario. Aviso por WhatsApp en cada entrada. | `secretaria/cuenta.py` |
 | Adivinar el código de entrada | 5 intentos por código, 3 códigos cada 15 min y 10 por día por celular, y topes por IP. | `secretaria/acceso_app.py` |
 | Llaman falsificando el número del jefe | Sin clave no se le lee nada. Con clave: 3 fallos por llamada, 6 por hora y aviso al dueño. | `secretaria/llamada.py`, `bloqueos.py` |
@@ -25,11 +27,11 @@ La seguridad de la app de Android en sí está en [seguridad-apk.md](seguridad-a
 1. En el `.env` de la VPS: `API_TOKEN`, `APP_PIMIENTA`, `YAPE_TOKEN`, `N8N_CLAVE` (cada una distinta, `openssl rand -hex 32`)
    y `SECRETARIA_CLAVE_DATOS`. **Guardar copia de `SECRETARIA_CLAVE_DATOS` en el gestor de claves: si se pierde, lo cifrado no se recupera.**
 2. Borrar `CLAVE_PRUEBA`, volver a correr `herramientas/armar_asterisk.py` y cerrar los puertos de ensayo en los dos firewalls.
-3. SQL en el proyecto de Supabase de Secretaria, en orden: `003`, `007`, `008`.
+3. SQL en el proyecto de Supabase de Secretaria, en orden: `003`, `007`, `008`, `011`, `013`.
 4. La VPS usa el Caddy de Chatwoot, no nuestro `Caddyfile`: copiarle el bloque de rutas (`@app`, `@secretaria`, `@api` y el
    `respond 404` final) y poner la IP de ese Caddy en `PROXY_CONFIABLE`. Si se publica el dominio entero, quedan a la vista las rutas internas.
 5. n8n: en el Webhook, Authentication → Header Auth con la cabecera `X-Aduana-Clave`. Enviar por WhatsApp los eventos
-   `app_codigo`, `app_entrada`, `app_cuenta_borrada` y `secretaria_clave_bloqueada`. El `cliente_id` sale del número
+   `app_codigo`, `app_entrada`, `app_cuenta_borrada`, `secretaria_por_borrar` y `secretaria_clave_bloqueada`. El `cliente_id` sale del número
    verificado del WhatsApp, nunca del texto.
 
 ## Cambiar la clave de cifrado
@@ -39,5 +41,5 @@ antes la necesita, y la huella del DNI sale de la última de la lista.
 
 ## Pruebas
 
-`python -m pytest -q` en `servidor/`. Para probar contra una base real: Postgres con `003`, `007` y `008`, PostgREST encima y
+`python -m pytest -q` en `servidor/`. Para probar contra una base real: Postgres con `003`, `007`, `008`, `011` y `013`, PostgREST encima y
 `POSTGREST_URL` y `POSTGREST_JWT` (rol `service_role`) en el entorno.

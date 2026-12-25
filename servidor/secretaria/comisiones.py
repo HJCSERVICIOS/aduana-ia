@@ -19,9 +19,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from .modelos import PLANES, Ficha
 
+LIMA = ZoneInfo("America/Lima")
 IGV = 0.18
 BONO_ALTA = 10.00
 RESIDUAL = 0.05
@@ -37,6 +39,7 @@ class Vendedor:
     celular: str = ""
     activo: bool = True
     trato: str = ""      # "señorita", "señor"...: "Señorita María del Pilar, su doctor Juan Guevara ha cancelado..."
+    clave_huella: str = ""   # para entrar a /vender (vendedor_app.py); la clave misma no se guarda
 
 
 @dataclass
@@ -130,7 +133,7 @@ def texto_cuenta(c: dict) -> str:
 async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:
     """Héctor 16-dic 04:36: el vendedor ve, por cada cliente suyo, si está al día, si debe su mes o si tiene
     algo adicional por cobrar (una recarga pedida y no pagada). Solo plan y pagos: nunca llamadas ni recados."""
-    from . import cobro
+    from . import activacion, cobro
     from .modelos import PLANES
     salida = []
     for f in await libreta.todas_las_fichas():
@@ -139,6 +142,12 @@ async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:
         nombre = cobro.trato_tarjeta(f)
         p = PLANES.get(f.plan, {})
         pendiente = await libreta.cobro_reciente(f.cliente_id)
+        if p.get("por_pagar"):
+            e = activacion.estado(f, datetime.now(LIMA))
+            debe = pendiente.monto if pendiente and e["fase"] == "por_pagar" else 0.0
+            salida.append({"cliente": nombre, "plan": pendiente.plan if debe else f.plan, "debe": round(debe, 2),
+                           "estado": e["texto"].rstrip("."), "adicional": 0.0})
+            continue
         if p.get("prueba"):
             fin = cobro.fin_prueba(f)
             estado = f"prueba gratis hasta el {fin:%d/%m}" if fin and hoy <= fin else "prueba vencida: aún no paga"

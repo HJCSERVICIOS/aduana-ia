@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 from datetime import datetime
+from pathlib import Path
 
 from loguru import logger
 
@@ -162,10 +163,20 @@ CARPETA_SALUDOS = os.path.join(os.getenv("SECRETARIA_ANUNCIOS_DIR", "/srv/anunci
 SALUDO_FIJO = "aduana/buzon-secretaria"
 
 
+def _limpio(cliente_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "", cliente_id)[:40] or "cliente"
+
+
+def saludos_de(cliente_id: str) -> list[Path]:
+    """Los saludos de ESTE cliente (dicen su nombre): se borran con su cuenta."""
+    base = Path(CARPETA_SALUDOS)
+    patron = re.compile(re.escape(_limpio(cliente_id)) + r"-[0-9a-f]{10}\.wav")
+    return [a for a in base.iterdir() if patron.fullmatch(a.name)] if base.is_dir() else []
+
+
 def _nombre_saludo(f: Ficha, texto: str, voz: str) -> str:
     import hashlib
-    limpio = re.sub(r"[^A-Za-z0-9_-]", "", f.cliente_id)[:40] or "cliente"
-    return f"{limpio}-{hashlib.sha1((texto + voz).encode()).hexdigest()[:10]}"
+    return f"{_limpio(f.cliente_id)}-{hashlib.sha1((texto + voz).encode()).hexdigest()[:10]}"
 
 
 async def saludo(f: Ficha, motivo: str, sintetizar_fn=None) -> str:
@@ -187,7 +198,7 @@ async def saludo(f: Ficha, motivo: str, sintetizar_fn=None) -> str:
     if not hecho or not os.path.exists(wav):
         return SALUDO_FIJO
     for viejo in os.listdir(CARPETA_SALUDOS):   # el saludo anterior del mismo cliente ya no sirve
-        if viejo.startswith(nombre.rsplit("-", 1)[0] + "-") and not viejo.startswith(nombre):
+        if re.fullmatch(re.escape(nombre.rsplit("-", 1)[0]) + r"-[0-9a-f]{10}\.wav", viejo) and viejo != nombre + ".wav":
             try:
                 os.remove(os.path.join(CARPETA_SALUDOS, viejo))
             except OSError:

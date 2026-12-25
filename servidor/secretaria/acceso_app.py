@@ -109,10 +109,20 @@ class Accesos:
         if not hmac.compare_digest(c.huella, self._huella_codigo(celular, codigo.strip())):
             return None
         del self._codigos[celular]                       # un código sirve una sola vez
+        return self.abrir(c.cliente_id, celular, equipo, ahora=ahora)
+
+    def abrir(self, cliente_id: str, celular: str, equipo: str = "", dura: timedelta = timedelta(days=DIAS_SESION),
+              ahora: datetime | None = None) -> tuple[str, Sesion]:
+        """Ya demostró quién es (código de WhatsApp, código de activación o clave de vendedor)."""
         llave = secrets.token_urlsafe(32)
-        s = Sesion(c.cliente_id, celular, equipo[:80], ahora + timedelta(days=DIAS_SESION))
+        s = Sesion(cliente_id, celular, equipo[:80], (ahora or _ahora()) + dura)
         self._sesiones[_huella(llave)] = s
         return llave, s
+
+    def puede_intentar(self, quien: str, ip: str = "", ahora: datetime | None = None) -> bool:
+        """Freno a quien prueba códigos o claves: 5 intentos por persona y 30 por IP cada 15 minutos."""
+        ahora = ahora or _ahora()
+        return (not ip or self._cupo(f"prueba-ip:{ip}", 30, ahora)) and self._cupo(f"prueba:{quien}", 5, ahora)
 
     def sesion(self, llave: str | None, ahora: datetime | None = None) -> Sesion | None:
         if not llave:
