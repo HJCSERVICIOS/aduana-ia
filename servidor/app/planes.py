@@ -309,6 +309,15 @@ class Planes:
             return "grabado"
         return "ia" if quedan else "grabado"
 
+    async def elige_numeros(self, usuario_id: str, ahora: datetime | None = None) -> bool:
+        """¿Su plan vigente le deja elegir a quién trolear? Si no se puede comprobar, no."""
+        try:
+            plan = (await self.almacen.leer(usuario_id)).activo(ahora or datetime.now(LIMA))
+        except httpx.HTTPError as e:
+            logger.warning(f"Plan de {usuario_id} no disponible: {e}")
+            return False
+        return bool(plan and plan.elige_numeros)
+
     async def tomar(self, usuario_id: str, ahora: datetime | None = None) -> str:
         """Como troleo(), y la descuenta en el mismo paso: dos llamadas a la vez no gastan la misma."""
         async with self._candado:

@@ -19,14 +19,16 @@ import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from comun import grabaciones
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
+from .bromas import TEXTO_ACEPTACION, VERSION_TEXTO, contactos_llamando, mirar_contacto
 from .config import TOPE_MINUTOS_TROLEO, config
 from .correlacion import correlador
+from .emergencias import es_emergencia
 
 MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
@@ -86,6 +88,11 @@ async def _cliente(token: str | None) -> dict | None:
     return cuenta
 
 
+async def _usuario(token: str | None) -> str:
+    cuenta = await _cliente(token)
+    return cuenta["usuario_id"] if cuenta else config.titular_id
+
+
 async def _estado_plan(cuenta: dict | None) -> dict:
     return await rutas_ventas.ver_cliente(cuenta) if cuenta else await planes.estado(config.titular_id)
 
@@ -102,6 +109,16 @@ def _legal(clave: str, ext: str) -> FileResponse:
 
 class Rechazo(BaseModel):
     numero: str = ""  # "" si era número oculto
+
+
+class AceptarBroma(BaseModel):
+    numero: str
+    acepto: StrictBool  # tiene que ser true: el botón «Acepto la responsabilidad»
+    version: str        # versión del texto que se le mostró
+
+
+class NumeroContacto(BaseModel):
+    numero: str
 
 
 class Decision(BaseModel):
@@ -168,10 +185,62 @@ async def decision(llamada_id: str, cuerpo: Decision, x_token: str | None = Head
 @api.post("/rechazo")
 async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     """Plan B: la app avisa "rechacé este número". La hora la pone el servidor."""
-    cuenta = await _cliente(x_token)
+    usuario = await _usuario(x_token)
     if len(cuerpo.numero) > 30:
         raise HTTPException(status_code=400, detail="numero demasiado largo")
-    correlador.registrar_rechazo(cuenta["usuario_id"] if cuenta else config.titular_id, cuerpo.numero)
+    correlador.registrar_rechazo(usuario, cuerpo.numero)
+    return {"ok": True}
+
+
+def _numero_de_contacto(numero: str) -> str:
+    n = normalizar(numero) if len(numero) <= 30 else ""
+    if not 6 <= len(n) <= 15:
+        raise HTTPException(status_code=400, detail="Número inválido")
+    return n
+
+
+@api.post("/contacto")
+async def contacto(cuerpo: NumeroContacto, x_token: str | None = Header(default=None)):
+    """La app avisa: el que está llamando es un contacto. Si la llamada se desvía a la
+    Aduana (no contestó), no se le trolea salvo broma aceptada. No se guarda en disco."""
+    usuario = await _usuario(x_token)
+    if len(cuerpo.numero) > 30:
+        raise HTTPException(status_code=400, detail="numero demasiado largo")
+    contactos_llamando.avisar(usuario, cuerpo.numero)
+    return {"ok": True}
+
+
+@api.post("/bromas/aceptar")
+async def aceptar_broma(cuerpo: AceptarBroma, x_token: str | None = Header(default=None)):
+    """El suscriptor acepta la responsabilidad de la broma a UN contacto."""
+    usuario = await _usuario(x_token)
+    if not cuerpo.acepto:
+        raise HTTPException(status_code=400, detail="Sin aceptar la responsabilidad no se puede hacer la broma")
+    if cuerpo.version != VERSION_TEXTO:
+        raise HTTPException(status_code=409, detail="El texto de aceptación cambió: actualiza la app y acepta de nuevo")
+    numero = _numero_de_contacto(cuerpo.numero)
+    if es_emergencia(numero, config.emergencias):
+        raise HTTPException(status_code=400, detail="A un número de emergencia no se le hacen bromas")
+    if not await planes.elige_numeros(usuario):
+        raise HTTPException(status_code=403, detail="Elegir a quién hacerle una broma es del plan Full")
+    try:
+        await estado["almacen"].aceptar_broma(usuario, numero, VERSION_TEXTO, TEXTO_ACEPTACION)
+    except Exception as e:
+        logger.error(f"No se guardó la aceptación de broma: {e}")
+        raise HTTPException(status_code=503, detail="No se pudo guardar tu aceptación; intenta de nuevo")
+    return {"ok": True}
+
+
+@api.post("/bromas/quitar")
+async def quitar_broma(cuerpo: NumeroContacto, x_token: str | None = Header(default=None)):
+    usuario = await _usuario(x_token)
+    try:
+        await estado["almacen"].quitar_broma(usuario, _numero_de_contacto(cuerpo.numero))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"No se quitó la broma: {e}")
+        raise HTTPException(status_code=503, detail="No se pudo quitar la broma; intenta de nuevo")
     return {"ok": True}
 
 
@@ -196,11 +265,12 @@ async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, hist
     reportes = 0
     if estado["almacen"] is not None:
         reportes = (await estado["almacen"].reputacion(numero, usuario)).reportes_spam
+    broma, es_contacto = await mirar_contacto(estado["almacen"], usuario, numero)
     d = decidir(
         numero, medicion,
         emergencias=config.emergencias, lista_blanca=config.lista_blanca,
         lista_negra=config.lista_negra, reportes_spam=reportes,
-        troleo=await planes.troleo(usuario),
+        troleo=await planes.troleo(usuario), broma=broma, contacto=es_contacto,
     )
     # Secretaria VIP: si el dueño del número la tiene, la persona real va con ella.
     ficha = saldo = None

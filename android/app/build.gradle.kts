@@ -11,8 +11,8 @@ android {
         applicationId = "pe.aduanaia.app"
         minSdk = 29          // CallScreeningService con rol de filtro de llamadas
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // Términos y Política de Privacidad: la misma copia que publica el servidor.

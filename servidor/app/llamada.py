@@ -29,6 +29,7 @@ from comun import grabaciones
 from .gemini_perezoso import GeminiPerezoso as GeminiLiveLLMService
 from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
+from .bromas import mirar_contacto
 from .config import Config
 from .correlacion import Resultado as Suscriptor, correlador
 from .horario import horario_prohibido
@@ -40,6 +41,7 @@ from .puntaje import (
     Accion,
     Categoria,
     ConfigUsuario,
+    Resultado,
     SenalesConversacion,
     SenalesPrevias,
     evaluar,
@@ -142,6 +144,8 @@ class SesionLlamada:
         self.mensaje = ""
         self.inicio_bot_habla: float | None = None
         self.transferida = False
+        self.broma = False              # contacto con broma aceptada por el suscriptor
+        self.contacto_sin_broma = False # contacto sin aceptación: jamás se trolea
         self.suscriptor: Suscriptor | None = None
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
@@ -181,6 +185,24 @@ class SesionLlamada:
         if self.worker:
             await self.worker.queue_frame(EndFrame())
 
+    async def mirar_contacto(self, usuario_id: str):
+        """¿Es un contacto del suscriptor? ¿Aceptó la responsabilidad de hacerle una broma?"""
+        if es_emergencia(self.numero, self.cfg.emergencias):
+            return
+        self.broma, self.contacto_sin_broma = await mirar_contacto(self.almacen, usuario_id, self.numero)
+        if self.broma or self.contacto_sin_broma:
+            # A un contacto tampoco se le rechaza la llamada por la lista negra o los reportes.
+            self.previas.en_lista_negra = False
+            self.previas.reportes_spam = 0
+
+    def _reglas_contactos(self, r: Resultado) -> Resultado:
+        if self.broma:
+            return Resultado(r.puntaje, Accion.PIRATA, ["broma a contacto, aceptada por el suscriptor"])
+        if self.contacto_sin_broma and r.accion in (Accion.PIRATA, Accion.ESCUDO, Accion.COLGAR):
+            return Resultado(r.puntaje, Accion.BUZON, r.motivos + ["es un contacto sin broma aceptada: no se trolea"],
+                             r.infraccion_horario)
+        return r
+
     # ---------- herramientas ----------
     async def h_evaluar(self, params: FunctionCallParams):
         a = params.arguments
@@ -197,7 +219,7 @@ class SesionLlamada:
         self.conv.prueba_conocimiento = a.get("prueba_conocimiento", "no_aplica")
         self.conv.texto = " ".join(str(a.get(k, "")) for k in ("nombre", "empresa", "motivo"))
 
-        self.resultado = evaluar(self.previas, self.conv, self.cfg_usuario)
+        self.resultado = self._reglas_contactos(evaluar(self.previas, self.conv, self.cfg_usuario))
         r = self.resultado
         logger.info(f"[{self.id}] {self.numero} → {r.puntaje} pts, {r.accion} ({'; '.join(r.motivos)})")
 
@@ -319,6 +341,17 @@ class SesionLlamada:
             lineas.append(f"{quien}: {cont}")
         return "\n".join(lineas)
 
+    def _accion_final(self) -> str:
+        if self.transferida:
+            return "transferida"
+        if not self.resultado:
+            return "sin_evaluar"
+        if self.broma and self.resultado.accion == Accion.PIRATA:
+            # No es "pirata": así no cuenta como reporte de spam de ese número en la red
+            # ni va a revisión para Radio Chacota (es la voz de un familiar o amigo).
+            return "broma"
+        return self.resultado.accion.value
+
     async def cerrar(self, contexto: LLMContext, ruta_audio: str | None):
         decisiones.cerrar(self.id)
         for t in list(self._tareas):
@@ -327,6 +360,7 @@ class SesionLlamada:
         hablo = self.inicio_bot_habla
         colgo_rapido = (
             self.resultado is None and hablo is not None
+            and not (self.broma or self.contacto_sin_broma)  # colgar rápido no vuelve spam a un contacto
             and time.monotonic() - hablo < SEGUNDOS_COLGO_RAPIDO
         )
         r = self.resultado
@@ -338,7 +372,7 @@ class SesionLlamada:
             numero=self.numero,
             categoria=self.conv.categoria.value,
             puntaje=r.puntaje if r else 0,
-            accion=("transferida" if self.transferida else (r.accion.value if r else "sin_evaluar")),
+            accion=self._accion_final(),
             motivos=r.motivos if r else [],
             nombre_declarado=self.datos.get("nombre", ""),
             empresa=self.datos.get("empresa", ""),
@@ -452,9 +486,11 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         if es_emergencia(numero, cfg.emergencias):
             # Emergencias: nunca se trolean ni se rechazan; pasan directo al titular.
             sesion.previas.en_lista_blanca = True
+        await sesion.mirar_contacto(suscriptor.usuario_id or cfg.titular_id)
         pts, motivos = puntaje_previo(sesion.previas)
         # Spam ya confirmado y el usuario no quiere trolear: se rechaza sin gastar IA.
-        if (sesion.previas.en_lista_negra or pts >= RECHAZO_DIRECTO) and not cfg.trolear_spam:
+        es_contacto = sesion.broma or sesion.contacto_sin_broma
+        if (sesion.previas.en_lista_negra or pts >= RECHAZO_DIRECTO) and not cfg.trolear_spam and not es_contacto:
             logger.info(f"Rechazo directo {numero}: {pts} pts ({'; '.join(motivos)})")
             sesion.rechazada = True
             await connection.reject(603)

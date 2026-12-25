@@ -65,6 +65,7 @@ class AlmacenMemoria:
     def __init__(self):
         self.llamadas: list[dict] = []
         self.reportes: dict[str, int] = defaultdict(int)
+        self.bromas: list[dict] = []
 
     async def reputacion(self, numero: str, usuario_id: str) -> Reputacion:
         ahora = time.time()
@@ -94,6 +95,20 @@ class AlmacenMemoria:
 
     async def borrar_viejas(self, dias: int, dias_evidencia: int) -> int:
         return 0  # en memoria nada dura tanto
+
+    # ---------- bromas a contactos (ver bromas.py) ----------
+    async def aceptar_broma(self, usuario_id: str, numero: str, version: str, texto: str):
+        self.bromas.append({"usuario_id": usuario_id, "numero": numero, "version": version, "texto": texto,
+                            "aceptado": datetime.now(timezone.utc), "retirado": None})
+
+    async def quitar_broma(self, usuario_id: str, numero: str):
+        for b in self.bromas:
+            if b["usuario_id"] == usuario_id and b["numero"] == numero and b["retirado"] is None:
+                b["retirado"] = datetime.now(timezone.utc)
+
+    async def broma_aceptada(self, usuario_id: str, numero: str, version: str) -> bool:
+        return any(b["usuario_id"] == usuario_id and b["numero"] == numero and b["version"] == version
+                   and b["retirado"] is None for b in self.bromas)
 
 
 class AlmacenSupabase:
@@ -178,6 +193,34 @@ class AlmacenSupabase:
                 r.raise_for_status()
                 total += len(filas)
         return total
+
+    # ---------- bromas a contactos (ver bromas.py) ----------
+    # Estos tres lanzan el error: sin aceptación guardada y comprobada no hay broma.
+    async def aceptar_broma(self, usuario_id: str, numero: str, version: str, texto: str):
+        r = await self.cliente.post(
+            f"{self.base}/rest/v1/bromas_contactos",
+            json={"usuario_id": usuario_id, "numero": numero, "version": version, "texto": texto},
+            headers={"Prefer": "return=minimal"},
+        )
+        r.raise_for_status()
+
+    async def quitar_broma(self, usuario_id: str, numero: str):
+        r = await self.cliente.patch(
+            f"{self.base}/rest/v1/bromas_contactos",
+            params={"usuario_id": f"eq.{usuario_id}", "numero": f"eq.{numero}", "retirado": "is.null"},
+            json={"retirado": datetime.now(timezone.utc).isoformat()},
+            headers={"Prefer": "return=minimal"},
+        )
+        r.raise_for_status()
+
+    async def broma_aceptada(self, usuario_id: str, numero: str, version: str) -> bool:
+        r = await self.cliente.get(
+            f"{self.base}/rest/v1/bromas_contactos",
+            params={"usuario_id": f"eq.{usuario_id}", "numero": f"eq.{numero}", "version": f"eq.{version}",
+                    "retirado": "is.null", "select": "id", "limit": "1"},
+        )
+        r.raise_for_status()
+        return bool(r.json())
 
 
 def crear_almacen(url: str, key: str):

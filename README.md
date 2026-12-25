@@ -66,11 +66,11 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - **Claves fuera de GitHub:** `asterisk/*.conf` son plantillas con huecos `<...>`. `armar_asterisk.py` los llena con el `.env` y deja el resultado en `asterisk/generado/` (ignorado por git; carpeta solo para root). Con `--revisar` solo dice qué falta, sin mostrar claves. Cada vez que cambies el `.env`, vuelve a correrlo y reinicia Asterisk.
 - **Blindaje (día 1, antes de conectar la troncal):** `IP_TRONCAL=<ip del proveedor> bash seguridad/instalar.sh` (primero en modo prueba; luego con `APLICAR=si`). Mantiene abiertos los puertos que ya usan otros proyectos del VPS, abre 5060/UDP y 10000–10200/UDP **solo para la troncal**, deja el 8080 cerrado, instala Fail2Ban y el bouncer de CrowdSec. CrowdSec corre en el `docker compose` y lee `logs/asterisk/security`.
 - **VPS compartido:** Aduana puede convivir con otros proyectos en el mismo VPS. Sus contenedores son propios y no tocan los de los demás. Antes de levantarla, revisa que nada más use 5060/UDP, 10000–10200/UDP ni 8080 (`ss -tulnp`).
-- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n la llama con el encabezado `X-Token: API_TOKEN` (clave maestra) y la app con `APP_TOKEN`, que solo sirve para `/plan`, `/ajustes` y `/rechazo`. **Nunca pongas `API_TOKEN` en un celular.** Al arrancar, el bot escribe en el registro líneas `SEGURIDAD:` con lo que falta arreglar en el `.env`.
+- La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n la llama con el encabezado `X-Token: API_TOKEN` (clave maestra) y la app con `APP_TOKEN`, que solo sirve para `/plan`, `/ajustes`, `/rechazo`, `/contacto` y `/bromas/*`. **Nunca pongas `API_TOKEN` en un celular.** Al arrancar, el bot escribe en el registro líneas `SEGURIDAD:` con lo que falta arreglar en el `.env`.
 - **Grabaciones:** se cifran con `GRABACIONES_CLAVE` antes de tocar el disco y van cifradas a Supabase; sin esa clave no se guarda ninguna. Se borran solas a los 30 días (365 la evidencia de cobranza en horario prohibido). Para escuchar una: `herramientas/abrir_grabacion.py`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Para las bromas a contactos, ejecutar también `supabase/005_bromas_contactos.sql`. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.
@@ -83,6 +83,10 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 1. Tocar "Hacer de Aduana mi filtro de llamadas" y "Permitir leer mis contactos".
 2. Escribir el número de la Aduana y activar el desvío.
 3. Elegir personaje y picardía, y tocar "Guardar y enviar al servidor".
+
+### Firmar la app
+- `:app:assembleRelease` deja la APK sin firmar y `android/herramientas/firmar-aduana/armar_paquete.sh` arma el ZIP que Héctor abre en su PC (**FIRMAR**). La llave se crea y se queda ahí, en la carpeta `LlaveAduanaIA`: nunca va al repo, al chat ni al servidor, y no es la de Secretaria VIP.
+- En cada versión, subir `versionCode` en `android/app/build.gradle.kts` y firmar con la **misma** llave.
 
 ### Términos y Política de Privacidad
 - Los textos están en `servidor/herramientas/legal/`. `python3 -m herramientas.armar_legal` arma el HTML y el PDF de `servidor/legal/`; la app lleva esa misma copia. Con `--web CARPETA` sale la versión con el estilo de Radio Chacota.
@@ -106,6 +110,17 @@ Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cl
 - **WhatsApp:** los mensajes salen como eventos a n8n (`aduana_codigo`, `aduana_renovada`, `aduana_devolucion`, `aduana_devuelto`, con `celular` y `texto`). Falta el flujo en n8n; mientras tanto el código se ve en `/panel`.
 - **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
 - **Antes de vender a clientes de verdad:** la central todavía es de un solo dueño. Sabe de quién es cada llamada y cuenta las troleadas de cada cliente, pero cuando deja pasar una llamada la transfiere siempre a `MOVIL_TITULAR`, y el personaje y las listas son los mismos para todos.
+
+## Bromas a contactos: primero se acepta la responsabilidad
+Los contactos siempre suenan normal y nunca se trolean, salvo que el suscriptor elija a esa persona en la app
+(sección "Bromas a mis contactos"), marque la casilla y toque **Acepto la responsabilidad**: por la broma y por el uso
+de los datos de esa persona.
+- La aceptación es **por persona** y se guarda en el servidor con fecha, versión y texto exacto (`bromas_contactos`). Sin Supabase vive en memoria: al reiniciar se pierde y la broma deja de hacerse.
+- Elegir a quién trolear es del plan **Full**: con otro plan no se acepta la broma y, si el plan baja, ese contacto deja de trolearse.
+- El candado está en el servidor (`app/bromas.py`), no solo en la app. Si no se puede comprobar la aceptación, no hay broma.
+- Si un contacto sin broma aceptada llega a la Aduana (no contestaste), la IA lo atiende o toma el mensaje. Para saberlo, la app avisa `POST /contacto` con el número de esa llamada; se recuerda 2 minutos y no se guarda. La lista de contactos nunca se envía.
+- La broma a un contacto no marca su número como spam ni va a Radio Chacota.
+- El texto está en `app/bromas.py` y en `strings.xml`. Si cambia, hay que subir la versión en ambos y todos vuelven a aceptar.
 
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.

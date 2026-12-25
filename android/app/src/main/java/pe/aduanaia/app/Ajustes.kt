@@ -81,6 +81,32 @@ class Ajustes(context: Context) {
 
     fun plan(): EstadoPlan? = planGuardado.ifEmpty { null }?.let { runCatching { Central.leer(it) }.getOrNull() }
 
+    /** Contactos con broma y responsabilidad aceptada: número normalizado → nombre (el nombre no sale del teléfono). */
+    val bromas: Map<String, String>
+        get() {
+            val o = JSONObject(p.getString("bromas", "{}")!!)
+            return o.keys().asSequence().associateWith { o.getString(it) }
+        }
+
+    /** Bromas quitadas en el teléfono que el servidor todavía no sabe. */
+    val bromasPorQuitar: Set<String>
+        get() = p.getStringSet("bromas_por_quitar", emptySet())!!.toSet()
+
+    /** Solo se llama cuando el servidor ya guardó la aceptación. */
+    fun agregarBroma(numero: String, nombre: String) {
+        p.edit().putString("bromas", JSONObject(bromas + (numero to nombre)).toString())
+            .putStringSet("bromas_por_quitar", bromasPorQuitar - numero).apply()
+    }
+
+    fun quitarBroma(numero: String) {
+        p.edit().putString("bromas", JSONObject(bromas - numero).toString())
+            .putStringSet("bromas_por_quitar", bromasPorQuitar + numero).apply()
+    }
+
+    fun confirmarQuitadas(numeros: Set<String>) {
+        p.edit().putStringSet("bromas_por_quitar", bromasPorQuitar - numeros).apply()
+    }
+
     /** Últimas 50 decisiones del filtro, para mostrarlas en pantalla. */
     fun anotar(numero: String, veredicto: Veredicto) {
         val arr = JSONArray(p.getString("registro", "[]"))

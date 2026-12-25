@@ -11,7 +11,7 @@ create table if not exists public.llamadas (
   numero              text not null,
   categoria           text,
   puntaje             int,
-  accion              text not null,          -- entrante | transferida | sala_espera | buzon | escudo | pirata | colgar | sin_evaluar
+  accion              text not null,          -- entrante | transferida | sala_espera | buzon | escudo | pirata | broma | colgar | sin_evaluar
   motivos             text[],
   nombre_declarado    text,
   empresa             text,
