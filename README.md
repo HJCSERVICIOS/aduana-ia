@@ -69,7 +69,14 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - La API escucha solo en `127.0.0.1:8080`. Afuera se publica **solo por HTTPS (443)**: si el VPS ya tiene un proxy web, se le agrega el dominio `DOMINIO_API` apuntando a `127.0.0.1:8080`; si no, `docker compose --profile caddy up -d` levanta Caddy. Abre el 443/TCP (y el 80/TCP para que Caddy saque el certificado). **Nunca abras el 8080.** n8n y la app la llaman con el encabezado `X-Token`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Cada negocio tiene **su propio proyecto** de Supabase; nunca se mezclan las bases. En el SQL Editor de cada uno, en este orden:
+
+| Proyecto | Archivos de `supabase/` | Variables del `.env` |
+|---|---|---|
+| Aduana IA | `001_aduana`, `002_seguridad_evidencia`, `004_planes`, `005_bromas_contactos`, `006_aduana_cierre` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
+| Secretaria VIP | `003_secretaria`, `007_secretaria_cierre` | `SECRETARIA_SUPABASE_URL`, `SECRETARIA_SUPABASE_SERVICE_KEY` |
+
+La 006 y la 007 cierran la base entera: la clave pública y los usuarios con sesión no pueden leer, escribir ni ejecutar nada, tampoco en las tablas que se creen después. Si alguna tabla queda abierta, la migración falla. Las que vengan luego se numeran desde 010, con RLS activo. Las `SERVICE_KEY` abren toda la base: van solo en el `.env` del servidor.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.

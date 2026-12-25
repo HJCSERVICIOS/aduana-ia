@@ -60,6 +60,9 @@ class Config:
     # Datos y avisos
     supabase_url: str = os.getenv("SUPABASE_URL", "")
     supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+    # Secretaria VIP es otro negocio: su base es otro proyecto de Supabase, con su propia clave.
+    secretaria_supabase_url: str = os.getenv("SECRETARIA_SUPABASE_URL", "")
+    secretaria_supabase_key: str = os.getenv("SECRETARIA_SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
     api_token: str = os.getenv("API_TOKEN", "")
     # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).

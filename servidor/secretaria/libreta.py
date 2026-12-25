@@ -2,7 +2,7 @@
 
 Dos implementaciones con la misma interfaz (igual que app/almacen.py):
 - LibretaMemoria: pruebas y modo sin base de datos (fichas desde un JSON).
-- LibretaSupabase: producción (tablas de supabase/003_secretaria.sql).
+- LibretaSupabase: producción (proyecto de Supabase propio, tablas de supabase/003_secretaria.sql).
 
 Cómo se entrega un recado (decisión de Héctor, 15-dic): por NOMBRE Y APELLIDO.
 La secretaria siempre pregunta nombre y apellido; si coinciden con el recado, lo entrega,
@@ -300,7 +300,7 @@ def _a_json(obj) -> dict:
 class LibretaSupabase:
     """Misma interfaz, contra las tablas secretaria_* (service key, solo en el servidor).
 
-    ESQUELETO: probado solo en su forma; se prueba de verdad al conectar Supabase.
+    Comparada método por método con LibretaMemoria contra PostgREST y Postgres locales (25-dic).
     """
 
     def __init__(self, url: str, key: str):
@@ -329,17 +329,19 @@ class LibretaSupabase:
 
     async def ficha(self, cliente_id):
         filas = await self._get("secretaria_clientes", cliente_id=f"eq.{cliente_id}") if cliente_id else []
-        if not filas:
-            return None
-        d = {k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}
-        return Ficha(**d)
+        return self._ficha(filas[0]) if filas else None
+
+    @staticmethod
+    def _ficha(fila: dict) -> Ficha:
+        return Ficha(**{k: v for k, v in fila.items() if k in Ficha.__dataclass_fields__ and v is not None})
 
     async def guardar_ficha(self, ficha: Ficha):
-        await self._post("secretaria_clientes", _a_json(ficha), upsert=True)
+        # Sin vendedor va NULL: la columna apunta a secretaria_vendedores y "" no existe ahí.
+        datos = {**_a_json(ficha), "vendedor": ficha.vendedor or None}
+        await self._post("secretaria_clientes", datos, upsert=True)
 
     async def todas_las_fichas(self):
-        return [Ficha(**{k: v for k, v in d.items() if k in Ficha.__dataclass_fields__})
-                for d in await self._get("secretaria_clientes")]
+        return [self._ficha(d) for d in await self._get("secretaria_clientes")]
 
     async def crear_tarea(self, t: Tarea):
         datos = _a_json(t)
@@ -576,7 +578,7 @@ class LibretaSupabase:
 
     async def ficha_por_dni(self, dni):
         filas = await self._get("secretaria_clientes", dni=f"eq.{dni}")
-        return Ficha(**{k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}) if filas else None
+        return self._ficha(filas[0]) if filas else None
 
     async def movimientos_de(self, codigo):
         from .comisiones import Movimiento
@@ -589,4 +591,5 @@ class LibretaSupabase:
 def crear_libreta(url: str, key: str, ruta_fichas: str):
     if url and key:
         return LibretaSupabase(url, key)
+    logger.warning("Sin SECRETARIA_SUPABASE_URL/KEY: la libreta vive en memoria (se pierde al reiniciar).")
     return LibretaMemoria.desde_json(ruta_fichas)

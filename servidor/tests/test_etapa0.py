@@ -55,6 +55,32 @@ def test_vista_evidencia_cerrada():
     assert "revoke all on public.evidencia_cobranza from public, anon, authenticated" in sql
 
 
+def test_cierre_de_permisos_en_las_dos_bases():
+    for archivo in ("006_aduana_cierre.sql", "007_secretaria_cierre.sql"):
+        sql = (RAIZ.parent / "supabase" / archivo).read_text()
+        for que in ("tables", "sequences", "functions"):
+            assert f"revoke all on all {que}" in " ".join(sql.split())
+        assert "alter default privileges revoke execute on functions from public" in sql
+        assert "raise exception 'Tablas sin proteger" in sql
+
+
+def test_ficha_sin_vendedor_va_como_null():
+    import asyncio
+
+    from secretaria.libreta import LibretaSupabase
+    from secretaria.modelos import Ficha
+
+    libreta, enviado = LibretaSupabase("https://x.supabase.co", "k"), {}
+
+    async def _post(tabla, datos, upsert=False):
+        enviado.update(datos)
+
+    libreta._post = _post
+    asyncio.run(libreta.guardar_ficha(Ficha("c1", "Estudio", "Ana")))
+    assert enviado["vendedor"] is None
+    assert libreta._ficha({**enviado, "creado": "2026-12-25"}).vendedor == ""
+
+
 def _sesion_falsa(monkeypatch, transferida=False):
     import asyncio
 
