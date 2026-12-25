@@ -7,3 +7,4 @@ loguru>=0.7
 pillow>=11
 qrcode>=8
 cryptography>=42        # Apache-2.0/BSD: cifrar el token de Google Calendar
+piper-tts==1.9.2   # notas de voz de la secretaria (aviso_voz.py); voces en ./voces (herramientas/bajar_voces_piper.sh)
