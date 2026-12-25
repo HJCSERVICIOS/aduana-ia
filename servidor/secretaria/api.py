@@ -31,6 +31,7 @@ from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
+MAX_CAPTURAS_DIA = 6   # capturas de Yape por celular en 24 h
 NO_ES_YAPE = "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"
 MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
 TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
@@ -204,6 +205,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                 raise HTTPException(400, "Para la prueba gratis hacen falta nombre y DNI (8 números)")
             otro = await libreta().ficha_por_dni(ficha.dni)
             if otro and otro.cliente_id != ficha.cliente_id:
+                raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
+            if await libreta().dni_de_baja(ficha.dni):   # borró su cuenta: queda solo la huella de su DNI
                 raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
             if not ficha.prueba_desde:
                 ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
@@ -469,11 +472,21 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not y:
             return {"respuesta": NO_ES_YAPE}
         y.celular = normalizar(celular)
+        # El código de Yape tiene 3 números: sin tope, alguien mandaría mil capturas inventadas hasta acertar.
+        hoy = datetime.now(LIMA)
+        vistas = estado.setdefault("_capturas", {})
+        recientes = [t for t in vistas.get(y.celular, []) if (hoy - t).days < 1]
+        if len(recientes) >= MAX_CAPTURAS_DIA:
+            return {"respuesta": "Ya recibí varias capturas suyas hoy. Una persona las revisará y le escribirá."}
+        vistas[y.celular] = [*recientes, hoy]
         async with candado_pagos:
             await lib.guardar_yapeo(y)
             hechos = await _conciliar()
         if hechos:
             return {"respuesta": hechos[0]["al_doctor"]}
+        if not y.codigo and not y.operacion:
+            return {"respuesta": "Recibí su captura, pero no se ve el código de seguridad de 3 números. ¿Me la manda "
+                                 "completa? Con ese código confirmo que el pago es suyo."}
         return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
 
     @r.post("/documento")
@@ -639,6 +652,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                       "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
             agenda_txt = await agenda_de_hoy(lib, ficha, ahora.date()) if ficha.activa("agenda_manana") else ""
             return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
+        from . import cuenta
+        if cuenta.pide_cerrar(m.texto):   # celular perdido o entrada que no fue suya: antes que todo lo demás
+            return {"respuesta": await cuenta.cerrar_sesiones(lib, estado.get("accesos"), ficha)}
+        dicho = cuenta.poner_clave(ficha, m.texto)
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         # ¿Contesta a «¿Está bien?» de la foto que mandó, o a «¿la activo?»? (antes que el «sí» de la tarjeta)
         r_ = await _documento_pendiente(ficha, m.texto[:MAX_TEXTO], ahora)
         if r_:
@@ -673,7 +693,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                  "Su calendario de solo lectura sigue funcionando (escríbame «calendario»)."}
         if re.fullmatch(r"(mi )?(calendario|agenda en (mi )?calendario|google calendar)[.!?]*", m.texto.strip().lower()):
             from . import calendario
-            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token)
+            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token,
+                                    ficha.calendario_version)
             return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
                                  f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
                                  "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo." + (
@@ -964,9 +985,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         import hmac as _hmac
         from datetime import timedelta
         from . import calendario
-        if not _hmac.compare_digest(k, calendario.clave(cliente_id, config.api_token)):
+        ficha = await libreta().ficha(cliente_id)
+        # Sin API_TOKEN la clave del enlace se podría calcular: no se abre ningún calendario.
+        buena = calendario.clave(cliente_id, config.api_token, ficha.calendario_version if ficha else 0)
+        if not ficha or not config.api_token or not _hmac.compare_digest(k.encode(), buena.encode()):
             raise HTTPException(404, "No existe")
-        ficha = await ficha_o_404(cliente_id)
         lib = libreta()
         ahora = datetime.now(LIMA)
         citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))

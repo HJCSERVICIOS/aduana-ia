@@ -34,9 +34,9 @@ from app.avisos import Avisos
 from app.config import Config
 from app.llamada import REINICIO_SIN_LLAMADAS_S
 
-from . import agenda, aviso_voz, configuracion, minutos
+from . import agenda, aviso_voz, bloqueos, configuracion, minutos
 from .emergencia import es_emergencia
-from .libreta import LIMA, clave_correcta, nombre_completo
+from .libreta import LIMA, clave_correcta, nombre_completo, palabras_de_nombre
 from .asistente import voz_piper
 from .modelos import Ficha, LlamadaDia
 from .ordenes import TIPOS, Orden, aplicar, es_pase_directo_por_nombre
@@ -45,6 +45,8 @@ from .resumen import agenda_de_hoy, resumen_del_dia
 from .ruteo import es_el_jefe
 
 AVISO_ANTES_DEL_CORTE_S = 10
+MAX_NOMBRES = 3        # nombres distintos por llamada (corregirse una vez es normal; probar diez, no)
+MAX_FALLOS_CLAVE = 3   # claves malas por llamada
 VOZ_SECRETARIA = "Aoede"  # voz femenina por defecto; la masculina está en asistente.py (Héctor 23:41)
 
 
@@ -76,6 +78,9 @@ class SesionSecretaria:
         self.vuelta = False     # la llamada volvió: el profesional no contestó o marcó 2
         self.jefe = False
         self.jefe_verificado = False
+        self.nombres_dados: set[str] = set()    # nombres que dijo quien llama (tope: ver h_identificar)
+        self.fallos_clave = 0
+        self.recados_vistos: set[str] = set()   # solo estos puede marcar como entregados
         self.nombre = ""        # quien llama, para el resumen diario
         self.urgente = False
         self.ordenes_jefe: list[str] = []
@@ -193,6 +198,12 @@ class SesionSecretaria:
         if not nombre_completo(nombre):  # Héctor: siempre nombre y apellido completo
             await p.result_callback({"pide": "Pregunte su apellido: '¿Y su apellido, por favor?'"})
             return
+        # Quien va diciendo nombres hasta que aparezca un recado ajeno se queda sin recados en esta llamada.
+        self.nombres_dados.add(" ".join(sorted(palabras_de_nombre(nombre))))
+        if len(self.nombres_dados) > MAX_NOMBRES or self.fallos_clave >= MAX_FALLOS_CLAVE:
+            await p.result_callback({"nombre": nombre, "recados": "ninguno", "pase_directo": False,
+                                     "aviso_del_dia": self.ficha.aviso_del_dia or ""})
+            return
         self.nombre = nombre
         recados = await self.libreta.recados_por_nombre(self.ficha.cliente_id, nombre)
         recados += [r for r in await self.libreta.recados_para_numero(self.ficha.cliente_id, self.numero)
@@ -205,8 +216,11 @@ class SesionSecretaria:
                                              "identificar_persona con respuesta_control."})
             return
         listos = [r for r in recados if not r.clave or clave_correcta(respuesta_control, r.clave)]
+        if con_clave and not any(r.clave for r in listos):
+            self.fallos_clave += 1
         if not self.ficha.activa("recados"):
             listos = []
+        self.recados_vistos |= {r.id for r in listos}
         await p.result_callback({
             "nombre": nombre,
             "recados": [recado_para_entregar(r) for r in listos] or "ninguno",
@@ -215,7 +229,8 @@ class SesionSecretaria:
         })
 
     async def h_entregado(self, p: FunctionCallParams):
-        r = await self.libreta.marcar_entregado(p.arguments.get("id", ""))
+        id_ = p.arguments.get("id", "")
+        r = await self.libreta.marcar_entregado(id_) if id_ in self.recados_vistos else None
         if r:
             self.entregados.append(r.texto)
         await p.result_callback({"ok": bool(r)})
@@ -288,7 +303,17 @@ class SesionSecretaria:
 
     # ---------- modo jefe ----------
     async def h_clave(self, p: FunctionCallParams):
+        if self.fallos_clave >= MAX_FALLOS_CLAVE or bloqueos.bloqueado(self.ficha.cliente_id):
+            await p.result_callback({"ok": False, "error": "demasiados intentos; despídete y llama a colgar"})
+            return
         self.jefe_verificado = self.jefe and clave_correcta(p.arguments.get("clave", ""), self.ficha.clave_jefe)
+        if self.jefe_verificado:
+            bloqueos.acierto(self.ficha.cliente_id)
+        else:
+            self.fallos_clave += 1
+            if bloqueos.fallo(self.ficha.cliente_id):   # recién se bloqueó: que el dueño lo sepa
+                self._tarea(self.avisos.enviar("secretaria_clave_bloqueada", {
+                    "cliente_id": self.ficha.cliente_id, "celular": self.ficha.movil, "texto": bloqueos.TEXTO}))
         await p.result_callback({"ok": self.jefe_verificado})
 
     async def h_ordenes(self, p: FunctionCallParams):
@@ -303,6 +328,13 @@ class SesionSecretaria:
     async def h_mi_dia(self, p: FunctionCallParams):
         if not (self.jefe and self.jefe_verificado):
             await p.result_callback({"error": "no autorizado"})
+            return
+        if not self.ficha.clave_jefe:
+            # Solo tenemos el número que marcó, y ese se puede falsificar: sin clave no se lee nada de nadie.
+            await p.result_callback({"error": "sin clave no puedo leerle sus llamadas ni su agenda por teléfono. Dile: "
+                                              "'Por seguridad, primero cree su clave: escríbame por WhatsApp «mi clave» "
+                                              "y la palabra que elija. Ahora mismo le puedo mandar el resumen por WhatsApp "
+                                              "si me escribe «resumen».'"})
             return
         hoy = datetime.now(LIMA).date()
         await p.result_callback({"agenda": await agenda_de_hoy(self.libreta, self.ficha, hoy),

@@ -9,8 +9,9 @@ Plan de seguridad de la APK (Héctor 16-dic): la app no guarda la clave de nadie
 No decimos si un número es cliente o no (siempre «si es cliente, le llegará el código»), para
 que nadie pueda averiguar quién es cliente probando números.
 
-Esqueleto: las sesiones viven en memoria (un reinicio obliga a volver a entrar). Al encender,
-pasarlas a Supabase (tabla con RLS y sin políticas: solo el service role las lee).
+Las sesiones viven aquí en memoria y, con Supabase conectado, también en la tabla secretaria_sesiones
+(solo su huella; ver BuscadorDeSesiones), así un reinicio no saca a nadie. Los códigos solo viven en memoria:
+duran 5 minutos.
 """
 
 from __future__ import annotations
@@ -26,6 +27,9 @@ INTENTOS_CODIGO = 5
 CODIGOS_POR_VENTANA = 3          # por celular...
 VENTANA_CODIGOS = timedelta(minutes=15)
 PEDIDOS_POR_IP = 10              # ...y por IP, en la misma ventana
+ENTRADAS_POR_IP = 30             # códigos probados desde una IP, en la misma ventana
+CODIGOS_POR_DIA = 10             # por celular: sin esto, probando día y noche se acierta tarde o temprano
+MAX_CLAVES = 5000                # contadores en memoria: pasado esto se botan los que ya vencieron
 DIAS_SESION = 30
 
 
@@ -64,8 +68,10 @@ class Accesos:
     def _huella_codigo(self, celular: str, codigo: str) -> str:
         return hmac.new(self.pimienta.encode(), f"{celular}:{codigo}".encode(), hashlib.sha256).hexdigest()
 
-    def _cupo(self, clave: str, tope: int, ahora: datetime) -> bool:
-        recientes = [t for t in self._pedidos.get(clave, []) if ahora - t < VENTANA_CODIGOS]
+    def _cupo(self, clave: str, tope: int, ahora: datetime, ventana: timedelta = VENTANA_CODIGOS) -> bool:
+        if len(self._pedidos) > MAX_CLAVES:   # que nadie llene la memoria pidiendo con miles de números
+            self._pedidos = {k: v for k, v in self._pedidos.items() if v and ahora - v[-1] < timedelta(days=1)}
+        recientes = [t for t in self._pedidos.get(clave, []) if ahora - t < ventana]
         if len(recientes) >= tope:
             self._pedidos[clave] = recientes
             return False
@@ -81,10 +87,15 @@ class Accesos:
             return None
         if not cliente_id or not self._cupo(f"cel:{celular}", CODIGOS_POR_VENTANA, ahora):
             return None
+        if not self._cupo(f"dia:{celular}", CODIGOS_POR_DIA, ahora, timedelta(days=1)):
+            return None
         codigo = f"{secrets.randbelow(10**6):06d}"
         self._codigos[celular] = _Codigo(cliente_id, self._huella_codigo(celular, codigo),
                                          ahora + timedelta(minutes=MINUTOS_CODIGO))
         return codigo
+
+    def puede_probar(self, ip: str, ahora: datetime | None = None) -> bool:
+        return not ip or self._cupo(f"entrar:{ip}", ENTRADAS_POR_IP, ahora or _ahora())
 
     def entrar(self, celular: str, codigo: str, equipo: str = "",
                ahora: datetime | None = None) -> tuple[str, Sesion] | None:
@@ -121,3 +132,51 @@ class Accesos:
         for h in fuera:
             del self._sesiones[h]
         return len(fuera)
+
+    def de_cliente(self, cliente_id: str) -> list[tuple[str, Sesion]]:
+        ahora = _ahora()
+        return [(h, s) for h, s in self._sesiones.items() if s.cliente_id == cliente_id and ahora <= s.vence]
+
+    def cerrar_huella(self, cliente_id: str, huella: str) -> bool:
+        """Cierra UNA sesión, solo si es de ese cliente."""
+        s = self._sesiones.get(huella)
+        if not s or s.cliente_id != cliente_id:
+            return False
+        del self._sesiones[huella]
+        return True
+
+
+class BuscadorDeSesiones:
+    """Une las sesiones en memoria con las guardadas en la base (Supabase). La memoria va primero."""
+
+    def __init__(self, accesos: Accesos, libreta):
+        self.accesos, self.lib = accesos, libreta
+
+    async def guardar(self, llave: str, s: Sesion) -> None:
+        """Llamar justo después de crear una sesión: si no, un reinicio la olvida."""
+        await self.lib.guardar_sesion_app(_huella(llave), s)
+
+    async def buscar(self, llave: str | None) -> Sesion | None:
+        if not llave:
+            return None
+        return self.accesos.sesion(llave) or await self.lib.sesion_app(_huella(llave))
+
+    async def salir(self, llave: str) -> None:
+        await self.lib.borrar_sesion_app(_huella(llave))   # primero la base: si falla, se avisa y no queda a medias
+        self.accesos.salir(llave)
+
+    async def cerrar_todas(self, cliente_id: str) -> int:
+        en_base = await self.lib.borrar_sesiones_app(cliente_id)
+        return max(en_base, self.accesos.cerrar_todas(cliente_id))
+
+    async def listar(self, cliente_id: str) -> dict[str, Sesion]:
+        return {**dict(await self.lib.sesiones_app(cliente_id)), **dict(self.accesos.de_cliente(cliente_id))}
+
+    async def cerrar_una(self, cliente_id: str, id_corto: str) -> bool:
+        """id_corto = los primeros 16 de la huella (lo que ve la app). Solo entre las SUYAS."""
+        for h in await self.listar(cliente_id):
+            if h[:16] == id_corto:
+                await self.lib.borrar_sesion_app(h)
+                self.accesos.cerrar_huella(cliente_id, h)
+                return True
+        return False

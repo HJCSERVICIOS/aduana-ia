@@ -78,6 +78,7 @@ class Ficha:
     google_token: str = ""
     google_calendario: str = "primary"
     google_desde: str = ""
+    calendario_version: int = 0   # sube con «cerrar sesiones»: el enlace .ics anterior deja de servir
     # Quién puede pasar al celular del profesional: "nadie" | "contactos" | "urgentes"
     transferir: str = "urgentes"
     aviso_del_dia: str = ""     # "Estoy viajando a Chiclayo en avión; aterrizo a las 9 de la noche"

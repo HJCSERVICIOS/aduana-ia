@@ -307,8 +307,10 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 
 ## Encender (cuando Héctor dé el OK)
 
+0. Primero los pasos de `docs/seguridad-secretaria.md`: sin esas claves no arranca.
+
 1. `SECRETARIA_RANURAS=1` en el `.env` (0 = apagada).
-2. Correr `supabase/003_secretaria.sql` y `supabase/007_secretaria_cierre.sql` en el proyecto de Supabase de Secretaria VIP (o usar `fichas_ejemplo.json` sin Supabase).
+2. Correr `supabase/003_secretaria.sql`, `supabase/007_secretaria_cierre.sql` y `supabase/008_secretaria_seguridad.sql` en el proyecto de Supabase de Secretaria VIP (o usar `fichas_ejemplo.json` sin Supabase).
 3. Grabar `sonidos/buzon-secretaria` ("El profesional no puede atender; deje su mensaje después del tono").
 4. Crear la carpeta `servidor/buzon` con permiso para el usuario de Asterisk.
 5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a

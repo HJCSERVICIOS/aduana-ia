@@ -17,6 +17,7 @@ services:
 
   bot:
     build: .
+    security_opt: ["no-new-privileges:true"]
     network_mode: host
     restart: unless-stopped
     env_file: .env
@@ -25,6 +26,7 @@ services:
       - ./grabaciones:/srv/grabaciones
       - ./privado:/srv/privado:ro       # QR del Yape de la empresa (fuera de git)
       - ./descargas:/srv/descargas:ro   # APK firmada + version.json (fuera de git)
+      - ./buzon:/srv/buzon              # mensajes de voz: el borrado automático y «borrar mi cuenta» los quitan
       - ./anuncios:/srv/anuncios        # anuncios de transferencia (se borran solos a los 3 min)
 
   # Post-llamada: transcribe las llamadas troleadas, pone pito a datos personales

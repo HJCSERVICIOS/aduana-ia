@@ -69,7 +69,7 @@ def leer_respuesta(texto: str) -> list[Orden]:
     try:
         datos = json.loads(texto or "[]")
     except json.JSONDecodeError:
-        logger.warning(f"Secretaria: Gemini no devolvió JSON: {texto[:200]!r}")
+        logger.warning(f"Secretaria: Gemini no devolvió JSON al leer una orden")   # sin el contenido (privacidad)
         return []
     return [Orden.de_dict(d) for d in datos if isinstance(d, dict) and d.get("tipo") in TIPOS]
 

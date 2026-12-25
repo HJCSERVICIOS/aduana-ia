@@ -125,7 +125,7 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
     try:
         d = json.loads(r.text or "{}")
     except json.JSONDecodeError:
-        logger.warning(f"Secretaria: la captura no se pudo leer: {r.text[:200]!r}")
+        logger.warning(f"Secretaria: Gemini no devolvió JSON al leer una captura")   # sin el contenido
         return None
     if not d.get("es_yape") or not d.get("monto"):
         return None
@@ -163,6 +163,10 @@ def calza(captura: Yapeo, aviso: Yapeo, por_monto: bool = False) -> bool:
         return captura.codigo == aviso.codigo
     if captura.operacion and aviso.operacion:
         return captura.operacion == aviso.operacion
+    if aviso.codigo:
+        # El aviso trae código y la captura no lo muestra: el monto solo no prueba nada (otro cliente pudo
+        # pagar lo mismo hoy y alguien mandar una captura recortada o inventada para quedarse con su pago).
+        return False
     if captura.nombre and aviso.nombre and len(_palabras(captura.nombre) & _palabras(aviso.nombre)) >= 2:
         return True
     return por_monto

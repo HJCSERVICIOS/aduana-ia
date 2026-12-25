@@ -2,6 +2,15 @@
 # de Let's Encrypt solo. La API real escucha en 127.0.0.1:8080 y no se expone.
 {$DOMINIO_API} {
 	encode gzip
+	# Nada legítimo pesa más que una foto
+	request_body {
+		max_size 12MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
 	# Solo las rutas que usan la app y n8n.
 	@api path /salud /decision/* /ajustes /rechazo
 	# Revisión humana (escuchar y aprobar audios): servicio post-llamada
@@ -11,8 +20,12 @@
 	# App de Secretaria VIP: descarga, versión y entrada con código (docs/seguridad-apk.md)
 	@app path /app/*
 	handle @app {
-		header Strict-Transport-Security "max-age=31536000"
-		header X-Content-Type-Options nosniff
+		reverse_proxy 127.0.0.1:{$API_PORT:8080}
+	}
+	# De la Secretaria solo salen a internet estas rutas; cada una trae su propia clave o no muestra datos.
+	# Todo lo demás de /secretaria/* (fichas, recados, pagos) lo usa n8n por la red interna de la VPS.
+	@secretaria path /secretaria/r/* /secretaria/recomiendame.png /secretaria/calendario/* /secretaria/google/conectar /secretaria/google/vuelta /secretaria/yape/aviso
+	handle @secretaria {
 		reverse_proxy 127.0.0.1:{$API_PORT:8080}
 	}
 	handle @api {

@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -72,13 +74,13 @@ val sherpaVersion = "1.13.8"
 val sherpaSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
 val sherpaAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaVersion.aar").asFile
 // Se revisa al configurar (también al «Sync» de Android Studio), para que el .aar exista antes de resolver.
-fun shaDe(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())
+fun shaDe(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes())
     .joinToString("") { "%02x".format(it) }
 if (!sherpaAar.isFile || shaDe(sherpaAar) != sherpaSha256) {
     sherpaAar.parentFile.mkdirs()
     val url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-$sherpaVersion.aar"
     logger.lifecycle("Bajando sherpa-onnx $sherpaVersion (50 MB, una sola vez)…")
-    java.net.URI(url).toURL().openStream().use { e -> sherpaAar.outputStream().use { e.copyTo(it) } }
+    URI(url).toURL().openStream().use { e -> sherpaAar.outputStream().use { e.copyTo(it) } }
     val sha = shaDe(sherpaAar)
     if (sha != sherpaSha256) {
         sherpaAar.delete()

@@ -70,6 +70,8 @@ def test_secretaria_pide_apellido_y_entrega_por_nombre():
     assert "clave" in identificar(nombre_completo="Carmen Suárez")["pide"]
     assert identificar(nombre_completo="Carmen Suárez", respuesta_control="perro")["recados"] == "ninguno"
     assert "jueves" in identificar(nombre_completo="Carmen Suárez", respuesta_control="Gato")["recados"][0]
+    s = SesionSecretaria(cfg=None, libreta=lib, avisos=None)      # otra llamada: por llamada hay tope de nombres
+    s.ficha, s.numero = f, "955000112"
     assert identificar(nombre_completo="Luisa Torres")["pase_directo"]
 
 

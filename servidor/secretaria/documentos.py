@@ -45,6 +45,7 @@ LECTOR = os.getenv("SECRETARIA_LECTOR_FOTOS", "gemini").strip().lower()
 SEGUNDOS_POR_FOTO = 10
 VIGENCIA = timedelta(hours=24)
 MAX_IMAGEN = 8 * 1024 * 1024        # WhatsApp comprime las fotos a < 1 MB; 8 MB por si mandan un documento
+MAX_PIXELES = 50_000_000
 TIPOS_IMAGEN = ("image/jpeg", "image/png", "image/webp")
 HABILIDAD = "leer_documentos"
 MARCA_SALUD = "💊"
@@ -166,6 +167,8 @@ def texto_de_imagen(imagen: bytes, lado_max: int = 1600) -> str:
     from PIL import Image, ImageOps
 
     with Image.open(io.BytesIO(imagen)) as im:
+        if im.width * im.height > MAX_PIXELES:   # «bomba»: archivo chico que al abrirse llena la memoria
+            return ""
         im = ImageOps.exif_transpose(im).convert("RGB")
         im.thumbnail((lado_max, lado_max))
         arr = np.asarray(im)[:, :, ::-1].copy()      # PaddleOCR espera BGR

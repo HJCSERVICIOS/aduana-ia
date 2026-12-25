@@ -11,20 +11,22 @@ from loguru import logger
 class Avisos:
     """Manda eventos al webhook de n8n. Si no hay webhook, solo los registra en el log."""
 
-    def __init__(self, webhook: str):
+    def __init__(self, webhook: str, clave: str = ""):
         self.webhook = webhook
-        self.cliente = httpx.AsyncClient(timeout=6.0)
+        self.cliente = httpx.AsyncClient(timeout=6.0, headers={"X-Aduana-Clave": clave} if clave else {})
 
     async def enviar(self, evento: str, datos: dict):
         carga = {"evento": evento, **datos}
         if not self.webhook:
-            logger.info(f"[aviso sin webhook] {carga}")
+            # Nunca el contenido: lleva códigos de entrada, recados y celulares.
+            logger.info(f"[aviso sin webhook] {evento} ({', '.join(sorted(datos))})")
             return
         try:
             r = await self.cliente.post(self.webhook, json=carga)
             r.raise_for_status()
         except Exception as e:
-            logger.error(f"No se pudo avisar a n8n ({evento}): {e}")
+            r = getattr(e, "response", None)   # sin la dirección del webhook, que es secreta
+            logger.error(f"No se pudo avisar a n8n ({evento}): {f'HTTP {r.status_code}' if r is not None else type(e).__name__}")
 
 
 class Decisiones:

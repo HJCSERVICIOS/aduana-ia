@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -47,7 +48,9 @@ class InicioActivity : AppCompatActivity() {
         raiz.addView(Button(this).apply { text = "Cambiar el nombre de mi secretaria"; setOnClickListener { pedirNombre(false) } })
         raiz.addView(Button(this).apply { text = "Buscar actualización"; setOnClickListener { actualizar(true) } })
         raiz.addView(Button(this).apply { text = "Salir de este celular"; setOnClickListener { salir() } })
-        setContentView(raiz)
+        raiz.addView(Button(this).apply { text = "Mis celulares conectados"; setOnClickListener { verSesiones() } })
+        raiz.addView(Button(this).apply { text = "Borrar mi cuenta"; setOnClickListener { confirmarBorrado() } })
+        setContentView(ScrollView(this).apply { addView(raiz) })
         cargar()
         actualizar(false)
     }
@@ -211,6 +214,44 @@ class InicioActivity : AppCompatActivity() {
     private fun salir() = thread {
         runCatching { Servidor.post("/app/salir", JSONObject(), llave()) }
         runOnUiThread { volverAEntrar() }
+    }
+
+    /** En qué celulares está abierta la cuenta, y un botón para cerrarla en todos (celular perdido). */
+    private fun verSesiones() = thread {
+        val r = runCatching { Servidor.get("/app/sesiones", llave()).getJSONArray("sesiones") }
+        runOnUiThread {
+            r.onFailure { aviso("Sin conexión", it.message ?: "Intente de nuevo.") }
+            r.onSuccess { lista ->
+                val texto = (0 until lista.length()).map { lista.getJSONObject(it) }.joinToString("\n") {
+                    "• ${it.optString("equipo")}" + if (it.optBoolean("esta")) " (este)" else ""
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Celulares conectados")
+                    .setMessage("$texto\n\nSi no reconoce alguno, cierre todos. Para volver a entrar se pide un código.")
+                    .setPositiveButton("Cerrar en todos") { _, _ -> pedirYSalir("/app/salir-de-todo", "No se pudieron cerrar") }
+                    .setNegativeButton("Está bien", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun confirmarBorrado() {
+        AlertDialog.Builder(this)
+            .setTitle("¿Borrar su cuenta?")
+            .setMessage("Se borran sus datos, recados, citas y mensajes de voz, y su secretaria deja de contestar. " +
+                "Pierde los días que le queden pagados. No se puede deshacer.")
+            .setPositiveButton("Sí, borrar todo") { _, _ -> pedirYSalir("/app/borrar-cuenta", "No se pudo borrar") }
+            .setNegativeButton("No", null)
+            .show()
+    }
+
+    /** Solo sale de la app si el servidor confirmó: nunca dice «borrado» si no fue verdad. */
+    private fun pedirYSalir(ruta: String, siFalla: String) = thread {
+        val r = runCatching { Servidor.post(ruta, JSONObject(), llave()) }
+        runOnUiThread {
+            r.onSuccess { volverAEntrar() }
+            r.onFailure { aviso(siFalla, it.message ?: "Intente de nuevo.") }
+        }
     }
 
     private fun volverAEntrar() {

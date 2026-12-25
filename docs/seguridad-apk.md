@@ -50,8 +50,8 @@ desconocidas» para nuestra app. `obligatoria: true` no deja seguir sin actualiz
 (evento `app_codigo`). `POST /app/entrar {celular, codigo, equipo}` → llave de 30 días.
 Rutas con sesión: `Authorization: Bearer <llave>`. El celular debe ser el `movil` de la ficha.
 
-Pendiente: guardar sesiones en Supabase (hoy en memoria: un reinicio pide volver a entrar);
-pantalla «mis sesiones»; aviso por WhatsApp cuando se entra desde un celular nuevo.
+Las sesiones se guardan en Supabase (solo su huella), la app muestra los celulares conectados y cada entrada
+avisa por WhatsApp. Ver [seguridad-secretaria.md](seguridad-secretaria.md).
 
 ## 7. Datos y Ley 29733 (datos de salud = sensibles)
 
@@ -79,7 +79,7 @@ Falta:
 1. Pantallas: resumen del día y minutos, recados, agenda, «Darle órdenes» (micrófono), configurar
    (llamar a la central), **activar el desvío de llamadas** (códigos por operador), pagar con Yape, recomendar.
    Propuesta: cáscara nativa (lo de seguridad) + pantallas servidas por nuestro servidor, para cambiarlas sin reinstalar.
-2. Rutas `/app/*` con sesión para esas pantallas (reutilizan lo que ya usa el simulador) y sesiones en Supabase.
-3. Compilar y probar en 3 celulares (Samsung, Xiaomi, Motorola). Este esqueleto aún no se ha compilado.
+2. Rutas `/app/*` con sesión para esas pantallas (reutilizan lo que ya usa el simulador).
+3. Compilar y probar en 3 celulares (Samsung, Xiaomi, Motorola). Compila desde el 25-dic; falta probarlo en un teléfono.
 4. Plantilla de autenticación en Meta para el código.
 5. Lo legal del punto 7.

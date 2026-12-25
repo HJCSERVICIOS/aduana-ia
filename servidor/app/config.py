@@ -64,10 +64,14 @@ class Config:
     secretaria_supabase_url: str = os.getenv("SECRETARIA_SUPABASE_URL", "")
     secretaria_supabase_key: str = os.getenv("SECRETARIA_SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
+    # Va en la cabecera X-Aduana-Clave; en n8n: Webhook → Authentication → Header Auth con esta misma clave.
+    n8n_clave: str = os.getenv("N8N_CLAVE", "")
     api_token: str = os.getenv("API_TOKEN", "")
     # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).
     api_host: str = os.getenv("API_HOST", "127.0.0.1")
     api_puerto: int = int(os.getenv("API_PORT", "8080"))
+    # IP(s) del proxy web (Caddy) separadas por coma: solo a él se le cree quién es el visitante.
+    proxy_confiable: str = os.getenv("PROXY_CONFIABLE", "127.0.0.1")
     carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")

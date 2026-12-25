@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from .almacen import crear_almacen, normalizar
 from .avisos import Avisos, decisiones
+from .blindaje import Blindaje
 from .config import TOPE_MINUTOS_TROLEO, config
 from .correlacion import correlador
 
@@ -37,7 +38,8 @@ from secretaria.resumen import programador as programador_secretaria
 from secretaria.ruteo import para_dialplan, rutear
 
 LIMA = ZoneInfo("America/Lima")
-api = FastAPI(title="Aduana IA")
+api = FastAPI(title="Aduana IA", docs_url=None, redoc_url=None, openapi_url=None)   # sin mapa público de rutas
+api.add_middleware(Blindaje)
 estado: dict = {"almacen": None, "libreta": None}
 
 
@@ -196,14 +198,18 @@ async def principal():
     estado["almacen"] = almacen
     if config.telefono_titular:
         correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
-    avisos = Avisos(config.n8n_webhook)
+    avisos = Avisos(config.n8n_webhook, config.n8n_clave)
     estado["avisos"] = avisos
-    servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info"))
+    servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info",
+                                            # las direcciones llevan claves y celulares: no van al registro
+                                            access_log=False, forwarded_allow_ips=config.proxy_confiable))
     ranuras = [bucle_ranura(i, almacen, avisos) for i in range(config.llamadas_simultaneas)]
     if config.secretaria_ranuras > 0:
         from secretaria.llamada import atender_una_llamada as atender_secretaria
         estado["libreta"] = crear_libreta(config.secretaria_supabase_url, config.secretaria_supabase_key,
                                           config.secretaria_fichas)
+        from secretaria.arranque import exigir
+        exigir(config, estado["libreta"])   # con clientes reales no se enciende a medio proteger
         ranuras += [bucle_ranura(i, estado["libreta"], avisos, atender_secretaria)
                     for i in range(config.secretaria_ranuras)]
         # Ranuras con voz de hombre para quienes eligieron «secretario» (Héctor 23:41)
@@ -211,6 +217,8 @@ async def principal():
         ranuras += [bucle_ranura(100 + i, estado["libreta"], avisos, partial(atender_secretaria, hombre=True))
                     for i in range(config.secretario_ranuras)]
         ranuras.append(programador_secretaria(estado["libreta"], avisos))
+        from secretaria.retencion import programador as borrado_automatico
+        ranuras.append(borrado_automatico(estado["libreta"]))
         logger.info(f"Secretaria VIP encendida con {config.secretaria_ranuras} ranuras")
     await asyncio.gather(servidor.serve(), *ranuras)
 

@@ -15,12 +15,14 @@ from datetime import date, datetime, timedelta, timezone
 from .modelos import Ficha
 
 
-def clave(cliente_id: str, secreto: str) -> str:
-    return hmac.new((secreto or "sin-clave").encode(), f"cal:{cliente_id}".encode(), hashlib.sha256).hexdigest()[:24]
+def clave(cliente_id: str, secreto: str, version: int = 0) -> str:
+    """version sube cuando el cliente pide «cerrar sesiones»: así un enlace que se filtró deja de servir."""
+    dato = f"cal:{cliente_id}" + (f":{version}" if version else "")
+    return hmac.new((secreto or "sin-clave").encode(), dato.encode(), hashlib.sha256).hexdigest()[:24]
 
 
-def enlace(base: str, cliente_id: str, secreto: str) -> str:
-    return f"{base.rstrip('/')}/secretaria/calendario/{cliente_id}.ics?k={clave(cliente_id, secreto)}"
+def enlace(base: str, cliente_id: str, secreto: str, version: int = 0) -> str:
+    return f"{base.rstrip('/')}/secretaria/calendario/{cliente_id}.ics?k={clave(cliente_id, secreto, version)}"
 
 
 def _esc(t: str) -> str:
