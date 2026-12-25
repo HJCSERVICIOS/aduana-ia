@@ -89,3 +89,13 @@ def test_api_portero_solo_desde_el_vps():
     assert "aduana/" in cli.get("/escena", params={"tema": "cobranza"}).text
     lejos = TestClient(main.api, client=("8.8.8.8", 5000))
     assert lejos.get("/portero").status_code == 403
+
+
+def test_escena_grabada_usa_solo_audios_que_existen():
+    from app.portero import armar_escena_grabada, RISAS_FINALES
+    sonidos = RAIZ / "sonidos"
+    for semilla in range(30):
+        lista = armar_escena_grabada(random.Random(semilla))
+        assert lista[-1] in RISAS_FINALES
+        for i in lista:
+            assert (sonidos / f"{i}.wav").exists(), i

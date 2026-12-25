@@ -22,6 +22,12 @@ EMERGENCIAS_PERU = ("105", "106", "116", "117", "113", "115", "110", "100", "911
 TOPE_MINUTOS_TROLEO = 1.5
 
 
+# Cabeceras que Asterisk manda en el INVITE y que el código lee. pipecat solo entrega
+# las que se nombran aquí (sin esto, X-Secretaria-Cliente llegaba vacía).
+CABECERAS_SIP = ("X-Aduana-Origen", "X-Aduana-Diversion", "X-Aduana-History", "X-Aduana-Llamada",
+                 "X-Aduana-Restante", "X-Secretaria-Cliente", "X-Secretaria-Vuelta")
+
+
 @dataclass
 class Config:
     # IA
@@ -79,9 +85,17 @@ class Config:
     # Secretaria VIP (ver secretaria/LEEME.md). 0 ranuras = apagada.
     secretaria_ranuras: int = int(os.getenv("SECRETARIA_RANURAS", "0"))
     secretario_ranuras: int = int(os.getenv("SECRETARIO_RANURAS", "0"))  # voz de hombre
-    secretaria_puerto_sip: int = int(os.getenv("SECRETARIA_SIP_PORT", "5072"))
+    # Abuelitos grabados con turnos de verdad (app/abuelos.py, extensión SIP «abuelos»).
+    # Llamadas de abuelitos a la vez (sin IA, casi no gastan). Si están todas ocupadas, Asterisk pone la
+    # escena grabada vieja que NO escucha (robot 19-dic: 4 de 160 llamadas). Subir con los clientes.
+    abuelos_ranuras: int = int(os.getenv("ABUELOS_RANURAS", "4"))
+    # Interfaz de red del motor SIP. Vacío = la que elija el sistema (en el VPS sale con la
+    # IP pública; pjsip.conf la acepta para bot/secretaria). "lo" NO sirve: baresip no registra.
+    sip_interfaz: str = os.getenv("SIP_INTERFAZ", "")
     # Sin Supabase, las fichas de los clientes se leen de este JSON.
     secretaria_fichas: str = os.getenv("SECRETARIA_FICHAS", "secretaria/fichas_ejemplo.json")
+    # Sin Supabase: dónde se guardan las fichas para que la configuración no se pierda al reiniciar
+    secretaria_guardado: str = os.getenv("SECRETARIA_GUARDADO", "")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
     # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
@@ -98,6 +112,22 @@ class Config:
     app_pimienta: str = os.getenv("APP_PIMIENTA", "")
     # Clave SOLO para el celular de cobro (Notification Forwarder → /secretaria/yape/aviso).
     yape_token: str = os.getenv("YAPE_TOKEN", "")
+
+    def ajustes_sip(self) -> dict:
+        """Ajustes que TODAS las conexiones SIP del proceso deben compartir.
+
+        pipecat arranca un solo motor SIP (baresip) por proceso: puerto, interfaz y
+        tope de llamadas son de todo el proceso, no de cada ranura. Si una ranura
+        pide otros valores, pipecat la tumba ("SIP runtime is already up...").
+        """
+        total = (self.llamadas_simultaneas + self.secretaria_ranuras + self.secretario_ranuras
+                 + self.abuelos_ranuras)
+        return {"net_interface": self.sip_interfaz or None, "sip_port": self.sip_puerto_local,
+                "expose_headers": CABECERAS_SIP,
+                "max_concurrent_calls": max(2, total),
+                # Sin registro: Asterisk tiene la dirección fija de cada extensión (pjsip.conf). Con registro, el
+                # contacto compartido por las ranuras se perdía entre llamadas (robot 20-dic: 6 de cada 10 al buzón).
+                "reg_interval": 0}
 
 
 config = Config()

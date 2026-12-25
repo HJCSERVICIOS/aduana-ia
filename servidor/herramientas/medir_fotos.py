@@ -214,7 +214,7 @@ def main():
     ap.add_argument("--gemini", action="store_true")
     ap.add_argument("--sin-paddle", action="store_true")
     ap.add_argument("--dificil", action="store_true", help="fotos malas: más borrosas, chuecas y comprimidas")
-    ap.add_argument("--modelo", default=os.getenv("SECRETARIA_MODELO_TEXTO", "gemini-flash-lite-latest"))
+    ap.add_argument("--modelo", default=os.getenv("SECRETARIA_MODELO_TEXTO", "gemini-3.5-flash-lite"))
     a = ap.parse_args()
     salida = Path(a.guardar) if a.guardar else None
     bajar_fuentes(Path(a.fuentes))

@@ -126,7 +126,8 @@ async def _gemini(api_key: str, modelo: str, contenido: list, hoy: date) -> dict
     from google.genai import types
 
     cliente = genai.Client(api_key=api_key)
-    r = await cliente.aio.models.generate_content(
+    from .voz import generar
+    r = await generar(cliente,
         model=modelo, contents=contenido,
         config=types.GenerateContentConfig(system_instruction=instruccion(hoy), response_mime_type="application/json",
                                            response_schema=ESQUEMA, temperature=0))

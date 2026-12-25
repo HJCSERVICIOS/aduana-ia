@@ -14,9 +14,16 @@ class Avisos:
     def __init__(self, webhook: str, clave: str = ""):
         self.webhook = webhook
         self.cliente = httpx.AsyncClient(timeout=6.0, headers={"X-Aduana-Clave": clave} if clave else {})
+        # Otros que también oyen cada aviso (p. ej. el WhatsApp de Meta de la Secretaria, 25-dic).
+        self.oyentes: list = []
 
     async def enviar(self, evento: str, datos: dict):
         carga = {"evento": evento, **datos}
+        for oyente in self.oyentes:
+            try:
+                await oyente(evento, datos)
+            except Exception as e:
+                logger.exception(f"Un oyente de avisos falló ({evento}): {e}")
         if not self.webhook:
             # Nunca el contenido: lleva códigos de entrada, recados y celulares.
             logger.info(f"[aviso sin webhook] {evento} ({', '.join(sorted(datos))})")

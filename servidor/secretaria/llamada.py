@@ -23,12 +23,14 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
-from pipecat.services.google.gemini_live.llm import GeminiLiveLLMService
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.sip.connection import SIPConnection
 from pipecat.transports.sip.transport import SIPParams, SIPTransport
 from pipecat.workers.runner import WorkerRunner
 
+from pipecat.services.google.gemini_live.llm import ContextWindowCompressionParams
+
+from app.gemini_perezoso import GeminiPerezoso as GeminiLiveLLMService
 from app.almacen import normalizar
 from app.avisos import Avisos
 from app.config import Config
@@ -59,9 +61,14 @@ class DetectorEmergencia(FrameProcessor):
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
-        if isinstance(frame, TranscriptionFrame) and es_emergencia(frame.text, getattr(self.sesion.ficha, 'rubro', '')):
-            self.sesion._tarea(self.sesion.emergencia(frame.text))
+        if isinstance(frame, TranscriptionFrame):
+            self.sesion.dicho.append(frame.text.strip())
+            if es_emergencia(frame.text, getattr(self.sesion.ficha, 'rubro', '')):
+                self.sesion._tarea(self.sesion.emergencia(frame.text))
         await self.push_frame(frame, direction)
+
+
+FIN_CONFIG_S = 60   # tiempo para leer el resumen y despedirse antes de colgar
 
 
 class SesionSecretaria:
@@ -74,6 +81,7 @@ class SesionSecretaria:
         self.entregados: list[str] = []
         self.citas: list[str] = []
         self.mensajes: list[dict] = []
+        self.dicho: list[str] = []   # lo que dijo quien llama (transcripción), por si la IA no anota el mensaje
         self.transferida = False
         self.vuelta = False     # la llamada volvió: el profesional no contestó o marcó 2
         self.jefe = False
@@ -344,10 +352,17 @@ class SesionSecretaria:
     def _es_jefe(self) -> bool:
         return self.jefe and self.jefe_verificado
 
+    def _avance(self, paso: str):
+        """Anota que ese paso de la configuración ya se respondió (para retomar si se corta)."""
+        if self.configurando and paso and paso not in self.ficha.avance_config:
+            self.ficha.avance_config.append(paso)
+
     async def h_config_empezar(self, p: FunctionCallParams):
         if not self._es_jefe():
             await p.result_callback({"error": "no autorizado"})
             return
+        if self.ficha.configurada:   # reconfigurar desde cero (lo de antes queda hasta que lo cambie)
+            self.ficha.avance_config = []
         self.configurando = True
         await p.result_callback({"instrucciones": configuracion.instrucciones_configuracion(self.ficha)})
 
@@ -366,6 +381,9 @@ class SesionSecretaria:
         except ValueError as e:
             await p.result_callback({"error": str(e)})
             return
+        self._avance("nombre" if a.get("nombre") else "")
+        self._avance("profesion" if a.get("profesion") else "")
+        self._avance("tratamiento" if a.get("tratamiento") else "")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"saludo_para_leer": nuevo})
 
@@ -379,6 +397,7 @@ class SesionSecretaria:
         except (ValueError, TypeError) as e:
             await p.result_callback({"error": str(e)})
             return
+        self._avance("pagos")
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(hecho)
         await p.result_callback({"ok": hecho})
@@ -396,6 +415,7 @@ class SesionSecretaria:
         except (ValueError, TypeError, KeyError):
             await p.result_callback({"error": "fecha inválida"})
             return
+        self._avance("cumpleanos")
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(hecho)
         await p.result_callback({"ok": hecho})
@@ -406,6 +426,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         dicho = asistente.elegir(self.ficha, "m" if p.arguments.get("voz") == "masculina" else "f")
+        self._avance("asistente")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"decir": dicho, "nota": "la voz nueva se oye desde la próxima llamada"})
 
@@ -419,6 +440,7 @@ class SesionSecretaria:
             await p.result_callback({"error": "no entendí el nombre", "decir": asistente.pregunta_nombre(self.ficha)})
             return
         dicho = asistente.poner_nombre(self.ficha, n)
+        self._avance("nombre_asistente")
         await self.libreta.guardar_ficha(self.ficha)
         await p.result_callback({"decir": dicho})
 
@@ -428,13 +450,15 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         clave, respuesta = p.arguments.get("clave", ""), p.arguments.get("respuesta", "")
-        if clave not in configuracion.POR_CLAVE and clave not in ("recados_modo", "vehiculo", "hijos", "independiente"):
+        if clave not in configuracion.POR_CLAVE and clave not in ("recados_modo", "pagos_modo", "vehiculo", "hijos",
+                                                                       "independiente"):
             await p.result_callback({"error": f"clave desconocida; hay: {', '.join(configuracion.POR_CLAVE)}"})
             return
         dicho = configuracion.responder(self.ficha, clave, respuesta)
         if not dicho:
             await p.result_callback({"no_entendi": "Repregunta en una frase corta, con las opciones."})
             return
+        self._avance(clave)
         await self.libreta.guardar_ficha(self.ficha)
         self.ordenes_jefe.append(dicho)
         await p.result_callback({"decir": dicho})
@@ -458,21 +482,39 @@ class SesionSecretaria:
             await p.result_callback({"error": "no autorizado"})
             return
         self.ficha.configurada = True
+        self.ficha.avance_config = []
         await self.libreta.guardar_ficha(self.ficha)
         texto = configuracion.resumen(self.ficha)
         await self.avisos.enviar("secretaria_configurada", {"cliente_id": self.ficha.cliente_id, "texto": texto})
-        await p.result_callback({"leer": texto})
+        await p.result_callback({"decir": configuracion.cierre(self.ficha), "resumen_enviado_por_whatsapp": texto})
+        # Terminó el cuestionario: la central cuelga sola aunque ella olvide llamar a colgar (Héctor 19-dic)
+        self._tarea(self.terminar(demora=FIN_CONFIG_S))
 
     async def h_colgar(self, p: FunctionCallParams):
         await p.result_callback({"estado": "colgando"})
         self._tarea(self.terminar(demora=3.0))
 
     # ---------- cierre ----------
+    def mensaje_de_respaldo(self):
+        """Robot 20-dic: a veces la IA se despedía SIN llamar a tomar_mensaje ni agendar_cita y el recado se
+        perdía. Si quien llamó habló y no quedó nada anotado, se guarda lo que dijo, tal cual."""
+        if self.jefe or self.configurando or self.mensajes or self.citas or self.transferida or self.entregados:
+            return
+        texto = " ".join(t for t in self.dicho if t).strip()
+        if len(texto.split()) < 4:      # solo «aló» o nada: no hay recado
+            return
+        self.mensajes.append({"nombre": self.nombre, "mensaje": texto[:800], "urgente": False,
+                              "celular": self.numero, "empresa": "", "motivo": "",
+                              "resumen": "(anotado de lo que dijo) " + texto[:300], "automatico": True})
+
     async def cerrar(self):
         for t in list(self._tareas):
             t.cancel()
         if not self.ficha:
             return
+        self.mensaje_de_respaldo()
+        logger.info(f"Secretaria anotó: nombre={self.nombre!r} citas={self.citas} mensajes="
+                    f"{[(m.get('nombre'), m.get('celular'), m.get('mensaje'), m.get('automatico', False)) for m in self.mensajes]}")
         duracion = time.monotonic() - self.inicio
         # Héctor 15-dic 8:06: todo se cobra, MENOS la llamada para configurar la secretaria por voz.
         cobrable = 0 if self.configurando else duracion
@@ -560,7 +602,7 @@ def _esquemas(s: SesionSecretaria) -> list[FunctionSchema]:
         FunctionSchema("configurar_funcion", "Solo con el jefe: guarda lo que contestó a una función del guion, o un "
                        "cambio que pide («cambia la regla de los bancos»). Devuelve la frase corta que debes decir.", {
             "clave": {"type": "string", "enum": list(configuracion.POR_CLAVE) + [
-                "recados_modo", "vehiculo", "hijos", "independiente"]},
+                "recados_modo", "pagos_modo", "vehiculo", "hijos", "independiente"]},
             "respuesta": {"type": "string", "description": "Lo que dijo, en sus palabras"}},
             ["clave", "respuesta"], handler=s.h_funcion),
         FunctionSchema("activar_habilidad", "Solo con el jefe: activa o apaga una habilidad tras su sí o no.", {
@@ -589,8 +631,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
     """hombre=True: ranura del «secretario» (voz masculina; Asterisk le manda los clientes que lo eligieron)."""
     from .asistente import VOZ_GEMINI_HOMBRE, VOZ_GEMINI_MUJER
     conexion = SIPConnection(user="secretario" if hombre else "secretaria", domain=cfg.sip_dominio, password=cfg.sip_password,
-                             sip_port=cfg.secretaria_puerto_sip,
-                             max_concurrent_calls=max(2, cfg.secretaria_ranuras))
+                             **cfg.ajustes_sip())
     transport = SIPTransport(conexion, SIPParams(audio_in_enabled=True, audio_out_enabled=True, auto_answer=False))
     sesion = SesionSecretaria(cfg, libreta, avisos)
     sesion.transport = transport
@@ -599,15 +640,21 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
         settings=GeminiLiveLLMService.Settings(
             model=cfg.modelo_gemini, voice=VOZ_GEMINI_HOMBRE if hombre else VOZ_GEMINI_MUJER, language=cfg.idioma,
             system_instruction=("Eres un secretario virtual." if hombre else "Eres una secretaria virtual.") + " Espera la ficha del cliente en mensajes [SISTEMA].",
+            # Sin compresión, Gemini Live corta las sesiones de audio a los ~15 min; la configuración puede durar más.
+            # Si Google cierra la conexión (~10 min), pipecat reconecta con el «handle» de reanudación.
+            context_window_compression=ContextWindowCompressionParams(enabled=True),
         ),
-        inference_on_context_initialization=False,
+        # True: el primer mensaje con run_llm («Saluda ahora») hace hablar a la IA. Con False el saludo
+        # quedaba en el contexto sin respuesta y solo hablaba cuando quien llama decía algo (robot 19-dic).
+        inference_on_context_initialization=True,
     )
     contexto = LLMContext(tools=_esquemas(sesion))
     agregadores = LLMContextAggregatorPair(contexto)
     # El detector va justo antes de la IA: ahí suben las transcripciones de lo que dice quien llama.
     pipeline = Pipeline([transport.input(), agregadores.user(), DetectorEmergencia(sesion), llm,
                          transport.output(), agregadores.assistant()])
-    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000))
+    worker = PipelineWorker(pipeline, params=PipelineParams(audio_in_sample_rate=16000, audio_out_sample_rate=24000),
+                            idle_timeout_secs=None)
     sesion.worker = worker
     atendida = asyncio.Event()
 
@@ -623,6 +670,7 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
             await worker.queue_frame(EndFrame())
             return
         atendida.set()
+        await llm.conectar()
         await connection.answer()
 
     @transport.event_handler("on_client_connected")
@@ -638,7 +686,9 @@ async def atender_una_llamada(cfg: Config, libreta, avisos: Avisos, ranura: int,
         if not atendida.is_set():
             await worker.queue_frame(EndFrame())
 
-    reciclaje = asyncio.create_task(reciclar())
+    # Ya no se recicla la ranura: Gemini se conecta recién al entrar la llamada, y al
+    # reciclar se borraba el registro SIP compartido de las otras ranuras (llamadas sin contestar).
+    reciclaje = asyncio.create_task(asyncio.sleep(0))
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
     logger.info(f"Secretaria ranura {ranura} lista")

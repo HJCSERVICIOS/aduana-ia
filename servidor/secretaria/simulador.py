@@ -118,62 +118,29 @@ class Buzon:
         return f"/simulador/img/{clave}.png"
 
     async def enviar(self, evento: str, datos: dict):
+        """La misma regla que el WhatsApp real (salida.py); aquí cada envío cae en el chat de un celular."""
+        from . import salida
         ficha = await self.lib.ficha(datos.get("cliente_id", "")) if datos.get("cliente_id") else None
-        cel = datos.get("celular") or (ficha.movil if ficha else "")
-        texto = datos.get("texto", "")
-        if evento == "secretaria_resumen":   # lo que pasó en una llamada (n8n lo arma así)
-            partes = [f"recado entregado: {x}" for x in datos.get("recados_entregados", [])]
-            partes += [f"mensaje: {m.get('mensaje')}" for m in datos.get("mensajes", [])]
-            partes += [f"cita: {c}" for c in datos.get("citas", [])]
-            if datos.get("transferida"):
-                partes.append("te pasé la llamada")
-            texto = (f"📞 Llamó {datos.get('nombre') or datos.get('numero')} "
-                     f"({_dur(datos.get('duracion_s', 0))}). " + ("; ".join(partes) or "No dejó mensaje.")
-                     + f" Le quedan {datos.get('minutos_quedan')} min.")
-            if ficha and ficha.modo_aviso != "inmediato":
-                cel = EMPRESA  # en modo "resumen" esto no le llega al cliente: va al resumen de la noche
-                texto = "(registro interno, el cliente lo verá en su resumen de la noche) " + texto
-        elif evento in ("secretaria_mensaje", "secretaria_urgente"):
-            texto = texto or f"{'🚨 URGENTE ' if evento.endswith('urgente') else ''}📩 {datos.get('nombre')}: " \
-                             f"{datos.get('mensaje')}"
-        elif evento == "secretaria_emergencia":
-            if datos.get("timbrar"):   # Héctor 16-dic: primero suena su celular, luego el WhatsApp
-                self.poner(datos.get("celular", ""), "secretaria", "📳 (suena su celular: timbre de emergencia)",
-                           evento="secretaria_timbrazo")
-            texto = texto or (f"🚨 EMERGENCIA. Llama: {datos.get('nombre') or 'alguien'}"
-                              + (f", número {datos.get('numero')}" if datos.get('numero') else "")
-                              + f". Dice: «{datos.get('motivo', '')}». No le pasé la llamada: si desea, la devuelve; "
-                                "si no, queda registrada en su archivo.")
-        elif evento == "secretaria_timbrazo":
-            texto = (f"📞 Llamada de «Mi Secretaria» ({datos.get('n', 1)}.ª llamada de coordinación). "
-                     f"Si contesta, escucha: «{datos.get('si_contesta', '')}»")
-        elif evento == "secretaria_aviso_whatsapp":   # sale del WhatsApp de la empresa hacia quien llamó
-            cel = EMPRESA
-            texto = (f"📤 Enviado desde el WhatsApp de la empresa a {datos.get('nombre')} ({datos.get('numero')}): "
-                     f"«{datos.get('texto')}» (plantilla de servicio; si responde, no se le contesta por aquí)")
-            datos = {**datos, "plantilla": False}
-        elif evento == "secretaria_devolver_llamada":  # la central la llama de parte del profesional
-            cel = EMPRESA
-            texto = (f"📞 La central llamó a {datos.get('nombre')} ({datos.get('numero')}) y le dijo: "
-                     f"«{datos.get('dice')}» (simulado: contestó)")
-            if datos.get("recado_id"):
-                await self.lib.marcar_entregado(datos["recado_id"])
-        elif evento == "secretaria_directo":
-            texto = texto or f"📲 Pase directo: {datos.get('nombre') or datos.get('numero')} te está llamando."
-        elif evento == "secretaria_yape_por_revisar":
-            cel = EMPRESA
-            texto = (f"⚠️ Revisar a mano: captura de {datos.get('doctor')} por {minutos.soles(float(datos.get('monto') or 0))} "
-                     f"y Yape de «{datos.get('nombre_yape')}» no calzan solos.")
-        elif evento == "secretaria_configurar_pedida":
-            cel = EMPRESA
-            texto = "El cliente pidió configurar su secretaria por voz (su próxima llamada entra en ese modo)."
-        if not texto:
-            texto = f"[{evento}] " + ", ".join(f"{k}={v}" for k, v in datos.items() if k != "cliente_id")
-        if datos.get("plantilla"):
-            texto += "\n(plantilla pagada: WhatsApp la cobra, se descontó de sus minutos)"
-        self.poner(cel, "secretaria", texto, await self.foto(datos.get("imagen", "")), evento, datos.get("botones"))
-        if evento == "secretaria_comision":   # copia para la empresa: sabe qué le debe a quién
-            self.poner(EMPRESA, "secretaria", "(copia) " + texto, "", evento)
+        for e in salida.armar(evento, datos, ficha):
+            cel, texto = e.para, e.texto
+            if e.rol == "tercero":
+                cel = EMPRESA
+                texto = (f"📤 Enviado desde el WhatsApp de la empresa a {datos.get('nombre')} ({datos.get('numero')}): "
+                         f"«{datos.get('texto')}» (plantilla de servicio; si responde, no se le contesta por aquí)")
+            elif e.rol == "central" and e.evento == "secretaria_devolver_llamada":
+                cel = EMPRESA
+                texto = e.texto.replace("llama a", "llamó a").replace("le dice:", "le dijo:") + " (simulado: contestó)"
+                if datos.get("recado_id"):
+                    await self.lib.marcar_entregado(datos["recado_id"])
+            elif e.rol == "interno":
+                cel = EMPRESA
+                if evento == "secretaria_resumen":
+                    texto = "(registro interno, el cliente lo verá en su resumen de la noche) " + texto
+            elif e.rol == "admin":
+                cel = EMPRESA
+            if e.plantilla and e.rol != "tercero":
+                texto += "\n(plantilla pagada: WhatsApp la cobra, se descontó de sus minutos)"
+            self.poner(cel, "secretaria", texto, await self.foto(e.imagen), e.evento, e.botones)
 
 
 # ---------------- la app del simulador ----------------
