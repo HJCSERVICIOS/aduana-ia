@@ -7,6 +7,6 @@
     <string name="plan_reglas">• Aduana corta o desvía las llamadas molestas. No trolea a todos los que llaman.\n• Cada mes trolea en vivo solo la cantidad de tu plan, y Aduana decide a quién y cuándo. En Full también puedes elegir tú.\n• Cuando se acaban las troleadas en vivo, contestan los abuelitos grabados.\n• La prueba dura 7 días, usa abuelitos grabados y se toma una sola vez.\n• Un plan pagado se activa cuando se confirma el pago. Los precios incluyen IGV.</string>
 
     <!-- Lo que va entre corchetes se vuelve enlace (Legal.kt). La casilla nunca viene marcada. -->
-    <string name="legal_acepto">He leído y acepto los [Términos y Condiciones] y la [Política de Privacidad].</string>
+    <string name="legal_acepto">He leído y acepto los [Términos y Condiciones] y la [Política de Privacidad] de Aduana IA. Entiendo y autorizo que las llamadas desviadas a la central de Aduana IA serán atendidas, procesadas y grabadas por un sistema automatizado, conforme a la ley vigente.</string>
     <string name="legal_web" translatable="false">https://aduana.paenchanchar.com</string>
 </resources>

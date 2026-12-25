@@ -50,3 +50,10 @@ def test_el_aviso_de_grabacion_suena_antes_que_los_abuelitos():
     entrada = plan.split("[desde-troncal]")[1]
     sonidos = re.findall(r"Playback\(([^)]*)", entrada)
     assert sonidos[0] == "aduana/aviso-grabacion"
+
+
+def test_casilla_y_recuadro_de_grabacion():
+    casilla = (ANDROID / "res/values/strings.xml").read_text("utf-8")
+    assert "serán atendidas, procesadas y grabadas por un sistema automatizado" in casilla
+    cuerpo = (main.LEGAL / "privacidad.html").read_text("utf-8").split("<main>")[1]
+    assert cuerpo.index('id="grabacion"') < cuerpo.index('id="responsable"')
