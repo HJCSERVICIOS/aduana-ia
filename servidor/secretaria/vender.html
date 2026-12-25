@@ -105,7 +105,7 @@
         <h2>0:00 · El gancho</h2><p>«Doctor, ¿cuántas llamadas pierde al día por estar en consulta? ¿3? ¿5? Cada una es un paciente que se va a la competencia. Mire esto…»</p>
         <h2>0:30 · La magia: le escriben</h2><p>Dele el celular en «Le escriben» y que mande «Doctor, necesito cita para mañana». Que conteste «1» y luego «10:30». Arriba le salta el aviso que recibiría él.</p>
         <h2>1:30 · El recado por nombre</h2><p>«Si su paciente Juan García llama, la secretaria lo reconoce por su nombre y le da el recado que usted dejó, aunque llame de otro número.» En «Le avisa» toque la frase del recado. Después, en «La llaman», que él llame y diga que es Juan García.</p>
-        <h2>2:00 · El cierre</h2><p>«Doctor, esto cuesta S/ 79,90 al mes, menos de S/ 3 al día. Paga su mes, lo prueba 7 días y, si no le gusta, le devolvemos todo su dinero. ¿Se lo activo ahora?»</p>
+        <h2>2:00 · El cierre</h2><p>«Doctor, esto cuesta S/ 79,90 al mes, menos de S/ 3 al día. Hoy paga S/ 129,90: su primer mes más S/ 50 de inscripción, una sola vez. Lo prueba 7 días y, si no le gusta, le devolvemos los S/ 79,90 de su mes; la inscripción no se devuelve. ¿Se lo activo ahora?»</p>
         <h2>2:30 · El alta</h2><p>Toque «Lo quiero», complete celular y DNI, y que escanee el QR. Al confirmarse el pago le llega su código; al activarla, su bienvenida y cómo pasarle sus llamadas.</p>
         <h2>Si duda</h2><p>No venda una app: venda recuperar pacientes. «¿Cuánto cobra su consulta? Si son S/ 150 y pierde 5 pacientes a la semana, deja de ganar S/ 750. Mi secretaria cuesta S/ 79,90 al mes.»</p>
       </details>
@@ -146,7 +146,7 @@
         <li>Da sus recados a la persona indicada cuando llama.</li>
         <li>Le recuerda sus compromisos y cada noche le cuenta quién llamó.</li>
       </ul>
-      <h2>Cuánto cuesta al mes</h2><div id="d-planes" class="solo"></div><button class="btn claro chico" id="b-planes">Ver otros planes</button>
+      <h2>Cuánto cuesta al mes</h2><div id="d-planes" class="solo"></div><p class="nota" id="d-insc"></p><button class="btn claro chico" id="b-planes">Ver otros planes</button>
       <p class="nota" id="d-garantia" style="margin-top:12px"></p>
       <button class="btn" id="b-quiero">Lo quiero</button><button class="btn claro" id="b-otra">Mostrársela a otra persona</button>
     </div>
@@ -160,7 +160,7 @@
         <label for="n-prof">Profesión</label><input id="n-prof" list="profesiones" maxlength="60">
         <label for="n-cel">Celular (el que usa en WhatsApp)</label><input id="n-cel" inputmode="numeric" required maxlength="20">
         <label for="n-dni">DNI</label><input id="n-dni" inputmode="numeric" required maxlength="12">
-        <label>Plan</label><div id="n-planes"></div>
+        <label>Plan</label><div id="n-planes"></div><p class="nota" id="n-insc" aria-live="polite"></p>
         <div class="caja">
           <p class="nota" style="margin:0">Esto lo lee y lo marca <b>su cliente</b>:</p>
           <p style="margin:8px 0 0">El primer pago es su mes más <b>S/ 50.00 de inscripción, un pago único</b>. Si se desafilia dentro de los 7 días de prueba, se le devuelve el mes. <b>La inscripción no se devuelve.</b></p>
@@ -215,7 +215,10 @@ function ver(p){ error(''); callar(); for (const s of ['entrar','demo','nuevo','
 function fuera(){ guardar(''); YO = DEMO = null; $('menu').hidden = $('salir').hidden = true; $('quien').textContent = 'Aplicativo del vendedor'; ver('entrar'); }
 async function dentro(){ YO = await pedir('/yo'); $('quien').textContent = YO.nombre; $('menu').hidden = $('salir').hidden = false; $('d-real').hidden = !YO.demo_real;
   planes($('d-planes'), false); planes($('n-planes'), true);
-  $('d-garantia').textContent = `Paga su mes, la activa y tiene ${YO.dias} días para probarla. Si no le gusta, se desafilia desde la app y le devolvemos su dinero.`; ver('demo'); }
+  $('d-insc').textContent = `Con el primer mes se suma ${soles(YO.inscripcion)} de inscripción, una sola vez: ${soles(YO.planes[0].primer_pago)} en total con este plan.`;
+  const total = () => { const p = YO.planes.find(x => x.id === $('f-nuevo').elements.plan.value) || YO.planes[0]; $('n-insc').textContent = `Hoy yapea ${soles(p.primer_pago)}: ${soles(p.precio)} de su primer mes + ${soles(YO.inscripcion)} de inscripción (una sola vez, no se devuelve).`; };
+  $('n-planes').onchange = total; $('f-nuevo').addEventListener('reset', () => setTimeout(total)); total();
+  $('d-garantia').textContent = `Paga, la activa y tiene ${YO.dias} días para probarla. Si no le gusta, se desafilia desde la app y le devolvemos su mes. La inscripción no se devuelve.`; ver('demo'); }
 function planes(caja, elegir){ caja.replaceChildren(...YO.planes.map((p, i) => { const f = el('label', 'plan');
   if (!elegir && i) f.classList.add('otro-plan');
   if (elegir) { const r = el('input'); r.type = 'radio'; r.name = 'plan'; r.value = p.id; r.defaultChecked = i === 0; f.append(r); }
@@ -320,7 +323,7 @@ $('legal-cerrar').onclick = () => $('legal').close();
 function pararSondeo(){ clearInterval(sondeo); sondeo = null; }
 function mostrarCobro(c){ COBRO = c; $('c-pagar').hidden = c.fase !== 'por_pagar'; $('c-activar').hidden = c.fase !== 'por_activar';
   $('c-titulo').textContent = {por_pagar:`${mayus(c.nombre)} debe yapear ${soles(c.por_cobrar)}`, por_activar:'¡Pago confirmado!', garantia:'¡Ya está activa!'}[c.fase] || mayus(c.nombre);
-  $('c-texto').textContent = {por_pagar:'Que escanee este QR desde su Yape.', por_activar:`El código de activación ya le llegó a su WhatsApp (${c.celular}).`}[c.fase] || c.texto; if (c.fase !== 'por_pagar' && c.fase !== 'por_activar') pararSondeo(); }
+  $('c-texto').textContent = {por_pagar:(c.inscripcion ? `Incluye ${soles(c.inscripcion)} de inscripción, que se paga una sola vez y no se devuelve. ` : '') + 'Que escanee este QR desde su Yape.', por_activar:`El código de activación ya le llegó a su WhatsApp (${c.celular}).`}[c.fase] || c.texto; if (c.fase !== 'por_pagar' && c.fase !== 'por_activar') pararSondeo(); }
 $('c-foto').onchange = () => { const f = $('c-foto').files[0]; $('c-foto').value = ''; if (!f) return; $('c-texto').textContent = 'Leyendo la captura…';
   con(null, async () => { try { const r = await pedir(`/clientes/${encodeURIComponent(COBRO.id)}/captura`, f, true); mostrarCobro({...r, por_cobrar:r.por_cobrar || COBRO.por_cobrar}); if (r.fase === 'por_pagar') $('c-texto').textContent = r.respuesta; } catch (e) { mostrarCobro(COBRO); throw e; } }); };
 $('c-codigo').onclick = () => con($('c-codigo'), async () => { $('c-texto').textContent = (await pedir(`/clientes/${encodeURIComponent(COBRO.id)}/codigo`, {})).texto; });
@@ -332,7 +335,7 @@ async function clientes(){ await con(null, async () => { const todos = await ped
   $('lista').replaceChildren(...todos.map(c => { const f = el('div', 'caja'); f.append(el('b', '', mayus(c.nombre)), ' ', el('span', 'fase ' + c.fase, FASES[c.fase] || c.fase), el('div', 'nota', c.celular), el('div', '', c.texto));
     if (c.fase === 'por_pagar' || c.fase === 'desafiliado') { const b = el('button', 'btn chico', 'Cobrar'); b.onclick = () => elegir(f, c, b); f.append(b); }
     if (c.fase === 'por_activar') { const b = el('button', 'btn chico', 'Ayudar a activar'); b.onclick = () => { ver('nuevo'); cobrar(c); }; f.append(b); } return f; })); }); }
-function elegir(f, c, b){ b.remove(); f.append(el('p', 'nota', '¿Qué plan va a pagar?')); for (const p of YO.planes) { const x = el('button', 'btn claro chico', `${p.nombre} · ${soles(p.precio)}`);
+function elegir(f, c, b){ b.remove(); f.append(el('p', 'nota', '¿Qué plan va a pagar?')); for (const p of YO.planes) { const x = el('button', 'btn claro chico', `${p.nombre} · ${soles(c.inscripcion ? p.primer_pago : p.precio)}`);
   x.onclick = () => con(x, async () => { const r = await pedir(`/clientes/${encodeURIComponent(c.id)}/cobro`, {plan:p.id}); ver('nuevo'); await cobrar(r); }); f.append(x); } }
 
 if (window.speechSynthesis) speechSynthesis.getVoices();

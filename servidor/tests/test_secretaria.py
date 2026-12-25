@@ -729,18 +729,19 @@ def test_prueba_gratis_15_min_7_dias():
 
 # ---------- comisiones de vendedores (Héctor 15-dic 8:24) ----------
 
-def test_comisiones_bono_10_y_residual_5():
+def test_comision_40_por_venta_y_5_por_renovacion():
     from secretaria import comisiones
 
     f = ficha(plan="prueba", vendedor="VM0001", negocio="Consultorio Pérez")
-    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
-    assert [(m.tipo, m.monto) for m in movs] == [("bono", 10.0), ("residual", 2.54)]
-    movs2 = comisiones.calcular(f, "vip_59", 59.90, 1, LUNES_8AM.replace(day=15))
-    assert [(m.tipo, m.monto) for m in movs2] == [("residual", 2.54)]       # el bono es una sola vez
+    movs = comisiones.calcular(f, "vip_79", 129.90, 50.0, LUNES_8AM)
+    assert [(m.tipo, m.monto, m.pago_neto) for m in movs] == [("bono", 40.0, 42.37)]
+    movs2 = comisiones.calcular(f, "vip_79", 79.90, 0, LUNES_8AM.replace(day=15))
+    assert [(m.tipo, m.monto) for m in movs2] == [("residual", 5.0)]
+    assert comisiones.calcular(f, "vip_79", 34.90, 0, LUNES_8AM, recarga=True) == []
     assert comisiones.calcular(f, "prueba", 0, 0, LUNES_8AM) == []           # la prueba no paga comisión
-    assert comisiones.calcular(ficha(vendedor=""), "vip_59", 59.90, 0, LUNES_8AM) == []
+    assert comisiones.calcular(ficha(vendedor=""), "vip_79", 129.90, 50.0, LUNES_8AM) == []
     c = comisiones.cuenta(movs + movs2, comisiones.Vendedor("VM0001", "Juan Pérez"), "2026-12")
-    assert c["doctores_nuevos"] == 1 and c["total"] == 15.08
+    assert c["doctores_nuevos"] == 1 and c["total"] == 45.0
     assert "llamadas" not in str(c) and "recado" not in str(c)               # privacidad
     assert comisiones.codigo_valido("vm 0001") == "VM0001"
 
@@ -773,14 +774,14 @@ def test_api_vendedor_registro_y_pago():
     assert cli.post("/secretaria/fichas", json={"acepto_terminos": True, **base, "vendedor": "vm-01"}, headers=h).status_code == 200
     f = correr(lib.ficha("dr-1"))
     assert f.plan == "prueba" and f.prueba_desde and f.vendedor == "VM-01"
-    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90}, headers=h).json()
+    r = cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 109.90}, headers=h).json()
     assert r["plan"] == "vip_59" and [(c["tipo"], c["monto"]) for c in r["comisiones"]] == [
-        ("bono", 10.0), ("residual", 2.54)]
+        ("bono", 40.0)]
     assert eventos[-1][0] == "secretaria_comision"
-    assert eventos[-1][1]["texto"].startswith("💼 Juan Pérez, su doctora Ana Ríos ha cancelado S/59,90. Ganó su bono")
+    assert eventos[-1][1]["texto"].startswith("💼 Juan Pérez, su doctora Ana Ríos ha cancelado S/109,90. Ganó S/40,00 por esta venta")
     cuenta = cli.get("/secretaria/vendedores/VM-01/cuenta", params={"mes": datetime.now(LIMA).strftime("%Y-%m")},
                      headers=h).json()
-    assert cuenta["total"] == 12.54 and "Total del mes: S/12,54" in cuenta["texto"] and "Por liquidar más adelante: S/12,54" in cuenta["texto"]
+    assert cuenta["total"] == 40.0 and "Total del mes: S/40,00" in cuenta["texto"] and "Por liquidar más adelante: S/40,00" in cuenta["texto"]
 
 
 def test_prueba_un_solo_dni_y_cobro_por_yape():
@@ -808,7 +809,7 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     # Paga por Yape: se la reconoce por su celular o por su nombre y apellido (sin códigos).
     for datos in ({"celular": "***222"}, {"nombre": "Ana Ríos"}):
         assert cobro.identificar([f], **datos) == [f]
-    r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 59.90,
+    r = cli.post("/secretaria/pagos", json={"yape_nombre": "Ana Ríos", "plan": "vip_59", "monto": 109.90,
                                             "operacion": "OP1"}).json()
     assert r["plan"] == "vip_59" and r["pagado_hasta"]
     assert cli.post("/secretaria/pagos", json={"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90,
@@ -827,19 +828,18 @@ def test_prueba_un_solo_dni_y_cobro_por_yape():
     assert cobro.vencido(f, vence.date() + timedelta(days=1))
 
 
-def test_residual_de_recargas_y_liquidacion():
+def test_liquidacion_de_venta_y_renovacion():
     from datetime import date
     from secretaria import comisiones
 
-    f = ficha(plan="vip_59", vendedor="VM0001")
-    lib = LibretaMemoria([f])
-    movs = comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
-    movs += comisiones.calcular(f, "vip_59", 34.90, 1, LUNES_8AM, recarga=True)
+    lib = LibretaMemoria([f := ficha(plan="vip_59", vendedor="VM0001")])
+    movs = comisiones.calcular(f, "vip_59", 109.90, 50.0, LUNES_8AM) + comisiones.calcular(f, "vip_59", 59.90, 0, LUNES_8AM)
     assert [(m.tipo, m.monto, m.pagar_desde) for m in movs] == [
-        ("bono", 10.0, date(2026, 12, 21)), ("residual", 2.54, date(2026, 12, 29)), ("residual", 1.48, date(2026, 12, 29))]
-    correr(lib.registrar_pago("abogado-1", "vip_59", 59.90, LUNES_8AM, movs))
-    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (1, 10.0)   # a la semana, el bono
-    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (2, 4.02)   # a los 15 días, residual
+        ("bono", 40.0, date(2026, 12, 22)), ("residual", 5.0, date(2026, 12, 29))]
+    correr(lib.registrar_movimientos(movs))
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 21))) == (0, 0)
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 22))) == (1, 40.0)
+    assert correr(lib.marcar_comisiones_pagadas("VM0001", date(2026, 12, 29))) == (1, 5.0)
 
 
 def test_yape_se_concilia_solo_con_captura_y_aviso():
@@ -871,7 +871,7 @@ def test_yape_se_concilia_solo_con_captura_y_aviso():
     assert hechos and hechos[0]["plan"] == "vip_75" and "Su secretaria personal queda activa 30 días" in hechos[0]["al_doctor"] and "con 57 minutos" in hechos[0]["al_doctor"]
     comision = [d for e, d in eventos if e == "secretaria_comision"][-1]["texto"]
     assert comision.startswith("💼 Señorita María del Pilar, su doctor Juan Guevara ha cancelado S/75,90.")
-    assert "residual de S/3,22 ya está en su lista" in comision
+    assert "Ganó S/5,00 por la renovación" in comision
     # Un monto que no es de ningún plan, o que paga otra persona: a revisar por una persona.
     assert yape.que_pago(f, 12.00) is None and yape.que_pago(f, 34.90) == ("recarga", "30")
     assert not yape.nombre_calza(f, yape.Yapeo(75.90, "Rosa Pérez"))
@@ -1040,8 +1040,8 @@ def test_simulador_recorrido_completo():
         c.post("/simulador/whatsapp", json={"cliente_id": "cli-1", "texto": "plan 75"})
         tarjeta = c.get("/secretaria/cobro/cli-1/tarjeta.png")
         assert tarjeta.status_code == 200 and tarjeta.content[:4] == b"\x89PNG"
-        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "75.90"})
-        c.post("/simulador/yape/aviso", json={"monto": "75.90", "nombre": "Ana Ríos"})
+        c.post("/simulador/yape/captura", json={"cliente_id": "cli-1", "monto": "125.90"})
+        c.post("/simulador/yape/aviso", json={"monto": "125.90", "nombre": "Ana Ríos"})
         e = c.get("/simulador/estado").json()
         cli = e["clientes"][0]
         assert cli["plan"] == "vip_75" and not cli["agotado"] and cli["queda"] == "57 min 00 s"
@@ -1051,8 +1051,7 @@ def test_simulador_recorrido_completo():
         e = c.get("/simulador/estado").json()
         assert e["clientes"][0]["queda"] == "87 min 00 s"
         vend = [m["texto"] for m in e["chats"]["955111222"]]
-        assert any("su ingeniera Ana Ríos ha cancelado S/75,90" in t and "bono de S/10,00" in t for t in vend)
-        assert any("hizo una recarga" in t for t in vend)
+        assert any("su ingeniera Ana Ríos ha cancelado S/125,90" in t and "S/40,00 por esta venta" in t for t in vend)
         c.post("/simulador/reloj", json={"dias": 16})
         por = c.get("/secretaria/vendedores/MDP01/por-pagar").json()
         assert por["total"] > 10
@@ -1730,7 +1729,7 @@ def test_correcciones_de_la_prueba_de_hector(monkeypatch):
     assert any("¿Qué plan desea?" in m["texto"] for m in e["chats"]["911000222"])
     assert any(m.get("imagen") for m in e["chats"]["911000222"])          # llegó la tarjeta con el QR
     v = e["vendedores"][0]["sus_clientes"][0]
-    assert v["debe"] == 75.90 and "Concha" in v["cliente"]
+    assert v["debe"] == 125.90 and "Concha" in v["cliente"]
 
 
 def test_se_equivoco_vuelve_a_la_pregunta_anterior():

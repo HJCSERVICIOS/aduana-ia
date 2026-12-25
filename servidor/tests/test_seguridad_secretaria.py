@@ -16,7 +16,7 @@ from cryptography.fernet import Fernet
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from secretaria import bloqueos, calendario, cifrado, cuenta, retencion, yape
+from secretaria import activacion, bloqueos, calendario, cifrado, cobro, cuenta, retencion, yape
 from secretaria.acceso_app import CODIGOS_POR_DIA, Accesos, BuscadorDeSesiones, Sesion
 from secretaria.libreta import LIMA, BaseNoDisponible, LibretaMemoria, LibretaSupabase, clave_correcta
 from secretaria.modelos import Cita, Ficha, LlamadaDia, Recado, Tarea
@@ -183,7 +183,7 @@ def test_borrar_cuenta_borra_todo_lo_suyo_y_nada_ajeno(app):
     assert [p[0].split("-")[0] for p in lib.pagos] == ["baja", "medico"]      # el pago queda, sin su nombre
     assert [x.name for x in carpeta.iterdir()] == ["medico-1-b-955-1.wav"]
     assert avisos.enviados[-1][0] == "app_cuenta_borrada" and "##004#" in avisos.enviados[-1][1]["texto"]
-    assert correr(lib.dni_de_baja("41234567"))
+    assert correr(lib.baja_de_dni("41234567")) and correr(lib.baja_de_dni("40000000")) is None
 
 
 def test_si_la_base_falla_no_se_dice_borrado_ni_se_saca_a_nadie(app, monkeypatch):
@@ -414,7 +414,7 @@ def test_cada_campo_de_la_ficha_tiene_su_columna():
 # ---------- contra Postgres de verdad ----------
 @pytest.mark.skipif(not os.getenv("POSTGREST_URL"), reason="sin base de prueba (POSTGREST_URL)")
 def test_base_real(clave):
-    """003 + 007 + 008 + 011 + 013 con el cifrado: guardar, leer, sesiones, borrar cuenta y borrado automático."""
+    """003 + 007 + 008 + 011 + 012 + 014 + 013 con el cifrado: guardar, leer, sesiones, borrar cuenta y borrado automático."""
     url = os.environ["POSTGREST_URL"]
     lib = LibretaSupabase("http://x", os.environ["POSTGREST_JWT"])
     lib.base = url
@@ -461,7 +461,7 @@ def test_base_real(clave):
         assert len(await lib.llamadas_desde("real-1", hoy - timedelta(days=999))) == 1
 
         assert await lib.borrar_cliente("real-1") is True and await lib.borrar_cliente("real-1") is False
-        assert await tras_reinicio.buscar(llave) is None and await lib.dni_de_baja("41234567")
+        assert await tras_reinicio.buscar(llave) is None and await lib.baja_de_dni("41234567")
         for t in ("clientes", "recados", "citas", "tareas", "llamadas", "uso", "sesiones"):
             filas = (await crudo.get(f"/secretaria_{t}")).json()
             assert {x["cliente_id"] for x in filas} <= {"real-2"}, t
@@ -479,12 +479,16 @@ def test_base_real(clave):
         fin = hoy + timedelta(days=5)
         f2.plan, f2.garantia_hasta, f2.garantia_monto = "vip_75", fin.isoformat(), 75.9
         f2.pagado_hasta = fin.date().isoformat()
+        f2.dni, f2.inscripcion, f2.activada = "49999999", hoy.isoformat(), hoy.isoformat()
         await lib.guardar_ficha(f2)
         assert await cuenta.borrar(lib, Accesos(), {"avisos": Avisos()}, "real-2") == 75.9
         debe = [d for d in await lib.devoluciones_de_bajas() if d["celular"] == "912345678"]
         assert [d["monto"] for d in debe] == [75.9] and await lib.ficha("real-2") is None
         assert (await lib.baja_devuelta(debe[0]["cliente_id"], "op1"))["celular"] == "912345678"
         assert await lib.baja_devuelta(debe[0]["cliente_id"], "op1") is None
+        assert await lib.baja_de_dni("49999999") == {"inscripcion": hoy.isoformat(), "activada": hoy.isoformat(), "venta": 0}
+        caja = (await crudo.get(f"/secretaria_pagos?cliente_id=eq.{debe[0]['cliente_id']}&plan=eq.devolucion")).json()
+        assert [float(p["monto"]) for p in caja] == [-75.9]
         assert "912345678" not in (await crudo.get("/secretaria_bajas")).text
         await lib.guardar_ficha(ficha("real-1", plan="por_pagar", sin_servicio_desde="2026-01-01",
                                       borrado_avisado="2026-01-02"))
@@ -513,6 +517,35 @@ def test_borrar_en_los_siete_dias_no_pierde_la_devolucion(app):
     assert cli.post(ruta).json()["monto"] == 75.9
     assert avisos.enviados[-1][1]["celular"] == "987654321"
     assert cli.post(ruta).status_code == 409 and cli.get("/secretaria/devoluciones").json() == []
+
+
+def test_quien_borra_y_vuelve_no_paga_otra_inscripcion(app):
+    from secretaria.api import crear_router
+    from secretaria.comisiones import Vendedor
+    cli, lib, avisos, estado, entrar, _ = app
+    cli.app.include_router(crear_router(estado, lambda t: None, lambda r: None))
+    correr(lib.guardar_vendedor(Vendedor("ANA01", "Ana Paz", "911111111")))
+    alta = {"cliente_id": "c-1", "nombre": "Luis Soto", "movil": "955555555", "negocio": "Consultorio", "dni": "45555555", "plan": "por_pagar",
+            "vendedor": "ANA01", "acepto_terminos": True}
+
+    def registrar_pagar_y_activar(monto, op):
+        r = cli.post("/secretaria/fichas", json=alta)
+        assert r.status_code == 200, r.text
+        r = cli.post("/secretaria/pagos", json={"cliente_id": "c-1", "plan": "vip_75", "monto": monto, "operacion": op})
+        assert r.status_code == 200, r.text
+        codigo = next(d["codigo"] for e, d in reversed(avisos.enviados) if e == "secretaria_codigo_activacion")
+        assert correr(activacion.activar(lib, avisos, lib.fichas["c-1"], codigo, datetime.now(LIMA)))
+
+    mes = cobro.PLANES["vip_75"]["precio"]
+    registrar_pagar_y_activar(mes + 50, "op-a")
+    assert sum(m.monto for m in lib.movimientos) == 40
+    assert correr(cuenta.borrar(lib, Accesos(), estado, "c-1")) == mes and not lib.movimientos
+    baja = cli.get("/secretaria/devoluciones").json()[0]["cliente_id"]
+    assert cli.post(f"/secretaria/devoluciones/{baja}/hecha").status_code == 200
+    assert round(sum(p[2] for p in lib.pagos), 2) == 50                 # en caja queda la inscripción
+    registrar_pagar_y_activar(mes, "op-b")                              # vuelve: solo su mes
+    assert not activacion.en_garantia(lib.fichas["c-1"], datetime.now(LIMA))
+    assert sum(m.monto for m in lib.movimientos) == 40                  # y su vendedor gana la venta, una sola vez
 
 
 def test_si_no_se_anota_la_devolucion_no_se_borra(app, monkeypatch):

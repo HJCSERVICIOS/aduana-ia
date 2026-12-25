@@ -86,7 +86,7 @@ def test_mismo_pago_en_paralelo_se_aplica_una_sola_vez(api):
     async def prueba():
         async with await _cliente(app) as c:
             await c.post("/secretaria/fichas", json=BASE, headers=H)
-            pago = {"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.90, "operacion": "OP-777"}
+            pago = {"cliente_id": "dr-1", "plan": "vip_59", "monto": 109.90, "operacion": "OP-777"}
             rs = await asyncio.gather(*[c.post("/secretaria/pagos", json=pago, headers=H) for _ in range(6)])
             assert sorted(r.status_code for r in rs) == [200, 409, 409, 409, 409, 409]
             assert len(lib.pagos) == 1

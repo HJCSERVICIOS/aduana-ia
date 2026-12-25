@@ -79,8 +79,8 @@ async def borrar(lib, accesos: Accesos, estado: dict, cliente_id: str, ahora: da
 
 
 def despedida(debe: float = 0.0) -> str:
-    return DESPEDIDA + (f"\n\n💸 Le devolveremos {activacion._soles(debe)} por Yape a este celular. Guardamos su número "
-                        "solo hasta hacerlo." if debe else "")
+    return DESPEDIDA + (f"\n\n💸 Le devolveremos {activacion._soles(debe)}{cobro.AVISO_DEVOLUCION} por Yape a este "
+                        "celular. Guardamos su número solo hasta hacerlo." if debe else "")
 
 
 # ---------- quien ya no tiene servicio: a los 30 días se borra solo ----------

@@ -76,7 +76,7 @@ def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str 
             ruta_imagen: str = "", motivo: tuple[str, str] = ("Tu Secretaria VIP requiere", "el pago de su sueldo")
             ) -> bytes:
     """PNG listo para WhatsApp."""
-    im = Image.new("RGB", (ANCHO, ALTO), MORADO)
+    im = Image.new("RGB", (ANCHO, ALTO + 44 * detalle.count("\n")), MORADO)
     d = ImageDraw.Draw(im)
     y = _saludo(d, 50, nombre_doctor) + 34
     y = _centrado(d, y, motivo[0], _fuente(40), BLANCO) + 10
@@ -100,8 +100,8 @@ def tarjeta(nombre_doctor: str, monto: float, numero_yape: str, *, detalle: str 
     d.text(((ANCHO - w) / 2, y + 10), monto_txt, font=f, fill=MORADO_OSCURO)
     y += 108 + 18
     y = _centrado(d, y, "Exacto, con céntimos", _fuente(26, False), BLANCO) + 14
-    if detalle:
-        _centrado(d, y, detalle, _fuente(24, False), BLANCO)
+    for linea in detalle.split("\n") if detalle else []:
+        y = _centrado(d, y, linea, _fuente(24, False), BLANCO) + 8
     buf = io.BytesIO()
     im.save(buf, "PNG", optimize=True)
     return buf.getvalue()

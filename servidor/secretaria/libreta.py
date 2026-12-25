@@ -99,7 +99,7 @@ class LibretaMemoria:
         self.extra: dict[tuple[str, str], int] = {}
         self.llamadas: list[LlamadaDia] = []
         self.vendedores: dict = {}
-        self.bajas: set[str] = set()   # DNI de cuentas borradas (en la base, solo su huella)
+        self.bajas: dict[str, dict] = {}   # DNI de cuentas borradas → datos_de_baja (en la base, solo su huella)
         self.devoluciones_baja: dict[str, dict] = {}
         self.yapeos: list = []
         self.cobros: list = []
@@ -269,10 +269,11 @@ class LibretaMemoria:
     async def pago_existe(self, operacion: str) -> bool:
         return any(p[4] == operacion for p in self.pagos)
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="",
+                             inscripcion=0.0) -> bool:
         if operacion and any(p[4] == operacion for p in self.pagos):
             return False
-        self.pagos.append((cliente_id, plan, monto, fecha, operacion))
+        self.pagos.append((cliente_id, plan, monto, fecha, operacion, inscripcion))
         for m in movimientos:
             m.id = m.id or uuid.uuid4().hex[:10]
         self.movimientos += movimientos
@@ -345,8 +346,9 @@ class LibretaMemoria:
     async def borrar_sesiones_app(self, cliente_id: str) -> int:
         return 0
 
-    async def dni_de_baja(self, dni: str) -> bool:
-        return bool(dni) and dni in self.bajas
+    async def baja_de_dni(self, dni: str) -> dict | None:
+        """Lo que se recuerda de quien borró su cuenta (ver datos_de_baja). None si ese DNI nunca se fue."""
+        return self.bajas.get(dni) if dni else None
 
     async def borrar_cliente(self, cliente_id: str) -> bool:
         """Borra todo lo del cliente. Los pagos quedan sin su nombre (contabilidad)."""
@@ -359,7 +361,7 @@ class LibretaMemoria:
             self.devoluciones_baja[baja] = {"cliente_id": baja, "nombre": "(borró su cuenta)", "celular": f.movil,
                                             "monto": monto, "desde": f.desafiliacion.get("fecha", ""), "motivo": ""}
         if f.dni:
-            self.bajas.add(f.dni)
+            self.bajas[f.dni] = datos_de_baja(f)
         self._recados = {k: r for k, r in self._recados.items() if r.cliente_id != cliente_id}
         for lista in ("citas", "tareas", "llamadas", "cobros"):
             setattr(self, lista, [x for x in getattr(self, lista) if x.cliente_id != cliente_id])
@@ -383,7 +385,10 @@ class LibretaMemoria:
 
     async def baja_devuelta(self, baja: str, operacion: str) -> dict | None:
         """Ya se le yapeó: recién ahí se olvida su celular. None si no debía nada."""
-        return self.devoluciones_baja.pop(baja, None)
+        d = self.devoluciones_baja.pop(baja, None)
+        if d:
+            await self.registrar_pago(baja, "devolucion", -d["monto"], ahora(), [], f"dev-{baja}")
+        return d
 
     async def limpiar(self, dias_recados: int, dias_historia: int, dias_yapes: int) -> None:
         t = ahora()
@@ -394,6 +399,13 @@ class LibretaMemoria:
         self.citas = [c for c in self.citas if c.fin >= h_]
         self.tareas = [x for x in self.tareas if not (x.hecha and x.fecha < h_.date())]
         self.yapeos = [y for y in self.yapeos if not (y.usado and y.fecha and y.fecha < y_)]
+
+
+def datos_de_baja(f) -> dict:
+    """Lo único que se recuerda de quien borró su cuenta, por si vuelve: que ya pagó su inscripción, que ya usó sus
+    7 días y si su vendedor todavía no ganó esa venta."""
+    return {"inscripcion": f.inscripcion, "activada": f.activada,
+            "venta": float((f.desafiliacion or {}).get("venta", 0))}
 
 
 def _motivo(e: Exception) -> str:
@@ -635,11 +647,13 @@ class LibretaSupabase:
     async def pago_existe(self, operacion):
         return bool(await self._get("secretaria_pagos", operacion=f"eq.{operacion}"))
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="",
+                             inscripcion=0.0) -> bool:
         # «operacion» es UNIQUE en la base: si dos pedidos llegan a la vez, el segundo falla aquí
         # y no se pagan comisiones ni se activa nada dos veces.
         if await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
-                                                 "fecha": fecha.isoformat(), "operacion": operacion or None}) is None:
+                                                 "fecha": fecha.isoformat(), "operacion": operacion or None,
+                                                 "inscripcion": inscripcion}) is None:
             return False
         await self.registrar_movimientos(movimientos)
         return True
@@ -751,10 +765,12 @@ class LibretaSupabase:
                               headers={"Prefer": "return=representation"})
         return len(r.json())
 
-    async def dni_de_baja(self, dni):
+    async def baja_de_dni(self, dni):
         h = cifrado.huella(dni)
-        return bool(h) and bool((await self._pedir("GET", "secretaria_bajas", params={
-            "dni_huella": f"eq.{h}", "select": "id", "limit": "1"})).json())
+        filas = (await self._pedir("GET", "secretaria_bajas", params={
+            "dni_huella": f"eq.{h}", "select": "inscripcion,activada,venta", "order": "creado.desc",
+            "limit": "1"})).json() if h else []
+        return {**filas[0], "venta": float(filas[0]["venta"])} if filas else None
 
     async def borrar_cliente(self, cliente_id):
         return bool((await self._pedir("POST", "rpc/secretaria_borrar_cliente", json={"p_cliente": cliente_id})).json())
@@ -769,6 +785,8 @@ class LibretaSupabase:
         pendiente = next((d for d in await self.devoluciones_de_bajas() if d["cliente_id"] == baja), None)
         if not pendiente:
             return None
+        # Sale de la caja con signo menos. La operación es la de esta baja: si algo falla y se reintenta, no se repite.
+        await self.registrar_pago(baja, "devolucion", -pendiente["monto"], ahora(), [], f"dev-{baja}")
         r = await self._pedir("PATCH", "secretaria_bajas", params={"id": f"eq.{baja}", "devuelto": "is.null"},
                               headers={"Prefer": "return=representation"},
                               json={"devuelto": ahora().isoformat(), "operacion": operacion, "celular": ""})
