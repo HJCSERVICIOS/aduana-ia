@@ -137,7 +137,7 @@ def test_repetir_la_aceptacion_no_la_duplica():
 
 
 def test_la_inscripcion_se_dice_antes_de_aceptar(m):  # noqa: F811
-    assert "S/ 50.00 de inscripción" in wa(m, ALTA) and "S/ 50.00 de inscripción" in m.c.get("/vender").text
-    assert "S/ 50.00 de inscripción" in legal.pregunta_al_cliente("Ana Ríos")
+    for texto in (wa(m, ALTA), m.c.get("/vender").text, legal.pregunta_al_cliente("Ana Ríos")):
+        assert "S/ 50.00 de inscripción" in texto and "inscripción no se devuelve" in texto
     t = m.c.get("/app/terminos").text
-    assert "S/ 129.90" in t and "todo lo que pagó, incluida la inscripción" in t
+    assert "129.90" in t and "La inscripción de S/ 50.00 no se devuelve" in t

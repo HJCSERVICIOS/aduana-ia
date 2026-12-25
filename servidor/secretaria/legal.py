@@ -22,7 +22,7 @@ FALTA_ACEPTAR = "El cliente debe aceptar los Términos y Condiciones y la Polít
 
 # Se dice ANTES de aceptar y de pagar (Héctor 25-dic). El mismo monto está en los Términos y en vender.html.
 AVISO_INSCRIPCION = ("💳 El primer pago es su mes más S/ 50.00 de inscripción, un pago único. Si se desafilia dentro de "
-                     "los 7 días de prueba, se le devuelve todo.")
+                     "los 7 días de prueba, se le devuelve el mes; la inscripción no se devuelve.")
 
 # Va pegado al saludo de TODA llamada, también si el cliente escribió el suyo: no se puede quitar.
 AVISO_LLAMADA = "Esta llamada puede ser grabada y sus datos se tratan según nuestra Política de Privacidad."
