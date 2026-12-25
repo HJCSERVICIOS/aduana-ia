@@ -1,0 +1,43 @@
+"""Términos y Política de Privacidad: públicos, al día y con la misma versión en todos lados."""
+
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.planes import VERSION_REGLAS
+from herramientas import armar_legal
+
+RAIZ = Path(__file__).resolve().parents[2]
+ANDROID = RAIZ / "android/app/src/main"
+
+
+@pytest.mark.parametrize("clave", ["terminos", "privacidad"])
+def test_paginas_publicas_sin_token(clave):
+    cli = TestClient(main.api)
+    for ruta in (f"/{clave}", f"/{clave}.html"):
+        r = cli.get(ruta)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+        assert "📥 Descargar versión en PDF" in r.text and f'href="{clave}.pdf"' in r.text
+    r = cli.get(f"/{clave}.pdf")
+    assert r.content.startswith(b"%PDF") and r.headers["content-disposition"].startswith("attachment")
+    assert cli.get(f"/{clave}.json").status_code == 404
+
+
+@pytest.mark.parametrize("clave", ["terminos", "privacidad"])
+def test_la_pagina_guardada_sale_del_texto_actual(clave):
+    """Si falla: python3 -m herramientas.armar_legal"""
+    assert (main.LEGAL / f"{clave}.html").read_text("utf-8") == armar_legal.pagina(clave)
+
+
+def test_misma_version_en_textos_servidor_y_app():
+    kt = (ANDROID / "java/pe/aduanaia/app/Legal.kt").read_text("utf-8")
+    assert re.search(r'VERSION = "([^"]+)"', kt)[1] == VERSION_REGLAS == armar_legal.datos()["version"]
+
+
+@pytest.mark.parametrize("pantalla", ["activity_main", "activity_planes"])
+def test_la_casilla_no_viene_marcada(pantalla):
+    xml = (ANDROID / f"res/layout/{pantalla}.xml").read_text("utf-8")
+    assert 'android:checked="false"' in xml.split("@+id/aceptoLegal")[1].split("/>")[0]

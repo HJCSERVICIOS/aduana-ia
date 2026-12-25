@@ -5,4 +5,8 @@
     <string name="ayuda_desvio">Cuando rechazo a un desconocido, el operador lo desvía a la Aduana. Toca un botón, se abre el marcador con el código listo y presiona llamar. Prueba con tu operador: no todos lo permiten igual.</string>
     <!-- Lo que el cliente acepta antes de elegir. Si cambia, cambiar VERSION_REGLAS en servidor/app/planes.py. -->
     <string name="plan_reglas">• Aduana corta o desvía las llamadas molestas. No trolea a todos los que llaman.\n• Cada mes trolea en vivo solo la cantidad de tu plan, y Aduana decide a quién y cuándo. En Full también puedes elegir tú.\n• Cuando se acaban las troleadas en vivo, contestan los abuelitos grabados.\n• La prueba dura 7 días, usa abuelitos grabados y se toma una sola vez.\n• Un plan pagado se activa cuando se confirma el pago. Los precios incluyen IGV.</string>
+
+    <!-- Lo que va entre corchetes se vuelve enlace (Legal.kt). La casilla nunca viene marcada. -->
+    <string name="legal_acepto">He leído y acepto los [Términos y Condiciones] y la [Política de Privacidad].</string>
+    <string name="legal_web" translatable="false">https://aduana.paenchanchar.com</string>
 </resources>

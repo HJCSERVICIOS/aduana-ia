@@ -15,6 +15,9 @@ android {
         versionName = "0.1.0"
     }
 
+    // Términos y Política de Privacidad: la misma copia que publica el servidor.
+    sourceSets["main"].assets.srcDir("../../servidor/legal")
+
     buildTypes {
         release {
             isMinifyEnabled = false

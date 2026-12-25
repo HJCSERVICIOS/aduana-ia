@@ -21,7 +21,8 @@ from loguru import logger
 from .portero import LIMA, mes_actual
 
 DIAS_PRUEBA = 7
-# Cambia cuando cambie el texto que el cliente acepta (android: R.string.plan_reglas).
+# Cambia cuando cambie lo que el cliente acepta: R.string.plan_reglas (android) o los Términos y la
+# Política de Privacidad. Va igual en herramientas/legal/datos.json y en Legal.VERSION (android).
 VERSION_REGLAS = "2026-12-25"
 
 

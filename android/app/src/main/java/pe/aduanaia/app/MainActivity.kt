@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.Spinner
@@ -46,6 +47,19 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnPlan).setOnClickListener {
             startActivity(Intent(this, PlanesActivity::class.java))
         }
+        // La app no crea cuentas: activar el filtro es el registro, y ahí se aceptan los términos.
+        val casilla = findViewById<CheckBox>(R.id.aceptoLegal)
+        Legal.enlazar(findViewById(R.id.textoLegal), casilla)
+        casilla.isSaveEnabled = false   // manda lo guardado en Ajustes
+        casilla.isChecked = ajustes.legalAceptado == Legal.VERSION
+        casilla.setOnCheckedChangeListener { _, marcada ->
+            ajustes.legalAceptado = if (marcada) Legal.VERSION else ""
+            pedirLegal()
+        }
+        pedirLegal()
+        findViewById<TextView>(R.id.verTerminos).setOnClickListener { Legal.abrir(this, Legal.TERMINOS) }
+        findViewById<TextView>(R.id.verPrivacidad).setOnClickListener { Legal.abrir(this, Legal.PRIVACIDAD) }
+
         findViewById<Button>(R.id.btnRol).setOnClickListener { solicitarRol() }
         findViewById<Button>(R.id.btnContactos).setOnClickListener {
             pedirContactos.launch(Manifest.permission.READ_CONTACTS)
@@ -142,6 +156,13 @@ class MainActivity : AppCompatActivity() {
         thread {
             if (runCatching { central.plan() }.isSuccess) runOnUiThread { pintar() }
         }
+    }
+
+    /** Sin aceptar no se activa el filtro, no se leen contactos y no sale nada al servidor. */
+    private fun pedirLegal() {
+        val acepto = ajustes.legalAceptado == Legal.VERSION
+        for (id in listOf(R.id.btnRol, R.id.btnContactos, R.id.btnDesvioOcupado, R.id.btnDesvioNoContesta, R.id.btnGuardar))
+            findViewById<Button>(id).isEnabled = acepto
     }
 
     private fun solicitarRol() {

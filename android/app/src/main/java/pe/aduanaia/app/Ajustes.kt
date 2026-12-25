@@ -51,6 +51,12 @@ class Ajustes(context: Context) {
         get() = p.getString("palabras_no", "préstamo, tarjeta de crédito, seguro, encuesta")!!
         set(v) = p.edit().putString("palabras_no", v).apply()
 
+    /** Versión de los Términos y la Política de Privacidad que aceptó; "" = ninguna. */
+    var legalAceptado: String
+        get() = p.getString("legal_aceptado", "")!!
+        set(v) = p.edit().putString("legal_aceptado", v)
+            .putLong("legal_aceptado_en", if (v.isEmpty()) 0 else System.currentTimeMillis()).apply()
+
     var servidorUrl: String
         get() = p.getString("servidor", "")!!
         set(v) = p.edit().putString("servidor", v.trim().trimEnd('/')).apply()

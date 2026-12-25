@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import hmac
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -38,6 +39,8 @@ from secretaria.resumen import programador as programador_secretaria
 from secretaria.ruteo import para_dialplan, rutear
 
 LIMA = ZoneInfo("America/Lima")
+LEGAL = Path(__file__).resolve().parents[1] / "legal"
+TITULOS_LEGAL = {"terminos": "Términos y Condiciones", "privacidad": "Política de Privacidad"}
 api = FastAPI(title="Aduana IA")
 estado: dict = {"almacen": None, "libreta": None}
 
@@ -52,6 +55,16 @@ def _autorizar(token: str | None):
     esperado = config.api_token
     if not esperado or not token or not hmac.compare_digest(token, esperado):
         raise HTTPException(status_code=401, detail="Token inválido")
+
+
+def _legal(clave: str, ext: str) -> FileResponse:
+    """Términos y Política de Privacidad: públicos, los piden Google Play y Apple."""
+    if ext == "pdf":
+        return FileResponse(LEGAL / f"{clave}.pdf", media_type="application/pdf",
+                            filename=f"{TITULOS_LEGAL[clave]} - Aduana IA.pdf")
+    if ext != "html":
+        raise HTTPException(status_code=404)
+    return FileResponse(LEGAL / f"{clave}.html", media_type="text/html; charset=utf-8")
 
 
 class Rechazo(BaseModel):
@@ -89,6 +102,18 @@ class Ajustes(BaseModel):
 @api.get("/salud")
 async def salud():
     return {"ok": True}
+
+
+@api.get("/terminos")
+@api.get("/terminos.{ext}")
+async def terminos(ext: str = "html"):
+    return _legal("terminos", ext)
+
+
+@api.get("/privacidad")
+@api.get("/privacidad.{ext}")
+async def privacidad(ext: str = "html"):
+    return _legal("privacidad", ext)
 
 
 @api.post("/decision/{llamada_id}")

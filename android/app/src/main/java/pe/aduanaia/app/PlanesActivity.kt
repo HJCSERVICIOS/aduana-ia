@@ -32,6 +32,8 @@ class PlanesActivity : AppCompatActivity() {
             ?: Planes.TODOS.first { it.recomendado }.clave
 
         findViewById<CheckBox>(R.id.aceptoReglas).setOnCheckedChangeListener { _, _ -> pintarBoton() }
+        Legal.enlazar(findViewById(R.id.textoLegal), findViewById(R.id.aceptoLegal))
+        findViewById<CheckBox>(R.id.aceptoLegal).setOnCheckedChangeListener { _, _ -> pintarBoton() }
         findViewById<Button>(R.id.btnElegir).setOnClickListener { elegir() }
         findViewById<Button>(R.id.btnVolver).setOnClickListener { finish() }
         pintar()
@@ -94,7 +96,8 @@ class PlanesActivity : AppCompatActivity() {
 
     private fun pintarBoton() {
         val plan = Planes.buscar(elegido)
-        val acepta = findViewById<CheckBox>(R.id.aceptoReglas).isChecked
+        val acepta = findViewById<CheckBox>(R.id.aceptoReglas).isChecked &&
+            findViewById<CheckBox>(R.id.aceptoLegal).isChecked
         findViewById<Button>(R.id.btnElegir).apply {
             text = if (enviando) "Enviando…" else Planes.textoBoton(plan, estado)
             isEnabled = !enviando && central.conectada && Planes.puedeElegir(plan, estado, acepta)

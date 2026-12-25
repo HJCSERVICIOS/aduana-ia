@@ -83,6 +83,12 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 2. Escribir el número de la Aduana y activar el desvío.
 3. Elegir personaje y picardía, y tocar "Guardar y enviar al servidor".
 
+### Términos y Política de Privacidad
+- Los textos están en `servidor/herramientas/legal/`. `python3 -m herramientas.armar_legal` arma el HTML y el PDF de `servidor/legal/`; la app lleva esa misma copia. Con `--web CARPETA` sale la versión con el estilo de Radio Chacota.
+- **Antes de publicar**, llenar titular, RUC, domicilio y correo en `datos.json`; mientras falten, las páginas dicen "Borrador".
+- Públicas en `/terminos` y `/privacidad` (rutas en el `Caddyfile`; si el proxy es de otro proyecto, agregarlas ahí). Esas direcciones van en Google Play.
+- La app pide aceptarlas al activar el filtro y al elegir plan, y las muestra siempre en la sección **Legal**. Si cambia un texto, subir la versión en `datos.json`, `VERSION_REGLAS` y `Legal.VERSION`: se pide aceptar de nuevo.
+
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.
 - Si el bot está caído, Asterisk manda la llamada directo a tu celular.
