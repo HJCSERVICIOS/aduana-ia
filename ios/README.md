@@ -22,6 +22,7 @@ Plan completo y lo que tiene que hacer Héctor: https://claude.ai/artifact/Teqzi
 
 ## Diferencias con Android
 
+- La casilla legal (sin marcar) está en «Activar»: sin aceptarla no se ven los pasos. Los textos salen de `servidor/legal`.
 - Apple no deja que una app rechace ni conteste llamadas. Aduana usa «Silenciar desconocidos» + desvío
   `**67*` / `**61*` a la central; los números marcados los bloquea el propio iPhone y caen en el mismo desvío.
 - Los códigos con `*` y `#` no se pueden marcar desde una app: la app los copia y el cliente los pega en Teléfono.

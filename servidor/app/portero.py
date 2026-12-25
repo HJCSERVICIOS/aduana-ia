@@ -8,14 +8,16 @@ Aquí está la decisión, para poder probarla:
 - "colgar":  nadie habla (robot o llamada muerta) o habla tarde, como el
              operador de un marcador predictivo. Es el 98 % de lo no deseado.
 - "ia":      habla una persona enseguida: atiende el bot (recepción o troleo).
-- "grabado": spam conocido y ya se gastaron los troleos con IA del mes:
-             lo atienden los abuelitos con frases grabadas, costo cero.
+- "grabado": spam conocido y ya se gastaron las troleadas en vivo del plan:
+             lo atienden los abuelitos grabados, costo cero.
+
+Cuántas troleadas tocan lo dice el plan de cada cliente (planes.py).
 """
 
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -33,8 +35,6 @@ MIN_FRASE_MS = 200    # frase mínima que cuenta como voz
 # BackgroundDetect solo avisa al FIN de la primera frase, por eso el umbral es holgado.
 MS_HABLO_TARDE = 4000
 REPORTES_SPAM_TROLEO = 1      # con al menos esto, una persona que habla rápido igual se trolea
-
-TOPE_TROLEOS_IA_MES = 15
 
 
 @dataclass
@@ -55,51 +55,39 @@ class Decision:
     accion: str  # pasar | colgar | ia | grabado (+ secretaria | buzon, ver secretaria/ruteo.py)
     motivo: str
     spam: bool = False  # el portero lo reconoció como spam (lo usa la Secretaria VIP)
+    broma: bool = False  # contacto con broma aceptada por el suscriptor (ver bromas.py)
 
 
 def decidir(numero: str, medicion: Medicion, *, emergencias: list[str], lista_blanca: list[str],
-            lista_negra: list[str], reportes_spam: int, troleos_mes: int,
-            tope: int = TOPE_TROLEOS_IA_MES) -> Decision:
+            lista_negra: list[str], reportes_spam: int, troleo: str,
+            broma: bool = False, contacto: bool = False) -> Decision:
+    """`troleo`: lo que permite el plan ante un spam conocido (planes.Planes.troleo).
+    broma: el suscriptor aceptó la responsabilidad de trolear a este número.
+    contacto: es uno de sus contactos; sin broma aceptada no se trolea (ver bromas.mirar_contacto)."""
     if es_emergencia(numero, emergencias):
         return Decision("pasar", "emergencia")
+    if broma:
+        if troleo != "ia":
+            return Decision("grabado", "broma aceptada, sin troleadas en vivo en su plan", broma=True)
+        return Decision("ia", "broma a contacto, aceptada por el suscriptor", broma=True)
     if numero and numero in lista_blanca:
         return Decision("pasar", "lista blanca")
+    if contacto:
+        return Decision("ia", "contacto sin broma aceptada: recepción, nunca troleo")
     if not medicion.hablo:
         return Decision("colgar", "nadie habló en 6 s")
     if medicion.ms_hasta_frase >= MS_HABLO_TARDE:
         return Decision("colgar", f"habló tarde ({medicion.ms_hasta_frase} ms): marcador predictivo")
     spam = (numero and numero in lista_negra) or reportes_spam >= REPORTES_SPAM_TROLEO
     if spam:
-        if troleos_mes >= tope:
-            return Decision("grabado", f"spam conocido y tope de {tope} troleos IA alcanzado", spam=True)
-        return Decision("ia", "spam conocido: troleo con IA", spam=True)
+        motivo = {"ia": "troleo en vivo", "grabado": "abuelitos grabados",
+                  "colgar": "sin troleadas en su plan"}[troleo]
+        return Decision(troleo, f"spam conocido: {motivo}", spam=True)
     return Decision("ia", "persona que habla enseguida: recepción")
 
 
-# ---------- tope mensual de troleos con IA ----------
-
 def mes_actual(ahora: datetime | None = None) -> str:
     return (ahora or datetime.now(LIMA)).strftime("%Y-%m")
-
-
-@dataclass
-class ContadorTroleos:
-    """Troleos con IA por usuario y mes. En memoria; con varios servidores, Valkey."""
-    _cuenta: dict[tuple[str, str], int] = field(default_factory=dict)
-
-    def usados(self, usuario_id: str, mes: str | None = None) -> int:
-        return self._cuenta.get((usuario_id, mes or mes_actual()), 0)
-
-    def sumar(self, usuario_id: str, mes: str | None = None) -> int:
-        k = (usuario_id, mes or mes_actual())
-        self._cuenta[k] = self._cuenta.get(k, 0) + 1
-        return self._cuenta[k]
-
-    def queda(self, usuario_id: str, tope: int = TOPE_TROLEOS_IA_MES) -> bool:
-        return self.usados(usuario_id) < tope
-
-
-contador_troleos = ContadorTroleos()
 
 
 # ---------- escenas de los abuelitos ----------

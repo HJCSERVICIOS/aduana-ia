@@ -6,6 +6,10 @@
 
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/sin_respaldo"
+        android:fullBackupContent="false"
+        android:networkSecurityConfig="@xml/red_segura"
+        android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_aduana"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -19,6 +23,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".PlanesActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".ActivarActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".LegalActivity"
+            android:exported="false" />
 
         <service
             android:name=".FiltroLlamadasService"
