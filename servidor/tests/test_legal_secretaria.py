@@ -134,3 +134,10 @@ def test_repetir_la_aceptacion_no_la_duplica():
     for _ in range(2):
         legal.aceptar(f, "app", ahora)
     assert len(f.aceptaciones) == 1
+
+
+def test_la_inscripcion_se_dice_antes_de_aceptar(m):  # noqa: F811
+    assert "S/ 50.00 de inscripción" in wa(m, ALTA) and "S/ 50.00 de inscripción" in m.c.get("/vender").text
+    assert "S/ 50.00 de inscripción" in legal.pregunta_al_cliente("Ana Ríos")
+    t = m.c.get("/app/terminos").text
+    assert "S/ 129.90" in t and "todo lo que pagó, incluida la inscripción" in t
