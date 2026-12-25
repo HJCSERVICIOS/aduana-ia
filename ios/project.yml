@@ -1,0 +1,96 @@
+# Proyecto de iPhone descrito en texto (XcodeGen). La Mac de GitHub genera el .xcodeproj:
+# así nadie necesita abrir Xcode. Ver ios/README.md.
+name: AppsIPhone
+options:
+  bundleIdPrefix: pe
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: es
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  AduanaIA:
+    type: application
+    platform: iOS
+    sources:
+      - Aduana
+      - Comun
+    dependencies:
+      - target: AduanaBloqueo
+    entitlements:
+      path: Aduana/Aduana.entitlements
+      properties:
+        com.apple.security.application-groups: [group.pe.aduanaia.app]
+    info:
+      path: Aduana/Info.plist
+      properties:
+        CFBundleDisplayName: Aduana IA
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationQueriesSchemes: [whatsapp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pe.aduanaia.app
+        INFOPLIST_KEY_CFBundleDisplayName: Aduana IA
+  AduanaBloqueo:
+    type: app-extension
+    platform: iOS
+    sources:
+      - AduanaBloqueo
+      - path: Aduana/Filtro.swift
+      - path: Aduana/Ajustes.swift
+    entitlements:
+      path: AduanaBloqueo/AduanaBloqueo.entitlements
+      properties:
+        com.apple.security.application-groups: [group.pe.aduanaia.app]
+    info:
+      path: AduanaBloqueo/Info.plist
+      properties:
+        CFBundleDisplayName: Aduana IA
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.callkit.call-directory
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ManejadorBloqueo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pe.aduanaia.app.bloqueo
+  SecretariaVIP:
+    type: application
+    platform: iOS
+    sources:
+      - Secretaria
+      - Comun
+    info:
+      path: Secretaria/Info.plist
+      properties:
+        CFBundleDisplayName: Secretaria VIP
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        SERVIDOR: https://aduana.paenchanchar.com
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pe.secretariavip.app
+  Pruebas:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Pruebas
+      - path: Aduana/Filtro.swift
+schemes:
+  AduanaIA:
+    build:
+      targets:
+        AduanaIA: all
+        Pruebas: [test]
+    test:
+      targets: [Pruebas]
+  SecretariaVIP:
+    build:
+      targets:
+        SecretariaVIP: all

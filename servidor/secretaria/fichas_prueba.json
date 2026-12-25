@@ -1,0 +1,14 @@
+[
+  {
+    "cliente_id": "hector",
+    "negocio": "",
+    "profesional": "",
+    "movil": "911000001",
+    "productos": [
+      "secretaria"
+    ],
+    "configurada": false,
+    "horario_atencion": "00:00-23:59",
+    "plan": "ilimitado"
+  }
+]

@@ -132,6 +132,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     # el mismo pago dos veces (ataque de «race condition»). La API corre en un solo proceso.
     candado_pagos = estado.setdefault("candado_pagos", asyncio.Lock())
 
+    def estado_lib():
+        return estado.get("libreta")
+
     def libreta():
         if estado.get("libreta") is None:
             raise HTTPException(503, "Secretaria apagada")
@@ -754,7 +757,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         ficha.timbrazo = ""      # ya escribió: no hace falta el segundo timbrazo
         await lib.guardar_ficha(ficha)
         if respondio_timbrazo:   # le dimos el timbrazo y escribió: ahora le pedimos su agenda, ya gratis
-            from .resumen import enviar_tarjeta_ordenes
+            from .resumen import enviar_tarjeta_ordenes   # agenda_de_hoy ya viene de arriba (importarla aquí rompía «agenda»)
             await enviar_tarjeta_ordenes(lib, avisos(), ficha, ahora)
             pedido = (f"{aviso_voz.vocativo(ficha)}, buenos días. Por favor, dígame su agenda de hoy: sus "
                       "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
@@ -1062,6 +1065,29 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     estado["orden_del_jefe"] = orden_del_jefe   # la usa la app (api_app.py: /app/orden)
 
+    @r.post("/meta")
+    async def meta_entrante(cuerpo: dict, x_token: str | None = Header(default=None)):
+        """n8n reenvía aquí, tal cual, lo que Meta le manda cuando alguien escribe al WhatsApp de la Secretaria:
+        {"crudo_b64": cuerpo crudo en base64, "firma": cabecera X-Hub-Signature-256}. Sin firma válida no se
+        atiende (nadie puede hacerse pasar por el jefe). Se contesta al toque y se procesa aparte."""
+        import os
+        from . import whatsapp_meta
+        autorizar(x_token)
+        puente = estado.get("whatsapp")
+        if puente is None:
+            raise HTTPException(503, "WhatsApp de la Secretaria apagado")
+        try:
+            datos = whatsapp_meta.leer_reenvio(cuerpo, os.getenv("META_APP_SECRET", ""))
+        except PermissionError:
+            raise HTTPException(401, "Firma de Meta inválida")
+        except ValueError:
+            raise HTTPException(400, "Cuerpo ilegible")
+        tareas = estado.setdefault("tareas_meta", set())
+        t = asyncio.create_task(puente.recibir(datos))
+        tareas.add(t)
+        t.add_done_callback(tareas.discard)
+        return {"ok": True}
+
     @r.post("/nota-voz")
     async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):
         """n8n descarga la nota de voz de WhatsApp y la manda aquí tal cual (cuerpo = audio)."""
@@ -1197,6 +1223,36 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         from . import transferencia
         p = transferencia.marcar(llamada, re.sub(r"[^A-Za-z]", "", estado)[:20])
         return p["estado"] if p else ""
+
+    @r.get("/marcar/resultado", response_class=PlainTextResponse)
+    async def marcar_resultado(req: Request, id: str = "", estado: str = ""):
+        """Asterisk cuenta cómo terminó una llamada que hizo la central (secretaria/marcador.py)."""
+        solo_local(req)
+        from . import marcador
+        return await marcador.resultado(estado_lib(), id, re.sub(r"[^A-Za-z]", "", estado)[:20])
+
+    @r.get("/buzon/saludo", response_class=PlainTextResponse)
+    async def buzon_saludo(req: Request, cliente: str = ""):
+        """Qué saludo toca Asterisk en el buzón: el de este cliente, con su nombre y su voz (25-dic)."""
+        solo_local(req)
+        from . import buzon
+        f = await libreta().ficha(cliente) if cliente else None
+        if not f:
+            return buzon.SALUDO_FIJO
+        return await buzon.saludo(f, f.no_disponible(datetime.now(LIMA)) or "fuera_de_horario")
+
+    @r.get("/buzon/listo", response_class=PlainTextResponse)
+    async def buzon_listo(req: Request, cliente: str = "", numero: str = "", archivo: str = ""):
+        """Asterisk avisa al colgar en el buzón (extensión h de [secretaria-buzon]). Se transcribe aparte y se
+        anota el recado, la cita o la emergencia (Héctor 25-dic)."""
+        solo_local(req)
+        from . import buzon
+        tareas = estado.setdefault("tareas_buzon", set())
+        t = asyncio.create_task(buzon.procesar(libreta(), avisos(), config.google_api_key or "", cliente,
+                                               re.sub(r"[^0-9+]", "", numero)[:16], archivo))
+        tareas.add(t)
+        t.add_done_callback(tareas.discard)
+        return "ok"
 
     @r.get("/movil", response_class=PlainTextResponse)
     async def movil(req: Request, cliente: str):
