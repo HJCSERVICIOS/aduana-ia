@@ -102,6 +102,9 @@ class Marcador:
             if f:
                 from . import asistente
                 voz = asistente.voz_piper(f)
+        if not voz:
+            from .aviso_voz import VOZ_PIPER
+            voz = VOZ_PIPER
         os.makedirs(CARPETA_FRASES, exist_ok=True)
         wav = os.path.join(CARPETA_FRASES, ident + ".wav")
         from .buzon import _piper_8k
