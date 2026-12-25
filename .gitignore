@@ -20,3 +20,6 @@ android/keystore.properties
 *.keystore
 android/secretaria/libs/
 servidor/anuncios/
+servidor/datos/
+servidor/voces/
+servidor/salientes/

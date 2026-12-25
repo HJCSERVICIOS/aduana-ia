@@ -326,7 +326,8 @@ async def resumir(api_key: str, modelo: str, paginas: list[tuple[str, str]]) -> 
         texto.append(trozo)
         total += len(trozo)
     cliente = genai.Client(api_key=api_key)
-    r = await cliente.aio.models.generate_content(
+    from .voz import generar
+    r = await generar(cliente,
         model=modelo, contents=["\n\n".join(texto)],
         config=types.GenerateContentConfig(system_instruction=INSTRUCCION, response_mime_type="application/json",
                                            response_schema=ESQUEMA, temperature=0))
