@@ -111,6 +111,8 @@ class Ficha:
     # "resumen": los mensajes llegan en el resumen diario (y los urgentes al instante).
     # "inmediato": cada mensaje llega apenas cuelga quien llamó (para quien está en ruta o sin señal).
     modo_aviso: str = "resumen"
+    # Pasos de la configuración por voz ya respondidos (si se corta la llamada, se retoma desde ahí)
+    avance_config: list[str] = field(default_factory=list)
     aviso_voz: bool = False     # además del texto, una nota de voz de la secretaria
     # Habilidades que el cliente aceptó al configurarla por voz ({"citas": False}); lo que falta = activa.
     habilidades: dict[str, bool] = field(default_factory=dict)

@@ -13,6 +13,7 @@ services:
       - ./sonidos:/var/lib/asterisk/sounds/aduana:ro
       - ./logs/asterisk:/var/log/asterisk
       - ./buzon:/srv/buzon            # mensajes de voz de la Secretaria VIP
+      - ./salientes:/var/spool/asterisk/outgoing   # llamadas que hace la central (secretaria/marcador.py)
       - ./anuncios:/var/lib/asterisk/sounds/anuncios:ro   # «Es Juan Pérez, por su cita» al pasar una llamada
 
   bot:
@@ -27,6 +28,11 @@ services:
       - ./privado:/srv/privado:ro       # QR del Yape de la empresa (fuera de git)
       - ./descargas:/srv/descargas:ro   # APK firmada + version.json (fuera de git)
       - ./anuncios:/srv/anuncios        # anuncios de transferencia (se borran solos a los 3 min)
+      - ./sonidos:/srv/sonidos:ro       # audios de los abuelitos (app/abuelos.py)
+      - ./datos:/srv/datos              # fichas de la Secretaria sin Supabase (SECRETARIA_GUARDADO)
+      - ./voces:/srv/voces:ro           # voces Piper de las notas de voz (herramientas/bajar_voces_piper.sh)
+      - ./buzon:/srv/buzon              # grabaciones del buzón: se transcriben al colgar (secretaria/buzon.py)
+      - ./salientes:/srv/salientes      # aquí deja la central sus llamadas para Asterisk (marcador.py)
 
   # Post-llamada: transcribe las llamadas troleadas, pone pito a datos personales
   # y las deja en ./revision/pendientes para que una persona las apruebe.
