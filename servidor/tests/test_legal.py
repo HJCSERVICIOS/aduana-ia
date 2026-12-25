@@ -41,3 +41,12 @@ def test_misma_version_en_textos_servidor_y_app():
 def test_la_casilla_no_viene_marcada(pantalla):
     xml = (ANDROID / f"res/layout/{pantalla}.xml").read_text("utf-8")
     assert 'android:checked="false"' in xml.split("@+id/aceptoLegal")[1].split("/>")[0]
+
+
+def test_el_aviso_de_grabacion_suena_antes_que_los_abuelitos():
+    """La cláusula 2 lo promete: primero el aviso, después el «¿aló?» y la grabación."""
+    assert "«Llamada grabada y atendida por un sistema automático»" in (main.LEGAL / "terminos.html").read_text("utf-8")
+    plan = (RAIZ / "servidor/asterisk/extensions.conf").read_text("utf-8")
+    entrada = plan.split("[desde-troncal]")[1]
+    sonidos = re.findall(r"Playback\(([^)]*)", entrada)
+    assert sonidos[0] == "aduana/aviso-grabacion"
