@@ -19,6 +19,8 @@ data class EntradaFiltro(
     val numeroAduana: String,     // vacío = Aduana no configurada
     val listaNegra: Set<String>,
     val bloquearSerie500: Boolean,
+    /** El suscriptor aceptó la responsabilidad de hacerle una broma a este contacto. */
+    val bromaAceptada: Boolean = false,
 )
 
 object Filtro {
@@ -43,7 +45,8 @@ object Filtro {
         if (aduana.isNotEmpty() && n == aduana) return Veredicto.PASA
         // Emergencias (PNP, SAMU, Bomberos...): siempre suenan, aunque estén en lista negra.
         if (esEmergencia(n)) return Veredicto.PASA
-        if (e.esContacto) return Veredicto.PASA
+        // Un contacto siempre suena, salvo que se haya aceptado la responsabilidad de la broma.
+        if (e.esContacto) return if (e.bromaAceptada && aduana.isNotEmpty()) Veredicto.A_LA_ADUANA else Veredicto.PASA
         if (n.isNotEmpty() && n in e.listaNegra) return Veredicto.BLOQUEADA
         if (e.bloquearSerie500 && n.startsWith("500") && n.length == 9) return Veredicto.BLOQUEADA
         // Sin Aduana configurada no se rechaza nada desconocido: nunca perder llamadas.

@@ -25,6 +25,11 @@ struct Ajustes {
             d.set(v, forKey: "servidor")
         }
     }
+    /// Versión de los textos legales que aceptó (Legal.swift). Vacío = no aceptó.
+    var legalAceptado: String {
+        get { d.string(forKey: "legal_aceptado") ?? "" }
+        nonmutating set { d.set(newValue, forKey: "legal_aceptado") }
+    }
     var trolearSpam: Bool {
         get { d.object(forKey: "trolear_spam") as? Bool ?? true }
         nonmutating set { d.set(newValue, forKey: "trolear_spam") }

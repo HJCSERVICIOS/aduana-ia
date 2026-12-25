@@ -24,6 +24,7 @@ services:
     depends_on: [asterisk]
     volumes:
       - ./grabaciones:/srv/grabaciones
+      - ./datos:/srv/datos              # planes y troleadas usadas (si no hay Supabase)
       - ./privado:/srv/privado:ro       # QR del Yape de la empresa (fuera de git)
       - ./descargas:/srv/descargas:ro   # APK firmada + version.json (fuera de git)
       - ./anuncios:/srv/anuncios        # anuncios de transferencia (se borran solos a los 3 min)

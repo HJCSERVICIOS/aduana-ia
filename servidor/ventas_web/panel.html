@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Panel de ventas de Aduana</title>
+<link rel="stylesheet" href="vendedor/estilo.css">
+</head>
+<body>
+<main>
+  <section id="puerta">
+    <h1>Panel de ventas</h1>
+    <form id="f-puerta">
+      <label>Clave de administrador <input id="llave" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <button>Entrar</button>
+    </form>
+  </section>
+  <div id="dentro" hidden>
+    <section class="pared"><h1>Panel de ventas</h1><p id="resumen"></p><p class="error" id="error" role="alert"></p>
+      <div id="codigo" hidden></div></section>
+    <section><h2>Ventas</h2><div id="ventas" style="display:grid;gap:12px"></div></section>
+    <section>
+      <h2>Vendedores</h2>
+      <div id="vendedores" style="display:grid;gap:12px"></div>
+      <h3>Agregar o cambiar la clave</h3>
+      <form id="f-vendedor">
+        <label>Código (ej. MARIA01) <input id="v-codigo" autocomplete="off" required></label>
+        <label>Nombre <input id="v-nombre" autocomplete="off" required></label>
+        <label>Celular <input id="v-celular" type="tel" autocomplete="off"></label>
+        <label>Clave, de 6 o más <input id="v-clave" autocomplete="off" required minlength="6"></label>
+        <p class="error" role="alert"></p>
+        <button>Guardar vendedor</button>
+      </form>
+    </section>
+  </div>
+</main>
+<script src="vendedor/panel.js"></script>
+</body>
+</html>

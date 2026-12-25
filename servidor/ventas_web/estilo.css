@@ -1,0 +1,67 @@
+/* Aduana IA: la sala de los abuelitos. Lilita One es de Juan Montoreano (licencia OFL). */
+@font-face{font-family:Lilita;src:url(lilita.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light;--pared:#a9dcc3;--papel:#f3fbf6;--tinta:#1b2a24;--suave:#4a5f56;--verde:#1e6b52;
+  --mostaza:#f0b43c;--rojo:#c81f2f;--linea:#c5ddd1;--claro:#fff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--papel);color:var(--tinta);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+h1,h2,h3{font-family:Lilita,system-ui,sans-serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,8vw,46px)}h2{font-size:28px}h3{font-size:21px}
+p{margin:0}img{display:block;width:100%;height:auto}
+main{max-width:720px;margin:0 auto;padding-bottom:96px}
+section{padding:26px 18px;display:grid;gap:16px}
+.pared{background:var(--pared)}.oscuro{background:var(--verde);color:#fff}
+.nota{font-size:14px;color:var(--suave)}.oscuro .nota{color:#d9efe5}
+.error{color:var(--rojo);font-weight:600}
+button,.boton{font:inherit;font-weight:650;min-height:52px;padding:10px 20px;border:0;border-radius:14px;background:var(--rojo);
+  color:#fff;cursor:pointer;text-align:center;text-decoration:none;display:block;width:100%}
+button.segundo,.boton.segundo{background:var(--claro);color:var(--tinta);box-shadow:inset 0 0 0 2px var(--linea)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--mostaza);outline-offset:2px}
+label{display:grid;gap:5px;font-weight:600}
+input,select{font:inherit;font-size:18px;min-height:52px;width:100%;padding:8px 14px;border:2px solid var(--linea);border-radius:12px;
+  background:var(--claro);color:var(--tinta)}
+.casilla{grid-template-columns:28px 1fr;align-items:start;font-weight:400;font-size:15px}
+.casilla input{width:26px;min-height:26px;margin:0;accent-color:var(--verde)}
+form{display:grid;gap:14px}
+.fila{display:flex;gap:10px;align-items:center}.fila>*{flex:1}
+
+nav{position:fixed;inset:auto 0 0;background:var(--claro);border-top:1px solid var(--linea);display:flex;justify-content:center;
+  padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;max-width:180px;background:none;color:var(--suave);border-radius:0;min-height:60px;padding:6px 2px;font-size:15px}
+nav button[aria-current=page]{color:var(--verde);box-shadow:inset 0 4px var(--verde)}
+
+.llamadas{display:grid;gap:10px}
+.llamadas button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:var(--claro);color:var(--tinta)}
+.llamadas small{display:block;font-weight:400;color:var(--suave);font-size:14px}
+.llamadas svg{flex:none;width:40px;height:40px}
+.telefono{background:#173f33;color:#fff;border-radius:26px;overflow:hidden;display:flex;flex-direction:column;height:calc(100dvh - 104px - env(safe-area-inset-bottom));min-height:560px}
+.telefono img{flex:0 1 auto;min-height:90px;max-height:30vh;object-fit:cover}
+.telefono header{display:flex;justify-content:space-between;gap:10px;padding:16px 20px;align-items:baseline}
+.telefono header b{font-size:19px}.telefono time{font-variant-numeric:tabular-nums}
+.charla{flex:1 1 130px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:12px 16px}
+.charla p{max-width:86%;padding:9px 14px;border-radius:16px;font-size:17px;line-height:1.35;background:#fff;color:var(--tinta);align-self:flex-start}
+.charla p.abuelo{align-self:flex-end;background:var(--mostaza)}
+.charla b{display:block;font-size:13px}
+.barra{height:6px;background:#0d2a21}.barra i{display:block;height:100%;width:0;background:var(--mostaza)}
+.telefono footer{padding:16px;display:grid;gap:12px}
+.cuentas{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}
+.cuentas strong{display:block;font:400 34px/1 Lilita,sans-serif;font-variant-numeric:tabular-nums}
+.cuentas span{font-size:14px}
+.nivel{height:10px;border-radius:5px;background:#0d2a21;overflow:hidden}.nivel i{display:block;height:100%;width:0;background:#7fe0b4}
+
+dl{margin:0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:var(--suave)}
+.plan{background:var(--claro);border-radius:18px;padding:18px;display:grid;gap:10px;box-shadow:inset 0 0 0 2px var(--linea)}
+.plan.si{box-shadow:inset 0 0 0 4px var(--mostaza)}
+.plan .precio{font:400 34px/1 Lilita,sans-serif}.plan .precio small{font:400 16px system-ui,sans-serif}
+.plan ul{margin:0;padding-left:20px}
+.pasos{margin:0;padding-left:22px;display:grid;gap:8px}
+.monto{font:400 58px/1 Lilita,sans-serif}
+.venta{background:var(--claro);border-radius:16px;padding:16px;display:grid;gap:8px;box-shadow:inset 0 0 0 1px var(--linea)}
+.venta header{display:flex;justify-content:space-between;gap:10px;align-items:start}
+.estado{font-size:14px;font-weight:700;padding:3px 10px;border-radius:9px;background:var(--linea);white-space:nowrap}
+.estado.por_pagar{background:#fde2a8}.estado.activa{background:#bfe8d2}.estado.devolucion{background:#f8c9cd}
+.codigo{font:400 40px/1.1 Lilita,sans-serif;letter-spacing:.04em}
+@media(prefers-reduced-motion:no-preference){.charla p{animation:sube .2s ease-out}@keyframes sube{from{transform:translateY(12px);opacity:0}}}
+#en-llamada{padding:18px 14px}
