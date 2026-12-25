@@ -105,7 +105,7 @@ async def anotar(lib, avisos, f: Ficha, numero: str, d: dict, ahora: datetime, s
         else:
             detalle.append(f"dejó en el buzón: {dice}")
     if d.get("celular") and d["celular"] != re.sub(r"\D", "", numero)[-9:]:
-        detalle.append(f"pide que lo llamen al {d['celular']}")
+        detalle.append(f"pide que le devuelvan la llamada al {d['celular']}")
     await lib.registrar_llamada(LlamadaDia(f.cliente_id, ahora, numero, "buzon", nombre=nombre,
                                            detalle="; ".join(detalle) or "colgó sin dejar mensaje",
                                            urgente=any(x.startswith("POSIBLE") for x in detalle)))
