@@ -138,19 +138,15 @@ async def rechazo(cuerpo: Rechazo, x_token: str | None = Header(default=None)):
     return {"ok": True}
 
 
-@api.get("/portero", response_class=PlainTextResponse)
-async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
-                  diversion: str = "", history: str = ""):
-    """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado."""
-    _solo_local(req)
-    numero = normalizar(numero)
+async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str):
+    """Qué toca hacer con la llamada. Solo consulta: no descuenta ni avisa nada."""
     sus = await correlador.resolver(numero, diversion, history)
     usuario = sus.usuario_id or config.titular_id
     reportes = 0
     if estado["almacen"] is not None:
         reportes = (await estado["almacen"].reputacion(numero, usuario)).reportes_spam
     d = decidir(
-        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms),
+        numero, medicion,
         emergencias=config.emergencias, lista_blanca=config.lista_blanca,
         lista_negra=config.lista_negra, reportes_spam=reportes,
         troleo=await planes.troleo(usuario),
@@ -162,6 +158,26 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
         if ficha:
             saldo = await secretaria_minutos.saldo(estado["libreta"], ficha)
     d = rutear(d, ficha, saldo, numero, datetime.now(ZoneInfo("America/Lima")))
+    return d, ficha, sus, usuario
+
+
+@api.get("/aviso", response_class=PlainTextResponse)
+async def aviso(req: Request, numero: str = "", diversion: str = "", history: str = ""):
+    """Con qué frase se avisa que la llamada se graba: "abuelos" si, al hablar quien llama,
+    lo atenderían los abuelitos grabados; "general" en todas las demás."""
+    _solo_local(req)
+    d, *_ = await _decidir_portero(normalizar(numero), Medicion(hablo=True), diversion, history)
+    return "abuelos" if d.accion == "grabado" else "general"
+
+
+@api.get("/portero", response_class=PlainTextResponse)
+async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
+                  diversion: str = "", history: str = ""):
+    """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado."""
+    _solo_local(req)
+    numero = normalizar(numero)
+    d, ficha, sus, usuario = await _decidir_portero(
+        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history)
     if ficha and d.accion in ("directo", "buzon", "colgar"):
         # La secretaria registra sus propias llamadas; aquí van las que ella no atiende.
         accion = {"colgar": "spam"}.get(d.accion, d.accion)

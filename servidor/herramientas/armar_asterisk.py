@@ -131,6 +131,8 @@ def main(argv: list[str]) -> int:
     if not (BASE / "sonidos" / "aviso-grabacion.wav").is_file():
         print("\n  OJO: falta sonidos/aviso-grabacion.wav. Sin él, las llamadas se graban SIN avisar "
               "y no se cumple la cláusula 2 de los Términos.")
+    if not (BASE / "sonidos" / "aviso-abuelos.wav").is_file():
+        print("\n  Falta sonidos/aviso-abuelos.wav: los abuelitos usarán el aviso general.")
     print("\nListo. Reinicia Asterisk: docker compose up -d asterisk")
     return 0
 

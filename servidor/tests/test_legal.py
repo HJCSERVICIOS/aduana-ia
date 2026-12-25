@@ -46,10 +46,26 @@ def test_la_casilla_no_viene_marcada(pantalla):
 def test_el_aviso_de_grabacion_suena_antes_que_los_abuelitos():
     """La cláusula 2 lo promete: primero el aviso, después el «¿aló?» y la grabación."""
     assert "«Llamada grabada y atendida por un sistema automático»" in (main.LEGAL / "terminos.html").read_text("utf-8")
+    assert "Esta llamada la está grabando la secretaria automática de la casa" in (
+        main.LEGAL / "terminos.html").read_text("utf-8")
     plan = (RAIZ / "servidor/asterisk/extensions.conf").read_text("utf-8")
     entrada = plan.split("[desde-troncal]")[1]
     sonidos = re.findall(r"Playback\(([^)]*)", entrada)
-    assert sonidos[0] == "aduana/aviso-grabacion"
+    assert sonidos[:2] == ["aduana/aviso-abuelos", "aduana/aviso-grabacion"]
+
+
+def test_cada_quien_oye_su_aviso(monkeypatch):
+    """Abuelitos grabados: su propia frase. Los demás: la general."""
+    async def troleo(_usuario):
+        return modo
+    monkeypatch.setattr(main.planes, "troleo", troleo)
+    monkeypatch.setattr(main.config, "lista_negra", ["999111222"])
+    cli = TestClient(main.api, client=("127.0.0.1", 5000))
+    for modo, esperado in (("grabado", "abuelos"), ("ia", "general"), ("colgar", "general")):
+        assert cli.get("/aviso", params={"numero": "999111222"}).text == esperado
+    modo = "grabado"
+    assert cli.get("/aviso", params={"numero": "999333444"}).text == "general"
+    assert TestClient(main.api, client=("8.8.8.8", 5000)).get("/aviso").status_code == 403
 
 
 def test_casilla_y_recuadro_de_grabacion():
