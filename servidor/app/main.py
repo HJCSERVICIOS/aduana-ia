@@ -36,7 +36,7 @@ MAX_ELEMENTOS_LISTA = 500
 from .llamada import atender_una_llamada
 from .personajes import PERSONAJES
 from .planes import PlanInvalido, crear_almacen_planes, planes
-from .portero import Medicion, armar_escena_grabada, decidir, para_playback
+from .portero import Decision as DecisionPortero, Medicion, armar_escena_grabada, decidir, para_playback
 from .ventas import VentaInvalida, crear_almacen_ventas, ventas
 from .ventas_api import al_fallar, crear_router as router_ventas
 
@@ -49,7 +49,7 @@ from secretaria.demo_viva import demos
 from secretaria.libreta import crear_libreta
 from secretaria.modelos import LlamadaDia
 from secretaria.resumen import programador as programador_secretaria
-from secretaria.ruteo import para_dialplan, rutear
+from secretaria.ruteo import es_el_jefe, para_dialplan, rutear
 
 LIMA = ZoneInfo("America/Lima")
 LEGAL = Path(__file__).resolve().parents[1] / "legal"
@@ -251,10 +251,13 @@ async def quitar_broma(cuerpo: NumeroContacto, x_token: str | None = Header(defa
 
 
 @api.get("/saludo", response_class=PlainTextResponse)
-async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = ""):
+async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = ""):
     """Qué suena al contestar: "alo" (abuelito) o "silencio" si el dueño del número tiene
-    solo Secretaria VIP (ahí no debe oírse a los abuelitos; el portero escucha callado)."""
+    solo Secretaria VIP (ahí no debe oírse a los abuelitos; el portero escucha callado).
+    negocio=secretaria: llamaron al número propio de Secretaria VIP: nunca suenan los abuelitos."""
     _solo_local(req)
+    if negocio == "secretaria":
+        return "silencio"
     if estado.get("libreta") is None:
         return "alo"
     sus = await correlador.resolver(normalizar(numero), diversion, history)
@@ -264,8 +267,20 @@ async def saludo(req: Request, numero: str = "", diversion: str = "", history: s
     return "alo"
 
 
-async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str):
-    """Qué toca hacer con la llamada. Solo consulta: no descuenta ni avisa nada."""
+async def _ficha_numero_secretaria(numero: str):
+    """Llamaron directo al número de Secretaria VIP sin desvío reconocido: el profesional que
+    llama desde su celular (configuración u órdenes) o, si no, la ficha de demostración."""
+    for f in await estado["libreta"].todas_las_fichas():
+        if f.tiene("secretaria") and es_el_jefe(f, numero):
+            return f
+    if config.secretaria_demo_cliente:
+        return await estado["libreta"].ficha(config.secretaria_demo_cliente)
+    return None
+
+
+async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str, negocio: str = ""):
+    """Qué toca hacer con la llamada. Solo consulta: no descuenta ni avisa nada.
+    negocio: "secretaria" si llamaron al número de Secretaria VIP (lo marca el dialplan)."""
     sus = await correlador.resolver(numero, diversion, history)
     usuario = sus.usuario_id or config.titular_id
     reportes = 0
@@ -282,25 +297,31 @@ async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, hist
     ficha = saldo = None
     if estado["libreta"] is not None:
         ficha = await estado["libreta"].ficha(usuario)
+        if negocio == "secretaria" and not (ficha and ficha.tiene("secretaria")):
+            ficha = await _ficha_numero_secretaria(numero)
         if ficha:
             saldo = await secretaria_minutos.saldo(estado["libreta"], ficha)
     d = rutear(d, ficha, saldo, numero, datetime.now(ZoneInfo("America/Lima")))
+    if negocio == "secretaria" and not (ficha and ficha.tiene("secretaria")) and d.accion != "pasar":
+        # Número de Secretaria VIP sin cliente detrás: no lo atiende Aduana (son dos negocios).
+        d = DecisionPortero("colgar", "número de Secretaria VIP sin cliente reconocido")
     return d, ficha, sus, usuario
 
 
 @api.get("/aviso", response_class=PlainTextResponse)
-async def aviso(req: Request, numero: str = "", diversion: str = "", history: str = ""):
+async def aviso(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = ""):
     """Con qué frase se avisa que la llamada se graba: "abuelos" si, al hablar quien llama,
     lo atenderían los abuelitos grabados; "general" en todas las demás."""
     _solo_local(req)
-    d, *_ = await _decidir_portero(normalizar(numero), Medicion(hablo=True), diversion, history)
+    d, *_ = await _decidir_portero(normalizar(numero), Medicion(hablo=True), diversion, history, negocio)
     return "abuelos" if d.accion == "grabado" else "general"
 
 
 @api.get("/portero", response_class=PlainTextResponse)
 async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
-                  diversion: str = "", history: str = ""):
-    """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado."""
+                  diversion: str = "", history: str = "", negocio: str = ""):
+    """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado.
+    negocio: "secretaria" si llamaron al número de Secretaria VIP; vacío = número de Aduana."""
     _solo_local(req)
     numero = normalizar(numero)
     if config.secretaria_ranuras and estado["libreta"] is not None and demos.de_celular(numero) \
@@ -310,7 +331,7 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
             logger.info(f"Portero {numero} → demostración de Secretaria VIP")
             return f"secretaria/{demo}"
     d, ficha, sus, usuario = await _decidir_portero(
-        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history)
+        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history, negocio)
     if ficha and d.accion in ("directo", "buzon", "colgar"):
         # La secretaria registra sus propias llamadas; aquí van las que ella no atiende.
         accion = {"colgar": "spam"}.get(d.accion, d.accion)

@@ -115,6 +115,9 @@ class Config:
     # Sin Supabase: dónde se guardan las fichas para que la configuración no se pierda al reiniciar
     secretaria_guardado: str = os.getenv("SECRETARIA_GUARDADO", "")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
+    # Ficha que atiende a quien llama al número de Secretaria VIP sin ser cliente (demo en vivo).
+    # Vacío = esas llamadas se cuelgan (Aduana nunca atiende el número de Secretaria).
+    secretaria_demo_cliente: str = os.getenv("SECRETARIA_DEMO_CLIENTE", "")
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
     # Dirección pública (HTTPS) para el enlace del calendario: https://secretaria.paenchanchar.com
     secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")

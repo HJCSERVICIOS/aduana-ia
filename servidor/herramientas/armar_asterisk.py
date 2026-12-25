@@ -31,7 +31,10 @@ HUECOS = {
     "CELULAR_TITULAR": "MOVIL_TITULAR",
     "NUMERO_ADUANA": "NUMERO_ADUANA",
     "CLAVE_PRUEBA": "CLAVE_PRUEBA",
+    "NUMERO_SECRETARIA": "SECRETARIA_NUMERO",
 }
+# Variables que pueden faltar: valor que va en la plantilla si están vacías.
+OPCIONALES = {"SECRETARIA_NUMERO": "ninguno"}
 SECRETOS = {"TRONCAL_CLAVE", "SIP_PASSWORD", "CLAVE_PRUEBA"}
 # Bloques opcionales "; >>> nombre" ... "; <<< nombre" y sus variables.
 BLOQUES = {
@@ -68,7 +71,7 @@ def activos(env: dict[str, str]) -> set[str]:
 
 def requeridas(env: dict[str, str]) -> list[str]:
     fuera = {v for b, vs in BLOQUES.items() if b not in activos(env) for v in vs}
-    return [v for v in HUECOS.values() if v not in fuera]
+    return [v for v in HUECOS.values() if v not in fuera and v not in OPCIONALES]
 
 
 def quitar_bloques(texto: str, env: dict[str, str]) -> str:
@@ -90,7 +93,19 @@ def problemas(env: dict[str, str]) -> list[str]:
             malos.append(f"falta {var}")
         elif not SEGURO.match(v):
             malos.append(f"{var} tiene caracteres no permitidos (espacios, ; o corchetes)")
+    for var in OPCIONALES:
+        v = env.get(var, "")
+        if v and not re.sub(r"[\s\-]", "", v).lstrip("+").isdigit():
+            malos.append(f"{var} debe ser un número de teléfono (ej. 017654321)")
     return malos
+
+
+def valor(env: dict[str, str], hueco: str) -> str:
+    var = HUECOS[hueco]
+    if var in OPCIONALES:
+        # el número se escribe a gusto ("01 765-4321"); en Asterisk van solo las cifras
+        return re.sub(r"\D", "", env.get(var, "")) or OPCIONALES[var]
+    return env[var]
 
 
 def armar(env: dict[str, str]) -> list[Path]:
@@ -101,7 +116,7 @@ def armar(env: dict[str, str]) -> list[Path]:
     hechos = []
     for nombre in ARCHIVOS:
         texto = quitar_bloques((PLANTILLAS / nombre).read_text(), env)
-        texto = HUECO.sub(lambda m: env[HUECOS[m.group(1)]] if m.group(1) in HUECOS else m.group(0), texto)
+        texto = HUECO.sub(lambda m: valor(env, m.group(1)) if m.group(1) in HUECOS else m.group(0), texto)
         sobra = HUECO.findall(texto)
         if sobra:
             raise SystemExit(f"{nombre}: huecos sin dato: {sorted(set(sobra))}")
