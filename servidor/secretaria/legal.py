@@ -14,14 +14,14 @@ from pathlib import Path
 
 from app.config import config
 
-from .modelos import Ficha
+from .modelos import INSCRIPCION, Ficha
 
 CARPETA = Path(__file__).resolve().parents[1] / "public"
 VERSION = "2026-12-25"       # la misma de herramientas/legal_secretaria/datos.json (tests/test_legal_secretaria.py)
 FALTA_ACEPTAR = "El cliente debe aceptar los Términos y Condiciones y la Política de Privacidad"
 
-# Se dice ANTES de aceptar y de pagar (Héctor 25-dic). El mismo monto está en los Términos y en vender.html.
-AVISO_INSCRIPCION = ("💳 El primer pago es su mes más S/ 50.00 de inscripción, un pago único. Si se desafilia dentro de "
+# Se dice ANTES de aceptar y de pagar (Héctor 25-dic). El mismo monto está en los Términos.
+AVISO_INSCRIPCION = (f"💳 El primer pago es su mes más S/ {INSCRIPCION:.2f} de inscripción, un pago único. Si se desafilia dentro de "
                      "los 7 días de prueba, se le devuelve el mes; la inscripción no se devuelve.")
 
 # Va pegado al saludo de TODA llamada, también si el cliente escribió el suyo: no se puede quitar.
