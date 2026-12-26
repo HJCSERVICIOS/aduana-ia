@@ -61,6 +61,7 @@ class InicioActivity : AppCompatActivity() {
         raiz.addView(Button(this).apply { text = "Mis celulares conectados"; setOnClickListener { verSesiones() } })
         raiz.addView(Button(this).apply { text = "Borrar mi cuenta"; setOnClickListener { confirmarBorrado() } })
         titulo("Legal")
+        raiz.addView(Button(this).apply { text = "Ver cómo funciona"; setOnClickListener { Legal.abrir(this@InicioActivity, "demo") } })
         Legal.DOCUMENTOS.forEach { (nombre, ruta) ->
             raiz.addView(Button(this).apply { text = nombre; setOnClickListener { Legal.abrir(this@InicioActivity, ruta) } })
         }
@@ -203,7 +204,7 @@ class InicioActivity : AppCompatActivity() {
         }
     }
 
-    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su mes, no la inscripción (las reglas las pone el servidor) ──
+    // ── Desafiliarse: dentro de los 7 días de prueba se le devuelve su mes, no la activación asistida (las reglas las pone el servidor) ──
     private fun preguntarDesafiliar(quePasa: String) {
         val motivo = EditText(this).apply { hint = "¿Por qué se va? (opcional)"; inputType = InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_CLASS_TEXT }
         AlertDialog.Builder(this)
@@ -298,7 +299,7 @@ class InicioActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("¿Borrar su cuenta?")
             .setMessage("Se borran sus datos, recados, citas y mensajes de voz, y su secretaria deja de contestar. " +
-                (if (devuelve) "Le devolvemos su mes por Yape; la inscripción no se devuelve. " else "Pierde los días que le queden pagados. ") +
+                (if (devuelve) "Le devolvemos su mes por Yape; la activación asistida no se devuelve. " else "Pierde los días que le queden pagados. ") +
                 "No se puede deshacer.")
             .setPositiveButton("Sí, borrar todo") { _, _ -> pedirYSalir("/app/borrar-cuenta", "No se pudo borrar") }
             .setNegativeButton("No", null)

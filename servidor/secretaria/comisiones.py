@@ -3,10 +3,12 @@
 Cada vendedor (por ejemplo, un visitador médico) tiene un CÓDIGO propio. El doctor lo pone al
 registrarse y queda en su ficha. Así sabemos a quién pagarle, sin papeles.
 
-  - Venta («bono»): S/40 fijos por cada cliente que paga su inscripción de S/50 (S/42,37 sin IGV) junto con
+  - Venta («bono»): S/40 fijos por cada cliente que paga su activación asistida de S/50 (S/42,37 sin IGV) junto con
           su primer mes. Se le paga desde el día 8, cuando el cliente ya no puede pedir devolución.
   - Renovación («residual»): S/5 fijos por cada mes que su cliente vuelve a pagar, mientras siga pagando.
           Se le paga 15 días después de ese pago. El primer mes y las recargas no generan renovación.
+  - Se paga el 15 y el 30 de cada mes (en febrero, el último día), y solo por los clientes que ese día siguen
+    suscritos (Héctor 25-dic, 21:14). La del que canceló queda retenida: si vuelve, se le paga.
   - Si se le devuelve el dinero al cliente, esa venta no paga comisión.
   - El vendedor ve sus doctores, el plan y lo que ganó. NUNCA sus llamadas, recados ni agenda.
 
@@ -16,6 +18,7 @@ POST /secretaria/pagos (con el número de operación, para no contarlo dos veces
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -28,6 +31,7 @@ IGV = 0.18
 BONO_ALTA = 40.00
 RESIDUAL = 5.00
 DIAS_BONO = 8        # el día 8: ya pasaron los 7 días con devolución
+DIAS_DE_PAGO = (15, 30)
 DIAS_RESIDUAL = 15   # cada residual se paga 15 días después del pago del doctor
 
 
@@ -83,7 +87,7 @@ def calcular(ficha: Ficha, plan: str, monto_con_igv: float, inscripcion: float,
              ahora: datetime, recarga: bool = False) -> list[Movimiento]:
     """La comisión que genera UN pago confirmado del cliente.
 
-    inscripcion: qué parte de ese pago es su inscripción. Con ella es una venta; sin ella, una renovación."""
+    inscripcion: qué parte de ese pago es su activación asistida. Con ella es una venta; sin ella, una renovación."""
     if not ficha.vendedor or monto_con_igv <= 0 or recarga or not es_plan_vip(plan):
         return []
     if inscripcion > 0:
@@ -93,12 +97,33 @@ def calcular(ficha: Ficha, plan: str, monto_con_igv: float, inscripcion: float,
                        ficha.negocio)]
 
 
-def por_pagar(movs: list[Movimiento], hoy: date) -> list[Movimiento]:
-    """Lo que ya toca pagarle (ventas con 8 días, renovaciones con 15)."""
-    return [m for m in movs if not m.pagada and m.pagar_desde <= hoy]
+def dia_de_pago(desde: date) -> date:
+    """El primer 15 o 30 a partir de ese día. Febrero no tiene 30: es su último día."""
+    ultimo = calendar.monthrange(desde.year, desde.month)[1]
+    for dia in DIAS_DE_PAGO:
+        if desde.day <= min(dia, ultimo):
+            return desde.replace(day=min(dia, ultimo))
+    return dia_de_pago(desde.replace(day=1) + timedelta(days=ultimo))      # el 31 pasa al 15 del mes siguiente
 
 
-def cuenta(movs: list[Movimiento], vendedor: Vendedor, mes: str) -> dict:
+def por_pagar(movs: list[Movimiento], hoy: date, cancelados: set[str] = frozenset()) -> list[Movimiento]:
+    """Lo que ya toca pagarle (ventas con 8 días, renovaciones con 15), sin los clientes que cancelaron."""
+    return [m for m in movs if not m.pagada and m.pagar_desde <= hoy and m.cliente_id not in cancelados]
+
+
+async def cancelados(libreta, movs: list[Movimiento]) -> set[str]:
+    """De esos clientes, los que cancelaron su suscripción (aunque aún atienda hasta fin de mes) o borraron su cuenta.
+    Al que solo se le venció el mes no se le cuenta: no canceló."""
+    salida = set()
+    for cliente_id in {m.cliente_id for m in movs if not m.pagada}:
+        f = await libreta.ficha(cliente_id)
+        baja = (f.desafiliacion or {}) if f else {}
+        if not f or baja.get("hasta") or (baja.get("fecha") and PLANES.get(f.plan, {}).get("por_pagar")):
+            salida.add(cliente_id)
+    return salida
+
+
+def cuenta(movs: list[Movimiento], vendedor: Vendedor, mes: str, cancelados: set[str] = frozenset()) -> dict:
     """Lo que ve el vendedor de su mes: doctores, planes y montos. Sin llamadas ni recados."""
     del_mes = [m for m in movs if m.fecha.strftime("%Y-%m") == mes]
     bonos = [m for m in del_mes if m.tipo == "bono"]
@@ -110,10 +135,12 @@ def cuenta(movs: list[Movimiento], vendedor: Vendedor, mes: str) -> dict:
         "bonos": round(sum(m.monto for m in bonos), 2),
         "residual": round(sum(m.monto for m in residual), 2),
         "total": round(sum(m.monto for m in del_mes), 2),
-        "por_cobrar_ya": round(sum(m.monto for m in por_pagar(movs, date.today())), 2),
-        "por_cobrar_despues": round(sum(m.monto for m in movs if not m.pagada and m.pagar_desde > date.today()), 2),
+        "por_cobrar_ya": round(sum(m.monto for m in por_pagar(movs, date.today(), cancelados)), 2),
+        "por_cobrar_despues": round(sum(m.monto for m in movs if not m.pagada and m.pagar_desde > date.today()
+                                        and m.cliente_id not in cancelados), 2),
+        "retenido": round(sum(m.monto for m in movs if not m.pagada and m.cliente_id in cancelados), 2),
         "detalle": [{"doctor": m.negocio or m.cliente_id, "plan": m.plan, "tipo": m.tipo, "monto": m.monto,
-                     "fecha": m.fecha.date().isoformat(), "se_paga": m.pagar_desde.isoformat(),
+                     "fecha": m.fecha.date().isoformat(), "se_paga": dia_de_pago(m.pagar_desde).isoformat(),
                      "pagada": m.pagada} for m in del_mes],
     }
 
@@ -125,7 +152,9 @@ def texto_cuenta(c: dict) -> str:
             f"• {c['doctores_nuevos']} venta(s): {s(c['bonos'])}\n"
             f"• {c['doctores_que_pagaron']} cliente(s) renovaron: {s(c['residual'])}\n"
             f"Total del mes: {s(c['total'])}\n"
-            f"Listo para cobrar: {s(c['por_cobrar_ya'])} · Por liquidar más adelante: {s(c['por_cobrar_despues'])}")
+            f"Listo para cobrar: {s(c['por_cobrar_ya'])} · Por liquidar más adelante: {s(c['por_cobrar_despues'])}"
+            + (f"\nRetenido porque el cliente canceló: {s(c['retenido'])}" if c["retenido"] else "")
+            + "\nLos pagos son el 15 y el 30 de cada mes.")
 
 
 async def estado_de_clientes(libreta, codigo: str, hoy: date) -> list[dict]:

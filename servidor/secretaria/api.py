@@ -220,7 +220,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             if baja := await libreta().baja_de_dni(ficha.dni):   # borró su cuenta y vuelve
                 if not falta_pagar:
                     raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
-                # No paga otra inscripción ni tiene otros 7 días con devolución.
+                # No paga otra activación asistida ni tiene otros 7 días con devolución.
                 ficha.inscripcion, ficha.activada = baja["inscripcion"], baja["activada"]
                 if baja["venta"]:
                     ficha.desafiliacion = {"venta": baja["venta"]}
@@ -243,9 +243,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
                               for k, p in PLANES.items() if k.startswith("vip_"))
         prueba = "\nTiene 7 días de prueba desde que la active: si no le gusta, se desafilia y le devolvemos su " \
-                 "mes (la inscripción no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
+                 "mes (la activación asistida no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
         if cobro.debe_inscripcion(ficha):
-            prueba = (f"\nCon su primer mes se paga una sola vez la inscripción de {minutos.soles(INSCRIPCION)}; "
+            prueba = (f"\nCon su primer mes se paga una sola vez la activación asistida de {minutos.soles(INSCRIPCION)}; "
                       "va sumada en el mismo Yape." + prueba)
         return ("¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}" + prueba)
@@ -287,7 +287,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             altas[cel] = (datetime.now(LIMA), a)
             return {"respuesta": legal.pregunta_al_vendedor(a.nombre)}
         if "cuenta" in bajo:
-            c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
+            movs = await libreta().movimientos_de(v.codigo)
+            c = comisiones.cuenta(movs, v, datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
             filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
             return {"respuesta": comisiones.texto_cuenta(c) + "\n\n" + comisiones.texto_estado_clientes(filas)}
         if re.search(r"clientes|cobrar|deben|pagos", bajo):
@@ -474,7 +475,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         v = await libreta().vendedor(comisiones.codigo_valido(codigo))
         if not v:
             raise HTTPException(404, "No existe ese vendedor")
-        c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, mes or datetime.now(LIMA).strftime("%Y-%m"))
+        movs = await libreta().movimientos_de(v.codigo)
+        c = comisiones.cuenta(movs, v, mes or datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
         return {**c, "texto": comisiones.texto_cuenta(c)}
 
     @r.post("/pagos")
@@ -718,10 +720,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
-        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15)."""
+        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15; sin cancelados)."""
         autorizar(x_token)
-        movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
-                                    datetime.now(LIMA).date())
+        todos = await libreta().movimientos_de(comisiones.codigo_valido(codigo))
+        movs = comisiones.por_pagar(todos, datetime.now(LIMA).date(), await comisiones.cancelados(libreta(), todos))
         return {"total": round(sum(m.monto for m in movs), 2), "ids": [m.id for m in movs]}
 
     @r.post("/vendedores/{codigo}/liquidar")

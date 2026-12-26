@@ -43,13 +43,14 @@ def trato_y_nombre(ficha: Ficha) -> str:
 
 def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
     from .asistente import g
+    from .legal import enlace
     numero = numero or "(número por asignar)"
     p = PLANES[ficha.plan]
     prueba = f"Tiene {p['minutos']} minutos gratis por {p['dias']} días. " if p.get("prueba") else ""
     if ficha.garantia_hasta:
         fin = datetime.fromisoformat(ficha.garantia_hasta)
         prueba = (f"Ya está activa con {p['minutos']} minutos. Tiene hasta el {fin:%d/%m a las %H:%M} para probarla: si no "
-                  "le gusta, escríbame «desafiliarme» y le devolvemos su mes (la inscripción no). ")
+                  "le gusta, escríbame «desafiliarme» y le devolvemos su mes (la activación asistida no). ")
     texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy {g(ficha, 'su secretaria personal', 'su secretario personal')}. {prueba}"
              f"Para empezar:\n"
              f"1️⃣ Guárdeme como «{g(ficha, 'Mi Secretaria', 'Mi Secretario')}».\n"
@@ -58,7 +59,8 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
              f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.\n"
              f"📞 Cada mañana, si aún no me escribió, lo llamo a las 8 (y a las 9 y 10 si hace falta) para que me escriba «hola» por WhatsApp y coordinemos su día.\n"
              f"📅 Yo manejo su agenda: sus citas o reuniones, compromisos y llamadas. Para eso necesito que me dé "
-             f"órdenes constantemente; durante el día le pregunto por lo pendiente con notas de voz.")
+             f"órdenes constantemente; durante el día le pregunto por lo pendiente con notas de voz.\n"
+             f"▶️ Vea cómo funciono: {enlace('demo')}")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/bienvenida/{ficha.cliente_id}.png"}
 

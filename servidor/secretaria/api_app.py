@@ -5,6 +5,7 @@ Públicas (sin llave):
 - GET  /app/secretaria-vip.apk  el archivo (solo por HTTPS; por WhatsApp va ESTE enlace, nunca el archivo)
 - GET  /app/version             qué versión es la última, su sha256 y la huella de nuestra firma
 - GET  /app/privacidad, /app/terminos y /app/contrato-encargo.pdf   documentos legales (legal.py)
+- GET  /app/demo                la Demo 2, con un doctor de ejemplo: la app funcionando (explicada.py)
 - POST /app/codigo              pide el código por WhatsApp
 - POST /app/entrar              cambia el código por una llave de sesión
 
@@ -40,7 +41,7 @@ from app.almacen import normalizar
 from app.config import config
 
 from . import activacion as afiliacion
-from . import asistente, cuenta, legal
+from . import asistente, cuenta, explicada, legal
 from .acceso_app import Accesos, BuscadorDeSesiones, _huella
 from .libreta import LIMA, BaseNoDisponible
 
@@ -127,6 +128,10 @@ def crear_router(estado: dict) -> APIRouter:
         for ruta in (archivo, archivo.removesuffix(".html")):
             r.get(f"/{ruta}")(documento(archivo, "text/html; charset=utf-8"))
     r.get("/contrato-encargo.pdf")(documento("contrato-encargo.pdf", "application/pdf"))
+
+    @r.get("/demo")
+    async def demo_explicada():
+        return HTMLResponse(explicada.pagina_suscriptor(numero=config.secretaria_numero or ""), headers=SIN_CACHE)
 
     @r.get("/version")
     async def version():

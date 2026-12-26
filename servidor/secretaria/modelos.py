@@ -20,7 +20,7 @@ PLANES = {
     "ilimitado": {"precio": 400.00, "minutos": 750, "ilimitado": True},  # uso justo: 750 min/mes (Héctor 8:31)
 }
 PLAN_POR_DEFECTO = "prueba"
-# Inscripción: se suma al primer mes de cualquier plan, en un solo Yape, y se paga una sola vez.
+# «Activación asistida» (Héctor 25-dic; en el código y la base sigue como inscripcion): se suma al primer mes de cualquier plan, en un solo Yape, y se paga una sola vez.
 # No se devuelve al desafiliarse: es la compra de la aplicación (Héctor 25-dic).
 INSCRIPCION = 50.00
 # Recargas del mes (PROVISIONAL, falta que Héctor las fije): ~S/1,15 por minuto, algo más caras que
@@ -148,10 +148,10 @@ class Ficha:
     cambio_pendiente: str = ""  # «cambia la regla de los bancos» → espera cómo la quiere
     # Pagar → código → activar → 7 días para desafiliarse con devolución (activacion.py, Héctor 25-dic)
     por_activar: dict = field(default_factory=dict)     # {"plan","monto","meses","fecha","huella"}: pagó y falta activar
-    inscripcion: str = ""       # ISO: cuándo pagó su inscripción; "" = la debe. No se devuelve ni se cobra dos veces
+    inscripcion: str = ""       # ISO: cuándo pagó su activación asistida; "" = la debe. No se devuelve ni se cobra dos veces
     activada: str = ""          # ISO: cuándo escribió su código (la última vez)
     garantia_hasta: str = ""    # ISO: hasta cuándo puede desafiliarse y recibir su mes
-    garantia_monto: float = 0.0 # lo que se le devuelve: los meses y recargas pagados hasta ese día, sin la inscripción
+    garantia_monto: float = 0.0 # lo que se le devuelve: los meses y recargas pagados hasta ese día, sin la activación asistida
     primer_periodo: str = ""    # ISO: inicio del tramo 7 + 30 días (un solo paquete de minutos)
     aceptaciones: list[dict] = field(default_factory=list)   # [{"version","fecha","medio"}] de los documentos legales (legal.py)
     desafiliacion: dict = field(default_factory=dict)   # {"fecha","motivo","devolucion","devuelto","venta"} o {"hasta"}

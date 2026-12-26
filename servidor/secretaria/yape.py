@@ -136,7 +136,7 @@ async def leer_captura(api_key: str, imagen: bytes, mime: str, modelo: str, ahor
 
 def que_pago(ficha: Ficha, monto: float) -> tuple[str, str] | None:
     """Por el monto: ('plan', 'vip_75') o ('recarga', '30'). Primero su propio plan.
-    A quien aún debe su inscripción solo le calza el mes con la inscripción sumada."""
+    A quien aún debe su activación asistida solo le calza el mes con la activación asistida sumada."""
     from . import cobro
 
     def igual(x):

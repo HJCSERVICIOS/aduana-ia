@@ -543,7 +543,7 @@ def test_quien_borra_y_vuelve_no_paga_otra_inscripcion(app):
     assert correr(cuenta.borrar(lib, Accesos(), estado, "c-1")) == mes and not lib.movimientos
     baja = cli.get("/secretaria/devoluciones").json()[0]["cliente_id"]
     assert cli.post(f"/secretaria/devoluciones/{baja}/hecha").status_code == 200
-    assert round(sum(p[2] for p in lib.pagos), 2) == 50                 # en caja queda la inscripción
+    assert round(sum(p[2] for p in lib.pagos), 2) == 50                 # en caja queda la activación asistida
     registrar_pagar_y_activar(mes, "op-b")                              # vuelve: solo su mes
     assert not activacion.en_garantia(lib.fichas["c-1"], datetime.now(LIMA))
     assert sum(m.monto for m in lib.movimientos) == 40                  # y su vendedor gana la venta, una sola vez

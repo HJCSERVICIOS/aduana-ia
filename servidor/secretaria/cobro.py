@@ -26,7 +26,7 @@ YAPE_NUMERO = os.getenv("SECRETARIA_YAPE_NUMERO", "")                   # el cel
 YAPE_TITULAR = os.getenv("SECRETARIA_YAPE_TITULAR", "")                 # a nombre de quién sale
 DIAS_PERIODO = 30
 # Se dice ANTES de que pague y cada vez que se habla de la devolución (Héctor 25-dic).
-AVISO_DEVOLUCION = f" de su mes (la inscripción de S/{INSCRIPCION:.0f} no se devuelve)"
+AVISO_DEVOLUCION = f" de su mes (la activación asistida de S/{INSCRIPCION:.0f} no se devuelve)"
 AVISAR_ANTES = (3, 0, -1)   # días antes del vencimiento (−1 = el día después: ya está en buzón)
 
 
@@ -98,22 +98,22 @@ def debe_inscripcion(ficha: Ficha) -> bool:
 
 
 def precio(ficha: Ficha, plan: str = "", recarga: str = "") -> float:
-    """Lo que ESTE cliente tiene que yapear: su recarga, su mes, o su primer mes con la inscripción."""
+    """Lo que ESTE cliente tiene que yapear: su recarga, su mes, o su primer mes con la activación asistida."""
     if recarga:
         return RECARGAS[recarga]["precio"]
     return round(PLANES[plan]["precio"] + (INSCRIPCION if debe_inscripcion(ficha) else 0), 2)
 
 
 def inscripcion_en(ficha: Ficha, plan: str, monto: float) -> float:
-    """Qué parte de un pago de ese plan es la inscripción (0 si no la debe o el monto no la cubre)."""
+    """Qué parte de un pago de ese plan es la activación asistida (0 si no la debe o el monto no la cubre)."""
     return INSCRIPCION if debe_inscripcion(ficha) and monto + 0.005 >= precio(ficha, plan) else 0.0
 
 
 def desglose(ficha: Ficha, plan: str) -> str:
-    """'S/79,90 de su primer mes + S/50,00 de inscripción, un pago único', o '' si no la debe."""
+    """'S/79,90 de su primer mes + S/50,00 de activación asistida, un pago único', o '' si no la debe."""
     if not debe_inscripcion(ficha):
         return ""
-    return f"{_soles(PLANES[plan]['precio'])} de su primer mes + {_soles(INSCRIPCION)} de inscripción, un pago único"
+    return f"{_soles(PLANES[plan]['precio'])} de su primer mes + {_soles(INSCRIPCION)} de activación asistida, un pago único"
 
 
 def detalle(c: "Cobro", ficha: Ficha) -> str:
@@ -124,7 +124,7 @@ def detalle(c: "Cobro", ficha: Ficha) -> str:
         if ficha.pagado_hasta and cual == ficha.plan else ""
     linea = f"Plan {nombre_plan(cual)} · {PLANES[cual]['minutos']} minutos{vence}"
     if inscripcion_en(ficha, cual, c.monto):
-        linea += f"\nPrimer mes {_soles(PLANES[cual]['precio'])} + inscripción {_soles(INSCRIPCION)} (pago único)"
+        linea += f"\nPrimer mes {_soles(PLANES[cual]['precio'])} + activación asistida {_soles(INSCRIPCION)} (pago único)"
     return linea
 
 
@@ -219,7 +219,7 @@ def mensaje_fin_prueba(ficha: Ficha, vocativo: str, hoy: date) -> dict:
                          for k, p in PLANES.items() if not p.get("prueba"))
     texto = (f"💜 {vocativo}, su prueba gratis de la secretaria personal termina {cuando}. Para que siga "
              f"contestando sus llamadas, elija su plan respondiendo aquí:\n{opciones}\n"
-             + (f"La primera vez se suma {_soles(INSCRIPCION)} de inscripción, un pago único.\n"
+             + (f"La primera vez se suma {_soles(INSCRIPCION)} de activación asistida, un pago único.\n"
                 if debe_inscripcion(ficha) else "")
              + "Le mando la imagen del Yape con el monto exacto.")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto}

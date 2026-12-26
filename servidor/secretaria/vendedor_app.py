@@ -7,6 +7,8 @@ cuando el pago se confirma (activacion.py): el vendedor no lo ve ni puede activa
 - GET  /vender                              la página (demo, registro y sus clientes)
 - POST /vender/entrar                       código + clave → llave de 12 horas
 - GET  /vender/yo                           su nombre y los planes con su precio
+- GET  /vender/explicada                    Demo 1: lo que dice para vender y cómo cobra (explicada.py)
+- POST /vender/explicada/cliente            Demo 2: el cliente ve la app funcionando con su nombre; no guarda nada
 - GET  /vender/clientes                     cómo va cada cliente suyo (nunca llamadas ni recados)
 - POST /vender/clientes                     registra y pide el pago
 - POST /vender/clientes/{id}/cobro          otra vez el QR, o con otro plan
@@ -42,13 +44,13 @@ from pydantic import BaseModel, Field
 from app.almacen import normalizar
 from app.config import config
 
-from . import activacion, cobro, comisiones, legal
+from . import activacion, cobro, comisiones, explicada, legal
 from .acceso_app import Accesos
 from .config_simulada import leer_profesion_libre
 from .demo_viva import DURA, MAX_TURNOS, Demo, demos
 from .libreta import LIMA
 from .modelos import INSCRIPCION, PLANES, Ficha
-from .tratamiento import de_quien
+from .tratamiento import armar_profesional, de_quien
 
 PAGINA = Path(__file__).with_name("vender.html")
 DURA_SESION = timedelta(hours=12)      # una jornada: si pierde el celular, mañana ya no sirve
@@ -183,7 +185,7 @@ def crear_router(estado: dict) -> APIRouter:
 
     @r.get("", response_class=HTMLResponse)
     async def pagina():
-        return HTMLResponse(PAGINA.read_text(encoding="utf-8"), headers=CABECERAS)
+        return HTMLResponse(PAGINA.read_text(encoding="utf-8").replace("<!--VISOR-->", explicada.visor()), headers=CABECERAS)
 
     @r.post("/entrar")
     async def entrar(c: Entrada, req: Request):
@@ -207,6 +209,21 @@ def crear_router(estado: dict) -> APIRouter:
         return {"nombre": v.nombre, "codigo": v.codigo, "planes": planes_a_la_venta(), "inscripcion": INSCRIPCION,
                 "gana_venta": comisiones.BONO_ALTA, "gana_renovacion": comisiones.RESIDUAL,
                 "dias": activacion.DIAS_GARANTIA, "demo_real": bool(estado.get("demo_real"))}
+
+    @r.get("/explicada")
+    async def aprender(x_llave: str | None = Header(default=None)):
+        await vendedor(x_llave)
+        return explicada.del_vendedor()
+
+    @r.post("/explicada/cliente")
+    async def que_la_vea(c: NuevaDemo, x_llave: str | None = Header(default=None)):
+        from . import vendedor_whatsapp as vw
+        v = await vendedor(x_llave)
+        nombre, rubro, genero, _ = leer_cliente(c.nombre, c.profesion)
+        trato = vw.ficha_de_alta(vw.Alta(nombre, rubro, genero, "", ""), v.codigo)["tratamiento"]
+        f = Ficha(cliente_id="demo", negocio=nombre, nombre=nombre, rubro=rubro, genero=genero, tratamiento=trato,
+                  profesional=armar_profesional(trato, nombre, genero), nombre_asistente="Laura")
+        return explicada.del_suscriptor(f, config.secretaria_numero or "")
 
     @r.get("/clientes")
     async def clientes(x_llave: str | None = Header(default=None)):

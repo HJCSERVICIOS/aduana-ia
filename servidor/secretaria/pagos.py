@@ -24,7 +24,7 @@ async def avisar_vendedor(lib, avisos, ficha: Ficha, movs: list, que: str, monto
     v = await lib.vendedor(ficha.vendedor)
     pendiente = [m for m in await lib.movimientos_de(ficha.vendedor) if not m.pagada]
     gano = " y ".join(f"{minutos.soles(m.monto)} por {'esta venta' if m.tipo == 'bono' else 'la renovación'} "
-                      f"(se paga desde el {m.pagar_desde:%d/%m})" for m in movs)
+                      f"(se paga el {comisiones.dia_de_pago(m.pagar_desde):%d/%m})" for m in movs)
     doctor = ficha.profesional or ficha.nombre or ficha.negocio
     for art in ("el ", "la "):      # "la doctora Ana Ríos" → "su doctora Ana Ríos"
         doctor = doctor.removeprefix(art)
@@ -84,4 +84,4 @@ async def aplicar_pago(lib, avisos, ficha: Ficha, *, plan: str = "", recarga: st
         "imagen": f"/secretaria/pago/{ficha.cliente_id}/confirmacion.png"})   # n8n la baja con su token
     await avisar_vendedor(lib, avisos, ficha, movs, "hizo una recarga de" if recarga else "ha cancelado", monto)
     return {"ok": True, "plan": ficha.plan, "pagado_hasta": ficha.pagado_hasta, "al_doctor": al_doctor,
-            "comisiones": [{"tipo": m.tipo, "monto": m.monto, "se_paga": m.pagar_desde.isoformat()} for m in movs]}
+            "comisiones": [{"tipo": m.tipo, "monto": m.monto, "se_paga": comisiones.dia_de_pago(m.pagar_desde).isoformat()} for m in movs]}

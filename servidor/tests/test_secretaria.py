@@ -1477,7 +1477,7 @@ def test_amigo_por_la_pichanga_y_configuracion_afirmando():
     assert rutear(Decision("colgar", "marcador", spam=True), g, None).accion == "colgar"
 
 
-def test_pagos_cumpleanos_empresas_y_calendario():
+def test_pagos_cumpleanos_empresas_y_calendario(monkeypatch):
     """Héctor 22:49–22:53: bancos no se cortan (3 llamadas → ¿qué les digo?), pagos de cada mes (un día antes),
     cumpleaños, y todo en un calendario."""
     from datetime import date
@@ -1567,6 +1567,7 @@ def test_pagos_cumpleanos_empresas_y_calendario():
     cliente = TestClient(app)
     assert cliente.get("/secretaria/calendario/abogado-1.ics?k=mala").status_code == 404
     from app.config import config
+    monkeypatch.setattr(config, "api_token", "clave-de-prueba")     # sin ella no se abre ningún calendario
     ics = cliente.get("/secretaria/calendario/abogado-1.ics?k=" + calendario.clave("abogado-1", config.api_token)).text
     assert "BEGIN:VCALENDAR" in ics and "RRULE:FREQ=MONTHLY;BYMONTHDAY=13" in ics and "RRULE:FREQ=YEARLY" in ics
     assert "Cumpleaños de su mamá" in ics and all(len(x.encode()) <= 75 for x in ics.split("\r\n"))

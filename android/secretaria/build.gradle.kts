@@ -26,8 +26,8 @@ android {
         applicationId = "pe.secretariavip.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3          // subirlo en CADA versión: la app solo acepta versiones mayores
-        versionName = "0.3.0"
+        versionCode = 4          // subirlo en CADA versión: la app solo acepta versiones mayores
+        versionName = "0.4.0"
         // Solo HTTPS y solo nuestro servidor
         buildConfigField("String", "SERVIDOR", "\"https://secretaria.paenchanchar.com\"")
     }

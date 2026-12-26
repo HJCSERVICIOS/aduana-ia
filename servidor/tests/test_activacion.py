@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -214,24 +214,56 @@ def test_bono_del_vendedor_recien_el_dia_ocho(m):
     assert not bono(7) and len(bono(8)) == 1
 
 
+def test_se_paga_el_15_y_el_30():
+    for desde, paga in (("2027-01-13", "2027-01-15"), ("2027-01-15", "2027-01-15"), ("2027-01-16", "2027-01-30"),
+                        ("2027-01-31", "2027-02-15"), ("2027-02-26", "2027-02-28"), ("2028-02-16", "2028-02-29"),
+                        ("2026-12-31", "2027-01-15"), ("2027-04-30", "2027-04-30")):
+        assert comisiones.dia_de_pago(date.fromisoformat(desde)).isoformat() == paga
+
+
+def test_al_vendedor_se_le_paga_solo_por_los_que_siguen_suscritos(m):
+    """Canceló después de los 7 días y antes del día de pago: esa comisión se retiene; si vuelve, se paga."""
+    from secretaria.resumen import por_pagar_a_vendedores
+    registrar(m)
+    activar(m, pagar(m))
+    f, luego = ficha(m), datetime.now(LIMA) + timedelta(days=10)
+    assert "S/40,00" in correr(por_pagar_a_vendedores(m.lib, luego.date()))
+    correr(activacion.desafiliar(m.lib, m.buzon, f, luego))
+    assert correr(por_pagar_a_vendedores(m.lib, luego.date())) == ""
+    assert correr(m.lib.marcar_comisiones_pagadas("MDP01", luego.date())) == (0, 0)
+    assert m.c.get("/secretaria/vendedores/MDP01/cuenta").json()["retenido"] == 40
+    f.desafiliacion = {}         # volvió a pagar (pagos.py)
+    assert correr(m.lib.marcar_comisiones_pagadas("MDP01", luego.date())) == (1, 40.0)
+
+
+def test_el_aviso_a_la_empresa_sale_solo_en_dia_de_pago(m):
+    from secretaria.resumen import revisar
+    registrar(m)
+    activar(m, pagar(m))
+    m.lib.movimientos[0].pagar_desde = date(2027, 1, 13)
+    for dia in (14, 15, 18):       # el 18 es lunes: ya no se paga los lunes
+        correr(revisar(m.lib, m.buzon, datetime(2027, 1, dia, 9, 0, tzinfo=LIMA), set()))
+        assert len(m.buzon.de("secretaria_vendedores_por_pagar")) == (0 if dia == 14 else 1)
+
+
 def test_primer_pago_lleva_la_inscripcion_y_solo_se_devuelve_el_mes(m):
     """S/129,90 → S/40 al vendedor desde el día 8; si se arrepiente, S/79,90 de vuelta y la caja cuadra."""
     registrar(m)
     r = m.c.post(f"/vender/clientes/cli-{CEL}/cobro", json={"plan": "vip_79"}, headers=m.h).json()
     assert r["por_cobrar"] == 129.90 and r["inscripcion"] == 50
     pedido = m.buzon.de("secretaria_cobro")[-1]["texto"]
-    assert "S/129,90 (S/79,90 de su primer mes + S/50,00 de inscripción, un pago único)" in pedido
-    assert "le devolvemos S/79,90 de su mes (la inscripción de S/50 no se devuelve)" in pedido
+    assert "S/129,90 (S/79,90 de su primer mes + S/50,00 de activación asistida, un pago único)" in pedido
+    assert "le devolvemos S/79,90 de su mes (la activación asistida de S/50 no se devuelve)" in pedido
     corto = m.c.post("/secretaria/pagos", json={"cliente_id": "cli-" + CEL, "monto": 79.90, "plan": "vip_79"})
-    assert corto.status_code == 400 and "129,90" in corto.json()["detail"]         # sin la inscripción no activa
+    assert corto.status_code == 400 and "129,90" in corto.json()["detail"]         # sin la activación asistida no activa
     activar(m, pagar(m, monto=129.90, plan="vip_79"))
     assert [(x.tipo, x.monto, x.pago_neto) for x in m.lib.movimientos] == [("bono", 40.0, 42.37)]
     assert "S/79,90" in activacion.pregunta(ficha(m), datetime.now(LIMA))
     d = correr(activacion.desafiliar(m.lib, m.buzon, ficha(m), datetime.now(LIMA)))
     assert d["devolucion"] == 79.90 and not m.lib.movimientos and "79,90" in m.buzon.de("secretaria_baja")[-1]["texto"]
     assert m.c.post(f"/secretaria/devoluciones/cli-{CEL}/hecha?operacion=9").json()["monto"] == 79.90
-    assert round(sum(p[2] for p in m.lib.pagos), 2) == 50.0 == sum(p[5] for p in m.lib.pagos)   # queda la inscripción
-    # vuelve: no paga otra inscripción, y como ahora se queda, el vendedor gana su venta una sola vez
+    assert round(sum(p[2] for p in m.lib.pagos), 2) == 50.0 == sum(p[5] for p in m.lib.pagos)   # queda la activación asistida
+    # vuelve: no paga otra activación asistida, y como ahora se queda, el vendedor gana su venta una sola vez
     r = m.c.post(f"/vender/clientes/cli-{CEL}/cobro", json={"plan": "vip_79"}, headers=m.h).json()
     assert r["por_cobrar"] == 79.90 and r["inscripcion"] == 0
     assert m.c.get("/vender/clientes", headers=m.h).json()[0]["fase"] == "por_pagar"

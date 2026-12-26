@@ -58,6 +58,7 @@
   .wa .cab { background:#0b6b5d; color:#fff; padding:10px 14px; display:flex; gap:10px; align-items:center; } .wa .cab img { width:36px; height:36px; border-radius:50%; background:#fff; }
   .wa .hilo { height:360px; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
   .wa .m { max-width:86%; align-self:flex-start; background:#fff; border-radius:12px; padding:8px 11px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; } .wa .m.jefe { align-self:flex-end; background:#d5f6c6; }
+  #a-visor, #d-visor { --v-abajo:calc(56px + env(safe-area-inset-bottom)); }
   .solo .otro-plan { display:none; }
   summary { cursor:pointer; } details h2 { font-size:16px; margin:16px 0 4px; }
   .wa .m small { display:block; text-align:right; color:var(--gris); font-size:12px; } .wa .m .op { display:block; width:100%; margin-top:7px; border:0; border-top:1px solid var(--linea); background:none; color:#0b6b5d; font:inherit; font-weight:600; padding:9px 0 3px; }
@@ -76,6 +77,7 @@
   .fase { display:inline-block; border-radius:99px; font-size:14px; font-weight:600; padding:3px 11px; background:#eee5f1; color:var(--morado); }
   .fase.garantia, .fase.activo { background:#dcf5e6; color:#11663a; } .fase.vencido, .fase.desafiliado, .fase.se_va { background:#fdeaea; color:#8d1616; }
 </style>
+<!--VISOR-->
 </head>
 <body>
 <header><img src="/vender/icono.png" alt=""><div><b>Secretaria VIP · Ventas</b><small id="quien">Aplicativo del vendedor</small></div><button id="salir" hidden>Salir</button></header>
@@ -90,28 +92,36 @@
     </form>
   </section>
 
+  <section id="p-aprender" hidden>
+    <h1>Qué decir para vender</h1><p class="nota">Solo para usted: no se la muestre al cliente.</p><div id="a-visor"></div>
+    <details class="caja" id="guion"><summary><b>Guion de 3 minutos</b>, para repasar</summary>
+      <h2>0:00 · El gancho</h2><p>«Doctor, ¿cuántas llamadas pierde al día por estar en consulta? ¿3? ¿5? Cada una es un paciente que se va a la competencia. Mire esto…»</p>
+      <h2>0:30 · La magia: le escriben</h2><p>En la prueba en vivo, dele el celular en «Le escriben» y que mande «Doctor, necesito cita para mañana». Que conteste «1» y luego «10:30». Arriba le salta el aviso que recibiría él.</p>
+      <h2>1:30 · El recado por nombre</h2><p>«Si su paciente Juan García llama, la secretaria lo reconoce por su nombre y le da el recado que usted dejó, aunque llame de otro número.» En «Le avisa» toque la frase del recado. Después, en «La llaman», que él llame y diga que es Juan García.</p>
+      <h2>2:00 · El cierre</h2><p>«Doctor, esto cuesta S/ 79,90 al mes, menos de S/ 3 al día. Hoy paga S/ 129,90: su primer mes más S/ 50 de activación asistida, una sola vez. Lo prueba 7 días y, si no le gusta, le devolvemos los S/ 79,90 de su mes; la activación asistida no se devuelve. ¿Se lo activo ahora?»</p>
+      <h2>2:30 · El alta</h2><p>Toque «Lo quiero», complete celular y DNI, y que escanee el QR. Al confirmarse el pago le llega su código; al activarla, su bienvenida y cómo pasarle sus llamadas.</p>
+      <h2>Si duda</h2><p>No venda una app: venda recuperar pacientes. «¿Cuánto cobra su consulta? Si son S/ 150 y pierde 5 pacientes a la semana, deja de ganar S/ 750. Mi secretaria cuesta S/ 79,90 al mes.»</p>
+    </details>
+  </section>
+
   <section id="p-demo" hidden>
     <div id="d-inicio">
       <h1>¿A quién se la va a mostrar?</h1>
-      <p>La secretaria va a contestar con el nombre de su cliente.</p>
+      <p>Su cliente va a ver la app funcionando con su nombre. Después puede probarla él mismo.</p>
       <form id="f-demo">
         <label for="d-nombre">Nombre y apellido</label><input id="d-nombre" required maxlength="80" placeholder="Carlos Concha">
         <label for="d-prof">Profesión</label><input id="d-prof" list="profesiones" maxlength="60" placeholder="Médico, abogada, ingeniero…">
         <div id="d-real" hidden><label for="d-cel">Celular del cliente (opcional)</label><input id="d-cel" inputmode="numeric" maxlength="20" placeholder="987 654 321">
           <p class="nota">Con su celular puede llamarla y escribirle de verdad.</p></div>
-        <button class="btn">Empezar la demostración</button>
+        <button class="btn">Mostrarle la Demo 2</button><button class="btn claro" id="b-directo">Ir directo a la prueba en vivo</button>
       </form>
-      <details class="caja" id="guion"><summary><b>Guion de 3 minutos</b> (solo para usted)</summary>
-        <h2>0:00 · El gancho</h2><p>«Doctor, ¿cuántas llamadas pierde al día por estar en consulta? ¿3? ¿5? Cada una es un paciente que se va a la competencia. Mire esto…»</p>
-        <h2>0:30 · La magia: le escriben</h2><p>Dele el celular en «Le escriben» y que mande «Doctor, necesito cita para mañana». Que conteste «1» y luego «10:30». Arriba le salta el aviso que recibiría él.</p>
-        <h2>1:30 · El recado por nombre</h2><p>«Si su paciente Juan García llama, la secretaria lo reconoce por su nombre y le da el recado que usted dejó, aunque llame de otro número.» En «Le avisa» toque la frase del recado. Después, en «La llaman», que él llame y diga que es Juan García.</p>
-        <h2>2:00 · El cierre</h2><p>«Doctor, esto cuesta S/ 79,90 al mes, menos de S/ 3 al día. Hoy paga S/ 129,90: su primer mes más S/ 50 de inscripción, una sola vez. Lo prueba 7 días y, si no le gusta, le devolvemos los S/ 79,90 de su mes; la inscripción no se devuelve. ¿Se lo activo ahora?»</p>
-        <h2>2:30 · El alta</h2><p>Toque «Lo quiero», complete celular y DNI, y que escanee el QR. Al confirmarse el pago le llega su código; al activarla, su bienvenida y cómo pasarle sus llamadas.</p>
-        <h2>Si duda</h2><p>No venda una app: venda recuperar pacientes. «¿Cuánto cobra su consulta? Si son S/ 150 y pierde 5 pacientes a la semana, deja de ganar S/ 750. Mi secretaria cuesta S/ 79,90 al mes.»</p>
-      </details>
+    </div>
+    <div id="d-ve" hidden>
+      <div id="d-visor"></div>
+      <button class="btn" id="b-probar">Que la pruebe ahora</button><button class="btn claro" id="b-otra2">Mostrársela a otra persona</button>
     </div>
     <div id="d-viva" hidden>
-      <span class="fase">Demostración</span>
+      <span class="fase">Prueba en vivo</span>
       <h1 id="d-reto"></h1>
       <div class="modo"><button id="m-pac" aria-pressed="true">Le escriben</button><button id="m-llamar" aria-pressed="false">La llaman</button><button id="m-wa" aria-pressed="false">Le avisa<span class="punto" id="d-nuevos" hidden></span></button></div>
       <div id="v-pac">
@@ -164,7 +174,7 @@
         <div class="caja">
           <p class="nota" style="margin:0">Esto lo lee y lo marca <b>su cliente</b>:</p>
           <p style="margin:8px 0 0" id="n-insc" aria-live="polite"></p>
-          <p style="margin:8px 0 0">Si se desafilia dentro de los 7 días de prueba, se le devuelve el mes. <b>La inscripción no se devuelve.</b></p>
+          <p style="margin:8px 0 0">Si se desafilia dentro de los 7 días de prueba, se le devuelve el mes. <b>La activación asistida no se devuelve.</b></p>
           <label class="acepto"><input type="checkbox" id="n-acepto" required><span>He leído y acepto los <a href="/app/terminos" data-legal>Términos y Condiciones</a> y la <a href="/app/privacidad" data-legal>Política de Privacidad</a>.</span></label>
         </div>
         <button class="btn">Registrar y cobrar</button>
@@ -185,7 +195,7 @@
   <section id="p-clientes" hidden><h1>Mis clientes</h1><div id="lista"></div></section>
   <div class="error" id="error" role="alert" hidden></div>
 </main>
-<nav id="menu" hidden><button data-p="demo">Demostración</button><button data-p="nuevo">Registrar</button><button data-p="clientes">Mis clientes</button></nav>
+<nav id="menu" hidden><button data-p="aprender">Demo 1</button><button data-p="demo">Demo 2</button><button data-p="nuevo">Registrar</button><button data-p="clientes">Mis clientes</button></nav>
 <dialog id="legal" aria-label="Documento legal"><div id="legal-texto" tabindex="0"></div><button class="btn" id="legal-cerrar">Cerrar</button></dialog>
 <datalist id="profesiones"><option>Médico<option>Médica<option>Odontólogo<option>Odontóloga<option>Psicólogo<option>Psicóloga<option>Abogado<option>Abogada<option>Contador<option>Contadora<option>Ingeniero<option>Ingeniera<option>Arquitecto<option>Arquitecta<option>Empresario<option>Empresaria</datalist>
 <script>
@@ -194,7 +204,7 @@ const $ = id => document.getElementById(id), LLAVE = 'vip-ventas';
 const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
 const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
 const soles = n => 'S/ ' + Number(n).toFixed(2).replace('.', ',');
-let YO = null, DEMO = null, COBRO = null, reloj = null, sondeo = null;
+let APRENDER = null, VE = null, YO = null, DEMO = null, COBRO = null, reloj = null, sondeo = null;
 let llave = ''; try { llave = localStorage.getItem(LLAVE) || ''; } catch (e) {}
 
 function error(texto){ $('error').textContent = texto || ''; $('error').hidden = !texto; if (texto) $('error').scrollIntoView({block:'nearest'}); }
@@ -210,16 +220,16 @@ async function con(boton, hacer){ error(''); if (boton) boton.disabled = true; t
 function guardar(v){ llave = v; try { v ? localStorage.setItem(LLAVE, v) : localStorage.removeItem(LLAVE); } catch (e) {} }
 
 // ---------- entrar y moverse ----------
-function ver(p){ error(''); callar(); for (const s of ['entrar','demo','nuevo','clientes']) $('p-' + s).hidden = s !== p;
+function ver(p){ error(''); callar(); pausarDemos(); for (const s of ['entrar','aprender','demo','nuevo','clientes']) $('p-' + s).hidden = s !== p;
   for (const b of $('menu').children) b.dataset.p === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (p !== 'nuevo') pararSondeo(); if (p === 'clientes') clientes(); scrollTo(0, 0); }
+  if (p !== 'nuevo') pararSondeo(); if (p === 'clientes') clientes(); if (p === 'aprender') aprender(); scrollTo(0, 0); }
 function fuera(){ guardar(''); YO = DEMO = null; $('menu').hidden = $('salir').hidden = true; $('quien').textContent = 'Aplicativo del vendedor'; ver('entrar'); }
 async function dentro(){ YO = await pedir('/yo'); $('quien').textContent = YO.nombre; $('menu').hidden = $('salir').hidden = false; $('d-real').hidden = !YO.demo_real;
   planes($('d-planes'), false); planes($('n-planes'), true);
-  $('d-insc').textContent = `Con el primer mes se suma ${soles(YO.inscripcion)} de inscripción, una sola vez: ${soles(YO.planes[0].primer_pago)} en total con este plan.`;
-  const total = () => { const p = YO.planes.find(x => x.id === $('f-nuevo').elements.plan.value) || YO.planes[0]; $('n-insc').textContent = `Hoy yapea ${soles(p.primer_pago)}: ${soles(p.precio)} de su primer mes + ${soles(YO.inscripcion)} de inscripción, un pago único.`; };
+  $('d-insc').textContent = `Con el primer mes se suma ${soles(YO.inscripcion)} de activación asistida, una sola vez: ${soles(YO.planes[0].primer_pago)} en total con este plan.`;
+  const total = () => { const p = YO.planes.find(x => x.id === $('f-nuevo').elements.plan.value) || YO.planes[0]; $('n-insc').textContent = `Hoy yapea ${soles(p.primer_pago)}: ${soles(p.precio)} de su primer mes + ${soles(YO.inscripcion)} de activación asistida, un pago único.`; };
   $('n-planes').onchange = total; $('f-nuevo').addEventListener('reset', () => setTimeout(total)); total();
-  $('d-garantia').textContent = `Paga, la activa y tiene ${YO.dias} días para probarla. Si no le gusta, se desafilia desde la app y le devolvemos su mes. La inscripción no se devuelve.`; ver('demo'); }
+  $('d-garantia').textContent = `Paga, la activa y tiene ${YO.dias} días para probarla. Si no le gusta, se desafilia desde la app y le devolvemos su mes. La activación asistida no se devuelve.`; ver('demo'); }
 function planes(caja, elegir){ caja.replaceChildren(...YO.planes.map((p, i) => { const f = el('label', 'plan');
   if (!elegir && i) f.classList.add('otro-plan');
   if (elegir) { const r = el('input'); r.type = 'radio'; r.name = 'plan'; r.value = p.id; r.defaultChecked = i === 0; f.append(r); }
@@ -227,6 +237,12 @@ function planes(caja, elegir){ caja.replaceChildren(...YO.planes.map((p, i) => {
 $('f-entrar').onsubmit = e => { e.preventDefault(); con(e.submitter, async () => { guardar((await pedir('/entrar', {codigo:$('e-codigo').value, clave:$('e-clave').value})).llave); $('e-clave').value = ''; await dentro(); }); };
 $('salir').onclick = async () => { try { await pedir('/salir', {}); } catch (e) {} fuera(); };
 for (const b of $('menu').children) b.onclick = () => { if (b.dataset.p === 'nuevo') nuevo(); ver(b.dataset.p); };
+
+// ---------- Demo 1 (lo que dice el vendedor) y Demo 2 (el cliente ve la app): explicada.py ----------
+async function aprender(){ if (!APRENDER) await con(null, async () => { APRENDER = Visor($('a-visor'), await pedir('/explicada')); }); }
+function pausarDemos(){ for (const v of [APRENDER, VE]) if (v) v.parar(); }
+const losDatos = () => ({nombre:$('d-nombre').value, profesion:$('d-prof').value});
+async function mostrar(){ const demo = await pedir('/explicada/cliente', losDatos()); $('d-inicio').hidden = true; $('d-ve').hidden = false; VE = Visor($('d-visor'), demo, () => $('b-probar').scrollIntoView({block:'center'})); scrollTo(0, 0); }
 
 // ---------- la voz ----------
 const Oido = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -257,16 +273,18 @@ async function comoPaciente(texto){ await con(null, async () => { const r = awai
 $('f-pac').onsubmit = e => { e.preventDefault(); const t = $('p-texto').value.trim(); $('p-texto').value = ''; if (t) comoPaciente(t); };
 function globo(m){ const g = el('div', 'm ' + m.de); m.texto.split(/\*([^*\n]+)\*/).forEach((t, i) => g.append(i % 2 ? el('b', '', t) : t)); g.append(el('small', '', m.hora)); return g; }
 let vistos = 0, viva = false, empezo = 0;
-$('f-demo').onsubmit = e => { e.preventDefault(); con(e.submitter, async () => {
+$('f-demo').onsubmit = e => { e.preventDefault(); con(e.submitter, e.submitter === $('b-directo') ? enVivo : mostrar); };
+$('b-probar').onclick = () => { pausarDemos(); con($('b-probar'), enVivo); };
+async function enVivo(){
   DEMO = {...await pedir('/demo', {nombre:$('d-nombre').value, profesion:$('d-prof').value, celular:YO.demo_real ? $('d-cel').value : ''}), nombre:$('d-nombre').value, prof:$('d-prof').value, cel:$('d-cel').value};
-  vistos = 0; $('hilo').replaceChildren(); $('hilo-pac').replaceChildren(); $('dichos').replaceChildren(); $('d-nuevos').hidden = true; $('d-planes').classList.add('solo'); $('b-planes').hidden = false; $('d-inicio').hidden = true; $('d-viva').hidden = false;
+  vistos = 0; $('hilo').replaceChildren(); $('hilo-pac').replaceChildren(); $('dichos').replaceChildren(); $('d-nuevos').hidden = true; $('d-planes').classList.add('solo'); $('b-planes').hidden = false; $('d-inicio').hidden = $('d-ve').hidden = true; $('d-viva').hidden = false;
   $('d-reto').textContent = `${mayus(DEMO.cliente)}, escríbale o llámela y pídale una cita`; $('t-nombre').textContent = DEMO.titulo; $('p-nombre').textContent = DEMO.titulo; colgado(); modo('pac');
   ideas('ideas-voz', ['Hola, quiero una cita', 'Soy Juan García', 'Sí', 'La primera', 'Quiero dejar un recado: que me llame hoy, por favor', '¿Cuánto cuesta la consulta?', 'Es una emergencia', 'No, gracias'], decir);
   ideas('ideas-wa', [RECADO[DEMO.rubro] || RECADO.otro, '¿Quién llamó hoy?', 'Recuérdame llamar a Juan Pérez mañana a las 10', 'Mi agenda', 'Hola'], escribir);
   ideas('ideas-pac', ['Doctor, necesito cita para mañana', '1', '10:30', 'No, gracias'], comoPaciente);
   await qrs(); clearInterval(DEMO.reloj); const id = DEMO.id;
   if (DEMO.numero || DEMO.whatsapp) DEMO.reloj = setInterval(async () => { if (!DEMO || DEMO.id !== id) return; if (viva || document.hidden) return; try { llego(await pedir('/demo/' + id)); } catch (x) { if (x.estado === 410 && DEMO) clearInterval(DEMO.reloj); } }, 4000);
-  scrollTo(0, 0); }); };
+  scrollTo(0, 0); }
 async function qrs(){ $('d-verdad').hidden = !(DEMO.numero || DEMO.whatsapp); $('qrs').replaceChildren();
   for (const [que, texto] of [['whatsapp', '1. Escríbale'], ['llamar', '2. Llámela']]) { if (!DEMO[que === 'llamar' ? 'numero' : 'whatsapp']) continue;
     const c = el('div'), i = el('img'); i.alt = texto; i.src = URL.createObjectURL(await pedir(`/demo/${DEMO.id}/${que}.png`)); c.append(i, el('div', '', texto)); if (que === 'llamar') c.append(el('b', '', DEMO.numero)); $('qrs').append(c); } }
@@ -302,8 +320,8 @@ function aviso(texto){ quitarAviso(); const a = el('button', 'aviso'); a.append(
 async function escribir(texto){ await con(null, async () => llego(await pedir(`/demo/${DEMO.id}/chat`, {texto}))); }
 $('f-wa').onsubmit = e => { e.preventDefault(); const t = $('w-texto').value.trim(); $('w-texto').value = ''; $('w-texto').placeholder = 'Escriba o dicte'; if (t) escribir(t); };
 $('w-mic').onclick = () => escuchar(t => { $('w-texto').value = ''; $('w-texto').placeholder = 'Escriba o dicte'; escribir(t); }, t => { $('w-texto').placeholder = t || 'Escriba o dicte'; });
-function otraDemo(){ callar(); if (DEMO) clearInterval(DEMO.reloj); DEMO = null; colgado(); quitarAviso(); $('t-reloj').textContent = 'Lista para contestar'; $('dichos').hidden = true; $('d-viva').hidden = true; $('d-inicio').hidden = false; $('f-demo').reset(); scrollTo(0, 0); }
-$('b-otra').onclick = otraDemo;
+function otraDemo(){ callar(); if (DEMO) clearInterval(DEMO.reloj); DEMO = null; colgado(); quitarAviso(); $('t-reloj').textContent = 'Lista para contestar'; $('dichos').hidden = true; pausarDemos(); $('d-viva').hidden = $('d-ve').hidden = true; $('d-inicio').hidden = false; $('f-demo').reset(); scrollTo(0, 0); }
+$('b-otra').onclick = $('b-otra2').onclick = otraDemo;
 $('b-planes').onclick = () => { $('d-planes').classList.remove('solo'); $('b-planes').hidden = true; };
 $('b-quiero').onclick = () => { const d = DEMO; nuevo(); $('n-nombre').value = d.nombre; $('n-prof').value = d.prof; $('n-cel').value = d.cel || ''; ver('nuevo'); };
 
@@ -324,7 +342,7 @@ $('legal-cerrar').onclick = () => $('legal').close();
 function pararSondeo(){ clearInterval(sondeo); sondeo = null; }
 function mostrarCobro(c){ COBRO = c; $('c-pagar').hidden = c.fase !== 'por_pagar'; $('c-activar').hidden = c.fase !== 'por_activar';
   $('c-titulo').textContent = {por_pagar:`${mayus(c.nombre)} debe yapear ${soles(c.por_cobrar)}`, por_activar:'¡Pago confirmado!', garantia:'¡Ya está activa!'}[c.fase] || mayus(c.nombre);
-  $('c-texto').textContent = {por_pagar:(c.inscripcion ? `Incluye ${soles(c.inscripcion)} de inscripción, que se paga una sola vez y no se devuelve. ` : '') + 'Que escanee este QR desde su Yape.', por_activar:`El código de activación ya le llegó a su WhatsApp (${c.celular}).`}[c.fase] || c.texto; if (c.fase !== 'por_pagar' && c.fase !== 'por_activar') pararSondeo(); }
+  $('c-texto').textContent = {por_pagar:(c.inscripcion ? `Incluye ${soles(c.inscripcion)} de activación asistida, que se paga una sola vez y no se devuelve. ` : '') + 'Que escanee este QR desde su Yape.', por_activar:`El código de activación ya le llegó a su WhatsApp (${c.celular}).`}[c.fase] || c.texto; if (c.fase !== 'por_pagar' && c.fase !== 'por_activar') pararSondeo(); }
 $('c-foto').onchange = () => { const f = $('c-foto').files[0]; $('c-foto').value = ''; if (!f) return; $('c-texto').textContent = 'Leyendo la captura…';
   con(null, async () => { try { const r = await pedir(`/clientes/${encodeURIComponent(COBRO.id)}/captura`, f, true); mostrarCobro({...r, por_cobrar:r.por_cobrar || COBRO.por_cobrar}); if (r.fase === 'por_pagar') $('c-texto').textContent = r.respuesta; } catch (e) { mostrarCobro(COBRO); throw e; } }); };
 $('c-codigo').onclick = () => con($('c-codigo'), async () => { $('c-texto').textContent = (await pedir(`/clientes/${encodeURIComponent(COBRO.id)}/codigo`, {})).texto; });
