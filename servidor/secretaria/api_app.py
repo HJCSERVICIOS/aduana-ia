@@ -5,7 +5,7 @@ Públicas (sin llave):
 - GET  /app/secretaria-vip.apk  el archivo (solo por HTTPS; por WhatsApp va ESTE enlace, nunca el archivo)
 - GET  /app/version             qué versión es la última, su sha256 y la huella de nuestra firma
 - GET  /app/privacidad, /app/terminos y /app/contrato-encargo.pdf   documentos legales (legal.py)
-- GET  /app/demo                la demo que le explica al suscriptor cómo funciona (explicada.py)
+- GET  /app/demo                la Demo 2, con un doctor de ejemplo: la app funcionando (explicada.py)
 - POST /app/codigo              pide el código por WhatsApp
 - POST /app/entrar              cambia el código por una llave de sesión
 
@@ -131,7 +131,7 @@ def crear_router(estado: dict) -> APIRouter:
 
     @r.get("/demo")
     async def demo_explicada():
-        return HTMLResponse(explicada.pagina_suscriptor(config.secretaria_numero or ""), headers=SIN_CACHE)
+        return HTMLResponse(explicada.pagina_suscriptor(numero=config.secretaria_numero or ""), headers=SIN_CACHE)
 
     @r.get("/version")
     async def version():
