@@ -24,6 +24,8 @@ data class EstadoPlan(
     // Solo si la app se activó con un código de compra
     val activado: Boolean = false,
     val garantiaHasta: String = "",   // ISO mientras corren los 7 días con devolución
+    val regaloHasta: String = "",     // ISO mientras tenga una troleada gratis al día
+    val regaloHoy: Boolean = false,   // la de hoy sigue sin usarse
     val renueva: Boolean = true,
     val devolucion: Double = 0.0,     // soles que Aduana todavía le debe
 )
@@ -73,7 +75,7 @@ object Planes {
     /** Lo que se le explica antes de confirmar. */
     fun avisoDesafiliar(e: EstadoPlan): String =
         if (e.garantiaHasta.isNotEmpty())
-            "Estás en tus 7 días de prueba (hasta el ${fecha(e.garantiaHasta)}). Aduana se apaga ahora y te devolvemos todo lo que pagaste."
+            "Estás en tus 7 días de prueba (hasta el ${fecha(e.garantiaHasta)}). Aduana se apaga ahora y te devolvemos el mes que pagaste. La activación asistida no se devuelve."
         else
             "Tus 7 días de prueba ya pasaron, así que no hay devolución. Aduana sigue funcionando hasta el ${fecha(e.vence)} y después no se renueva."
 
@@ -88,6 +90,8 @@ object Planes {
             plan != null -> {
                 lineas += "${plan.nombre} · hasta el ${fecha(e.vence)}"
                 lineas += "Te quedan ${e.quedan} de ${e.tope} troleadas este mes"
+                if (e.regaloHasta.isNotEmpty()) lineas +=
+                    if (e.regaloHoy) "Y hoy tienes 1 troleada gratis" else "Tu troleada gratis de hoy ya se usó"
                 if (e.garantiaHasta.isNotEmpty()) lineas += "Prueba con devolución hasta el ${fecha(e.garantiaHasta)}"
                 if (!e.renueva) lineas += "No se renueva: te desafiliaste."
             }

@@ -70,7 +70,14 @@ docker compose up -d --build        # agrega --profile caddy si el VPS no tiene 
 - **Grabaciones:** se cifran con `GRABACIONES_CLAVE` antes de tocar el disco y van cifradas a Supabase; sin esa clave no se guarda ninguna. Se borran solas a los 30 días (365 la evidencia de cobranza en horario prohibido). Para escuchar una: `herramientas/abrir_grabacion.py`.
 
 ### Supabase
-Ejecutar `supabase/001_aduana.sql` y luego `supabase/002_seguridad_evidencia.sql` en el SQL Editor (si ya corriste la 001 antes, corre solo la 002: cierra la fuga de la vista de evidencia). Para las bromas a contactos, ejecutar también `supabase/005_bromas_contactos.sql`. Se crean las tablas `llamadas` y `reportes`, la función `reputacion_numero`, la vista `evidencia_cobranza` y el bucket privado `grabaciones`.
+Cada negocio tiene **su propio proyecto** de Supabase; nunca se mezclan las bases. En el SQL Editor de cada uno, en este orden:
+
+| Proyecto | Archivos de `supabase/` | Variables del `.env` |
+|---|---|---|
+| Aduana IA | `001_aduana`, `002_seguridad_evidencia`, `004_planes`, `005_bromas_contactos`, `006_aduana_cierre`, `010_aduana_seguridad`, `011_aduana_ventas` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
+| Secretaria VIP | `003_secretaria`, `007_secretaria_cierre`, `008_secretaria_seguridad`, `011_secretaria_activacion`, `012_secretaria_legal`, `014_secretaria_inscripcion`, `013_secretaria_bajas` | `SECRETARIA_SUPABASE_URL`, `SECRETARIA_SUPABASE_SERVICE_KEY` |
+
+La 006 y la 007 cierran la base entera: la clave pública y los usuarios con sesión no pueden leer, escribir ni ejecutar nada, tampoco en las tablas que se creen después. Si alguna tabla queda abierta, la migración falla. Las que vengan luego se numeran desde 010, con RLS activo. Las `SERVICE_KEY` abren toda la base: van solo en el `.env` del servidor.
 
 ### n8n
 1. Importar `n8n/aduana_whatsapp.json`.
@@ -97,19 +104,23 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 ## Venta en la calle: demo del vendedor, código de activación y 7 días de prueba
 
 ```
-Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cliente yapea
+Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cliente yapea su mes + S/ 20
   └─ pago confirmado → se crea el código (ABCD-EFGH) → WhatsApp del cliente
        └─ app: «Activar con mi código» → 7 días de prueba + 30 días pagados
             ├─ se desafilia en los 7 días → se apaga y queda la devolución pendiente en /panel
             └─ se desafilia después → sigue hasta que vence y no se renueva
 ```
 
-- **Páginas:** `/vendedor` (código + clave de cada vendedor) y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
+- **Dos demos:** la 1 (`/vendedor` → «Demo 1») le da al vendedor el guion paso a paso, con respuestas a cada duda, y lo que debe saber. La 2 la ve el cliente en el celular del vendedor («Demo 2») o por su cuenta en `/demo`, sin clave: un celular de ejemplo con la app instalada (`celular.js`) y las llamadas de los abuelitos (`llamada.js`). Copia los textos de la app: si cambian allá, cambiarlos también aquí, y no mostrar nada que la app todavía no haga.
+- **Páginas:** `/vendedor` (código + clave de cada vendedor), `/demo` y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
+- **Activación asistida** (`ACTIVACION_ASISTIDA` en `app/ventas.py`, S/ 20): se suma al primer mes de cualquier plan en un solo Yape y se paga una vez por persona. En los 7 días se devuelve el mes, no la activación asistida. Nunca se le llama «descarga» ni «inscripción».
+- **Una troleada gratis por día** en los 7 días de prueba, además de las del plan (`regalar` en `app/planes.py`): se gasta antes que las del plan y no se acumula.
+- **Comisión del vendedor** (`COMISION_NUEVO` y `COMISION_RENOVACION` en `app/ventas.py`): S/ 15 por cliente nuevo, que se gana cuando pasan los 7 días sin desafiliarse, y S/ 1 por cada renovación, siempre para quien trajo al cliente. El vendedor las ve en «Mis ventas»; Héctor las paga a mano el 15 y el 30 de cada mes (en febrero, el último día) y las marca en `/panel`. Si el cliente cancela antes de ese pago, la comisión pendiente se pierde.
 - **El pago se confirma de dos formas:** a mano en `/panel` con el número de operación, o solo: el celular de cobro reenvía el aviso de Yape a `POST /ventas/yape/aviso` (`X-Token: YAPE_TOKEN`) y calza con el monto y los 3 números de seguridad que el vendedor escribió. Si hay duda, queda por confirmar a mano.
 - **Nadie mueve plata aquí:** la devolución se paga a mano y se marca con su número de operación.
 - **WhatsApp:** los mensajes salen como eventos a n8n (`aduana_codigo`, `aduana_renovada`, `aduana_devolucion`, `aduana_devuelto`, con `celular` y `texto`). Falta el flujo en n8n; mientras tanto el código se ve en `/panel`.
-- **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
-- **Antes de vender a clientes de verdad:** la central todavía es de un solo dueño. Sabe de quién es cada llamada y cuenta las troleadas de cada cliente, pero cuando deja pasar una llamada la transfiere siempre a `MOVIL_TITULAR`, y el personaje y las listas son los mismos para todos.
+- **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` y `supabase/016_aduana_activacion_asistida.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
+- **Varios clientes a la vez:** cada llamada usa el celular, el personaje, las listas, el historial y el WhatsApp de su cliente (ver «Número compartido»).
 
 ## Bromas a contactos: primero se acepta la responsabilidad
 Los contactos siempre suenan normal y nunca se trolean, salvo que el suscriptor elija a esa persona en la app
@@ -124,7 +135,8 @@ de los datos de esa persona.
 
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.
-- Si el bot está caído, Asterisk manda la llamada directo a tu celular.
+- Si el bot está caído, Asterisk manda la llamada directo al celular de ese cliente. Si se cae todo el servidor, solo puede hacerlo cuando el operador manda la cabecera de desvío y la central ya le había pasado antes una llamada a ese celular.
+- Si no se sabe de qué cliente es una llamada, se cuelga: nunca se le pasa a otro.
 - La transferencia llega con el número de la Aduana, que la app siempre deja pasar (así no hay bucles).
 - Ante la duda, la IA nunca trolea: manda la llamada al buzón.
 
@@ -168,13 +180,23 @@ la ruta `/revision/*` hacia `127.0.0.1:8090`.
 
 ## Número compartido: ¿de quién es la llamada?
 
-Varias personas desvían a un mismo número de la Aduana. El servidor sabe a quién iba cada llamada así:
+Varias personas desvían a un mismo número de la Aduana. El servidor averigua una vez a quién iba cada llamada y lo recuerda hasta que cuelga, con el id que le da Asterisk (`llamada`). Lo averigua así:
 
-1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un suscriptor (`OWNER_PHONE` en el MVP), manda eso.
+1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un cliente activado (o `OWNER_PHONE` / `MOVIL_TITULAR`, la línea del titular), manda eso.
 2. **Plan B.** Cuando la app rechaza una llamada, avisa a `POST /rechazo` ("rechacé el número X"); la hora la pone el servidor. Al entrar la llamada desviada se cruza número y hora (ventana de 20 s).
-3. **Si no cuadra** (dos suscriptores con el mismo número a menos de 1 s, o el aviso no llega en 1,5 s), atiende el portero genérico, sin datos de nadie.
+3. **Un solo cliente.** Mientras la central tenga un único cliente, la llamada sin cabecera ni aviso es suya.
+4. **Si no cuadra** (el mismo número llamó a dos clientes en 20 s sin cabecera, desvió alguien que no es cliente, o el aviso no llega), se cuelga y queda una advertencia en el log. No se adivina.
 
-El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
+Con el cliente ya identificado (`app/clientes.py`):
+
+- **Celular:** el dialplan lo pide en `/cliente/movil?llamada=...` justo antes de marcar. Sale de la cuenta del cliente, nunca de la cabecera.
+- **Personaje, listas y palabras:** cada app cambia solo los suyos con `/ajustes`. Se guardan en `aduana_ajustes` (`supabase/015_aduana_ajustes.sql`) o en `datos/ajustes.json`. Los del `.env` son solo de `OWNER_ID`.
+- **WhatsApp:** cada aviso lleva `para` (el celular del cliente) y n8n no lo manda a ningún otro; el Sí/No de la Sala de Espera solo vale si lo toca ese celular.
+- **Lo que sí se comparte a propósito:** los reportes de spam de un número sirven a todos.
+
+**Al desplegar:** correr el SQL 015 si se usa Supabase, `python3 herramientas/armar_asterisk.py`, reiniciar Asterisk **y** el bot juntos, y volver a importar `n8n/aduana_whatsapp.json`.
+
+El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto` o `unico`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
 
 ## Etapa 1: portero, abuelitos grabados y tope de troleos
 

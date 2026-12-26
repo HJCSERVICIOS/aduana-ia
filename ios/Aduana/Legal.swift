@@ -13,7 +13,7 @@ enum Legal {
 
     // Igual que servidor/herramientas/legal/datos.json (lo revisa tests/test_legal.py).
     // Al cambiarla, la app vuelve a pedir que acepten.
-    static let version = "2026-12-25"
+    static let version = "2026-12-26"
 
     static let casilla = "He leído y acepto los [Términos y Condiciones](legal:terminos) y la [Política de Privacidad](legal:privacidad) de Aduana IA. Entiendo y autorizo que las llamadas desviadas a la central de Aduana IA serán atendidas, procesadas y grabadas por un sistema automatizado, conforme a la ley vigente."
 

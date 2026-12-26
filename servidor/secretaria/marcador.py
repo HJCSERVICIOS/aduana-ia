@@ -28,14 +28,20 @@ import uuid
 
 from loguru import logger
 
-CARPETA_SALIENTES = os.getenv("SECRETARIA_SALIENTES_DIR", "/srv/salientes")
+CARPETA_LLAMADAS = os.getenv("SECRETARIA_LLAMADAS_DIR", "/srv/llamadas")
+# Asterisk toma TODO archivo que aparezca en salientes/ (también los a medio escribir): se escribe en tmp/
+# (mismo montaje, para que el cambio de carpeta sea instantáneo) y recién ahí se mueve.
+CARPETA_SALIENTES = os.path.join(CARPETA_LLAMADAS, "salientes")
+CARPETA_TMP = os.path.join(CARPETA_LLAMADAS, "tmp")
 CARPETA_FRASES = os.path.join(os.getenv("SECRETARIA_ANUNCIOS_DIR", "/srv/anuncios"), "marcar")
 TOPE_DIA = int(os.getenv("SECRETARIA_MARCAR_TOPE_DIA", "15"))
 ESPACIO_MISMO_NUMERO_S = 600
+EMERGENCIAS_HORA = 6     # timbrazos de emergencia por cliente: que nadie lo despierte 50 veces (el WhatsApp llega igual)
 TIMBRE_DEVOLVER_S = 30
 ID_VALIDO = re.compile(r"^[0-9a-f]{12}$")
 
 PENDIENTES: dict[str, dict] = {}     # id → {cliente_id, numero, evento, recado_id, estado, creado}
+_EMERGENCIAS: dict[str, list[float]] = {}
 _HISTORIAL: list[tuple[float, str, str]] = []   # (cuándo, cliente, número)
 
 
@@ -88,7 +94,12 @@ class Marcador:
             return ""
         ahora = time.time()
         es_emergencia = bool(e.datos.get("emergencia"))
-        motivo = "" if es_emergencia else self._permitido(cliente, numero, ahora)
+        if es_emergencia:
+            hechas = [h for h in _EMERGENCIAS.get(cliente, []) if ahora - h < 3600]
+            motivo = "muchas emergencias en una hora" if len(hechas) >= EMERGENCIAS_HORA else ""
+            _EMERGENCIAS[cliente] = hechas + ([] if motivo else [ahora])
+        else:
+            motivo = self._permitido(cliente, numero, ahora)
         if motivo:
             logger.warning(f"Central: no marco a ...{numero[-3:]} ({motivo})")
             return ""
@@ -102,6 +113,9 @@ class Marcador:
             if f:
                 from . import asistente
                 voz = asistente.voz_piper(f)
+        if not voz:
+            from .aviso_voz import VOZ_PIPER
+            voz = VOZ_PIPER
         os.makedirs(CARPETA_FRASES, exist_ok=True)
         wav = os.path.join(CARPETA_FRASES, ident + ".wav")
         from .buzon import _piper_8k
@@ -123,15 +137,16 @@ class Marcador:
 def escribir_call_file(ident: str, destino: str, timbre: int) -> str:
     """Archivo que Asterisk toma de su carpeta outgoing. Se escribe aparte y se mueve (Asterisk lo lee entero)."""
     os.makedirs(CARPETA_SALIENTES, exist_ok=True)
+    os.makedirs(CARPETA_TMP, exist_ok=True)
     contenido = (f"Channel: Local/{destino}@salida-central\n"
-                 f"CallerID: \"Mi Secretaria\" <{os.getenv('NUMERO_ADUANA', '')}>\n"
+                 f"CallerID: \"Mi Secretaria\" <{os.getenv('SECRETARIA_NUMERO') or os.getenv('NUMERO_ADUANA', '')}>\n"
                  "MaxRetries: 0\n"
                  f"WaitTime: {timbre + 5}\n"
                  "Context: secretaria-saliente\nExtension: s\nPriority: 1\n"
                  f"Setvar: __MARCAR_ID={ident}\n"
                  f"Setvar: __MARCAR_TIMBRE={timbre}\n"
                  "Archive: no\n")
-    tmp = os.path.join(CARPETA_SALIENTES, f".{ident}.tmp")
+    tmp = os.path.join(CARPETA_TMP, f"{ident}.call")
     with open(tmp, "w") as fh:
         fh.write(contenido)
     os.chmod(tmp, 0o666)

@@ -102,14 +102,14 @@ Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escrito
 
 Cada vendedor tiene un código (`POST /secretaria/vendedores`). El doctor lo pone al registrarse.
 Cuando la pasarela confirma un pago, n8n llama a `POST /secretaria/pagos` (cliente, plan, monto con IGV):
-se activa el plan y se calculan las comisiones. **Bono S/10** con el primer pago VIP (después de la
-prueba) y **5 % del pago sin IGV** cada mes. La prueba gratis la pagamos nosotros. El vendedor ve su
+se activa el plan y se calculan las comisiones. **S/40 por venta** (primer mes + activación asistida de S/50) y **S/5 por cada
+renovación** pagada (Héctor 25-dic; reemplaza el bono de S/10 y el 5 %). Las recargas no pagan comisión. El vendedor ve su
 cuenta en `GET /secretaria/vendedores/{codigo}/cuenta`: doctores, planes y montos, nunca llamadas ni
 recados. Ver `comisiones.py`.
 
-El residual sale de CADA pago (mes y recargas). El bono se paga a la semana y cada residual a los
-15 días del pago: `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle,
-`POST .../liquidar`.
+Se paga el **15 y el 30** (en febrero, el último día) y solo por los clientes que ese día siguen suscritos: las ventas que
+ya pasaron el día 8 y las renovaciones con 15 días. La del que canceló queda retenida y se paga si vuelve.
+Ver `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle, `POST .../liquidar`.
 
 ## Cobro por Yape (Héctor 15-dic, 8:31–8:38)
 
@@ -148,6 +148,52 @@ del aviso de Yape del flujo de las Dark Kitchen.
    tarjeta de Yape. Recargas y «subir plan» igual. Al vencer el mes: aviso el día siguiente (ya en buzón).
 5. Los minutos van por período pagado (30 días), no por mes de calendario.
 `marca/volante.html` es el volante vertical para que los vendedores lo muestren.
+
+## Demo del vendedor, activación y desafiliarse (Héctor 25-dic)
+
+Reemplaza la prueba gratis de 15 minutos: primero paga su mes, después prueba 7 días.
+
+1. **`/vender`** es el aplicativo del vendedor, distinto del que instala el cliente. Se abre en su celular y se
+   agrega a la pantalla de inicio. Entra con su código y su clave (`POST /secretaria/vendedores` la devuelve una sola
+   vez; `POST /secretaria/vendedores/{codigo}/clave` da otra). No ve llamadas, recados ni códigos.
+2. **Demo en vivo** (`demo_viva.py`): escribe el nombre y la profesión del cliente y la secretaria contesta con ese
+   nombre en la pantalla, toma la cita y el WhatsApp aparece al instante. También se le puede escribir. Vive 20 minutos
+   en memoria; no lee ni guarda datos de clientes.
+   Tiene tres lados: «Le escriben» (un paciente pide cita y contesta con números), «La llaman» y «Le avisa» (el WhatsApp
+   del cliente). El guion de 3 minutos está en la misma pantalla.
+3. **Llamada de verdad**: con `SECRETARIA_NUMERO` y `SECRETARIA_RANURAS` puestos, la demo muestra dos QR. El cliente
+   escribe «Hola» al WhatsApp (abre las 24 h gratis) y llama desde el celular que anotó el vendedor. `/portero` lo
+   reconoce, contesta la secretaria real y sale el evento `secretaria_demo` (`celular`, `texto`), que n8n manda tal cual.
+   Lo que él escribe entra por `/secretaria/nuevo/whatsapp`, como cualquier número que no es cliente. Tope: 3 llamadas.
+4. **Paga** (QR de Yape, igual que siempre). Al confirmarse el pago sale `secretaria_codigo_activacion` al WhatsApp del
+   cliente. No vence, sirve una vez, y pedir otro anula el anterior. Se guarda solo su huella.
+5. **Activa** en la app («Tengo un código de activación») o mandando el código por WhatsApp. Ahí empiezan los 7 días de
+   prueba y, después, sus 30 días. Los minutos del plan son uno solo para los 37 días.
+6. **«Desafiliarme»** en la app o por WhatsApp. Dentro de los 7 días se apaga al instante y se le devuelve su mes, no
+   la activación asistida; después no se le cobra más y atiende hasta el último día pagado. La devolución se da una sola vez por persona.
+7. **Devolver** lo hace una persona: `GET /secretaria/devoluciones` dice a quién y cuánto; después de yapearle,
+   `POST /secretaria/devoluciones/{cliente_id}/hecha?operacion=…`.
+8. La comisión del vendedor se anota al activarse, se paga desde el día 8 y se anula si hay devolución. Si ese cliente
+   vuelve y se queda, el vendedor sí la gana.
+9. **Activación asistida** (`INSCRIPCION` en `modelos.py`, S/50): se suma al primer mes de cualquier plan en un solo Yape
+   (S/129,90 con el de S/79,90), con vendedor o sin él. Se cobra una sola vez: no al renovar, ni al cambiar de plan, ni a
+   quien vuelve. No se devuelve. La devolución entra en `secretaria_pagos` con monto negativo. SQL: `014`.
+
+**Demo 1 y Demo 2** (`explicada.py`, se dibujan con `visor.html`): se cuentan solas, con la voz del celular, y las dos
+se abren en `/vender`. La **Demo 1** es solo para el vendedor y pide su clave: qué decir, argumentos por profesión,
+respuestas a las dudas, cierre y comisiones. La **Demo 2** se la muestra al cliente: la app y su WhatsApp funcionando en un
+celular dibujado, con su nombre y profesión; al terminar, él la prueba en vivo (`demo_viva.py`). La misma Demo 2, con un
+doctor de ejemplo, está en `/app/demo` sin clave: va en la bienvenida y en la app («Ver cómo funciona»). Los montos y los
+días salen de las constantes con que se cobra.
+
+**El paciente que escribe, con clientes reales** (`paciente_whatsapp.py`): el cliente manda «mi enlace de citas» y comparte
+ese enlace. El mensaje ya trae su código, porque todos comparten un solo WhatsApp y hay que saber a qué doctor le
+escriben. Usa su horario de citas; si no lo puso, pregunta la hora y se la consulta. Una hora antes sale un recordatorio
+(`secretaria_aviso_whatsapp`, plantilla). Las conversaciones viven en memoria.
+
+Antes de desplegar: correr `supabase/011_secretaria_activacion.sql`. Eventos nuevos para n8n:
+`secretaria_codigo_activacion`, `secretaria_vendedor_pago`, `secretaria_desafiliado`, `secretaria_baja` (a la empresa),
+`secretaria_vendedor_baja`, `secretaria_fin_servicio`, `secretaria_devolucion_hecha`, `secretaria_demo`.
 
 ## Simulador (todo el flujo sin línea, WhatsApp ni Yape reales)
 
@@ -307,8 +353,10 @@ Para un recado delicado, el profesional puede agregar una clave y la secretaria 
 
 ## Encender (cuando Héctor dé el OK)
 
+0. Primero los pasos de `docs/seguridad-secretaria.md`: sin esas claves no arranca.
+
 1. `SECRETARIA_RANURAS=1` en el `.env` (0 = apagada).
-2. Correr `supabase/003_secretaria.sql` (o usar `fichas_ejemplo.json` sin Supabase).
+2. Correr `supabase/003_secretaria.sql`, `supabase/007_secretaria_cierre.sql` y `supabase/008_secretaria_seguridad.sql` en el proyecto de Supabase de Secretaria VIP (o usar `fichas_ejemplo.json` sin Supabase).
 3. Grabar `sonidos/buzon-secretaria` ("El profesional no puede atender; deje su mensaje después del tono").
 4. Crear la carpeta `servidor/buzon` con permiso para el usuario de Asterisk.
 5. En n8n: reenviar los textos del profesional a `POST /secretaria/whatsapp`, sus notas de voz a
@@ -432,3 +480,12 @@ PaddleOCR tarda ~3 s por foto (1,5 s la primera carga), usa ~1,1 GB de RAM y ley
 incluso con fotos borrosas y chuecas. Ojo: la letra a mano de esas pruebas es de fuentes de computadora,
 mucho más clara que la de un médico de verdad. Gemini falta medirlo con la clave real:
 `GOOGLE_API_KEY=… taskset -c 0,1 python -m herramientas.medir_fotos --gemini` en la VPS.
+
+## Documentos legales
+
+- Textos en `herramientas/legal_secretaria/`; los datos de la empresa van en `datos.json`. Tras cambiar algo:
+  `python3 -m herramientas.armar_legal_secretaria` (escribe `public/`). Si cambia el fondo, suba `version` ahí y
+  `VERSION` en `legal.py`. `--abogado CARPETA` los saca los tres en PDF.
+- Se ven en `/app/privacidad`, `/app/terminos` y `/app/contrato-encargo.pdf`. Con dominio propio: `SECRETARIA_LEGAL_URL`.
+- Nadie se registra ni activa sin aceptar; queda en `aceptaciones` de su ficha (versión, fecha y por dónde).
+- Antes de desplegar: `supabase/012_secretaria_legal.sql` y `SECRETARIA_URL_PUBLICA` puesta (sin ella los enlaces salen cortados).

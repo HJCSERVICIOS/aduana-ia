@@ -39,12 +39,14 @@ def test_api_no_escucha_hacia_afuera():
 
 def test_dialplan_sin_bucle_de_callerid():
     d = (RAIZ / "asterisk" / "extensions.conf").read_text()
-    # Toda llamada que sale al celular del titular lleva el número de la Aduana.
+    # Toda llamada que sale al celular del titular lleva el número de la central (el de Aduana, o el de
+    # Secretaria VIP si llamaron a ese: NUMERO_SALIDA, que por defecto es NUMERO_ADUANA).
     lineas = d.splitlines()
     for i, l in enumerate(lineas):
         if "Dial(PJSIP/${MOVIL_TITULAR}@troncal" in l:
             previas = "\n".join(lineas[max(0, i - 3):i])
-            assert "Set(CALLERID(num)=${NUMERO_ADUANA})" in previas, l
+            assert "Set(CALLERID(num)=${NUMERO_SALIDA})" in previas, l
+    assert "NUMERO_SALIDA=<NUMERO_ADUANA>" in d
     assert "S(${CORTE_DURO_S})" in d
     assert "PJSIP_HEADER(read,Diversion)" in d and "PJSIP_HEADER(read,History-Info)" in d
 
@@ -53,6 +55,32 @@ def test_vista_evidencia_cerrada():
     sql = (RAIZ.parent / "supabase" / "002_seguridad_evidencia.sql").read_text()
     assert "security_invoker = true" in sql
     assert "revoke all on public.evidencia_cobranza from public, anon, authenticated" in sql
+
+
+def test_cierre_de_permisos_en_las_dos_bases():
+    for archivo in ("006_aduana_cierre.sql", "007_secretaria_cierre.sql"):
+        sql = (RAIZ.parent / "supabase" / archivo).read_text()
+        for que in ("tables", "sequences", "functions"):
+            assert f"revoke all on all {que}" in " ".join(sql.split())
+        assert "alter default privileges revoke execute on functions from public" in sql
+        assert "raise exception 'Tablas sin proteger" in sql
+
+
+def test_ficha_sin_vendedor_va_como_null():
+    import asyncio
+
+    from secretaria.libreta import LibretaSupabase
+    from secretaria.modelos import Ficha
+
+    libreta, enviado = LibretaSupabase("https://x.supabase.co", "k"), {}
+
+    async def _post(tabla, datos, upsert=False):
+        enviado.update(datos)
+
+    libreta._post = _post
+    asyncio.run(libreta.guardar_ficha(Ficha("c1", "Estudio", "Ana")))
+    assert enviado["vendedor"] is None
+    assert libreta._ficha({**enviado, "creado": "2026-12-25"}).vendedor == ""
 
 
 def _sesion_falsa(monkeypatch, transferida=False):

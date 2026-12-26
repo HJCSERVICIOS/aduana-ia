@@ -31,7 +31,8 @@ from .almacen import RegistroLlamada, Reputacion, normalizar
 from .avisos import Avisos, decisiones
 from .bromas import mirar_contacto
 from .config import Config
-from .correlacion import Resultado as Suscriptor, correlador
+from .clientes import clientes
+from .correlacion import Resultado as Suscriptor
 from .horario import horario_prohibido
 from .emergencias import es_emergencia
 from .personajes import PERSONAJES, PERSONAJE_POR_DEFECTO
@@ -131,13 +132,8 @@ class SesionLlamada:
         self.numero = numero
         self.atendida = False
         self.rechazada = False
+        self.de_cliente(cfg)
         self.preparar(numero, reputacion)
-        self.cfg_usuario = ConfigUsuario(
-            trolear_cobranza=cfg.trolear_cobranza,
-            trolear_spam=cfg.trolear_spam,
-            palabras_permitidas=cfg.palabras_permitidas,
-            palabras_bloqueadas=cfg.palabras_bloqueadas,
-        )
         self.conv = SenalesConversacion()
         self.resultado = None
         self.datos: dict = {}
@@ -150,6 +146,22 @@ class SesionLlamada:
         self.worker: PipelineWorker | None = None
         self.transport: SIPTransport | None = None
         self._tareas: set[asyncio.Task] = set()
+
+    def de_cliente(self, cfg: Config):
+        """La ranura espera sin dueño; al entrar la llamada toma los ajustes de SU cliente."""
+        self.cfg = cfg
+        self.cfg_usuario = ConfigUsuario(
+            trolear_cobranza=cfg.trolear_cobranza,
+            trolear_spam=cfg.trolear_spam,
+            palabras_permitidas=cfg.palabras_permitidas,
+            palabras_bloqueadas=cfg.palabras_bloqueadas,
+        )
+
+    async def avisar(self, evento: str, datos: dict):
+        """WhatsApp al cliente de esta llamada: `para` es su celular y n8n no manda a ningún otro."""
+        await self.avisos.enviar(evento, {"llamada_id": self.id, "numero": self.numero,
+                                          "para": self.cfg.telefono_titular, "usuario_id": self.cfg.titular_id,
+                                          **datos})
 
     def preparar(self, numero: str, reputacion: Reputacion):
         """Carga el número y su reputación cuando entra la llamada."""
@@ -224,8 +236,7 @@ class SesionLlamada:
         logger.info(f"[{self.id}] {self.numero} → {r.puntaje} pts, {r.accion} ({'; '.join(r.motivos)})")
 
         if r.accion == Accion.PIRATA:
-            usuario = (self.suscriptor and self.suscriptor.usuario_id) or self.cfg.titular_id
-            troleo = await planes.tomar(usuario)
+            troleo = await planes.tomar(self.cfg.titular_id)
             if troleo == "colgar":
                 logger.info(f"[{self.id}] Sin troleadas en su plan: se despide y cuelga")
                 await params.result_callback({"accion": "colgar", "instruccion": "Di que no está interesado, despídete en una frase y llama a colgar."})
@@ -251,9 +262,9 @@ class SesionLlamada:
 
     async def h_consultar(self, params: FunctionCallParams):
         resumen = params.arguments.get("resumen", "")
-        espera = decisiones.abrir(self.id)
-        await self.avisos.enviar("sala_espera", {
-            "llamada_id": self.id, "numero": self.numero, "resumen": resumen,
+        espera = decisiones.abrir(self.id, self.cfg.telefono_titular)
+        await self.avisar("sala_espera", {
+            "resumen": resumen,
             "puntaje": self.resultado.puntaje if self.resultado else None,
             "segundos": self.cfg.segundos_sala_espera,
         })
@@ -289,9 +300,8 @@ class SesionLlamada:
     async def h_mensaje(self, params: FunctionCallParams):
         a = params.arguments
         self.mensaje = a.get("mensaje", "")
-        await self.avisos.enviar("mensaje", {
-            "llamada_id": self.id, "numero": self.numero, "mensaje": self.mensaje,
-            "telefono_retorno": a.get("telefono_retorno", ""), **self.datos,
+        await self.avisar("mensaje", {
+            "mensaje": self.mensaje, "telefono_retorno": a.get("telefono_retorno", ""), **self.datos,
         })
         await params.result_callback({"estado": "mensaje guardado"})
 
@@ -386,8 +396,8 @@ class SesionLlamada:
             mensaje=self.mensaje,
         )
         await self.almacen.guardar_llamada(reg)
-        await self.avisos.enviar("resumen", {
-            "llamada_id": self.id, "numero": self.numero, "accion": reg.accion,
+        await self.avisar("resumen", {
+            "accion": reg.accion,
             "puntaje": reg.puntaje, "categoria": reg.categoria, "duracion_s": reg.duracion_s,
             "infraccion_horario": reg.infraccion_horario, "grabacion": grabacion, **self.datos,
             "suscriptor_metodo": self.suscriptor.metodo if self.suscriptor else "sin_dato",
@@ -475,18 +485,28 @@ async def atender_una_llamada(cfg: Config, almacen, avisos: Avisos, ranura: int)
         hubo_llamada.set()
         cabeceras = llamada.get("sipHeaders", {}) or {}
         numero = normalizar(cabeceras.get("X-Aduana-Origen") or llamada.get("sipFrom", ""))
-        suscriptor = await correlador.resolver(
-            numero, cabeceras.get("X-Aduana-Diversion", ""), cabeceras.get("X-Aduana-History", ""),
+        suscriptor = await clientes.identificar(
+            cabeceras.get("X-Aduana-Llamada", ""), numero,
+            cabeceras.get("X-Aduana-Diversion", ""), cabeceras.get("X-Aduana-History", ""),
         )
         sesion.suscriptor = suscriptor
         logger.info(f"Llamada de {numero or 'oculto'} para {suscriptor.usuario_id or '¿?'} ({suscriptor.metodo})")
+        if not suscriptor.usuario_id:
+            await connection.reject(603)
+            await worker.queue_frame(EndFrame())
+            return
+        cfg = await clientes.config_de(suscriptor.usuario_id)
+        sesion.de_cliente(cfg)
+        personaje = PERSONAJES.get(cfg.personaje, PERSONAJES[PERSONAJE_POR_DEFECTO])
+        llm.poner_libreto(personaje.voz, instrucciones_sistema(cfg.titular_nombre, personaje.clave,
+                                                               cfg.nivel_picardia))
         reput = await almacen.reputacion(numero, cfg.titular_id)
         await almacen.registrar_llegada(numero, cfg.titular_id)
         sesion.preparar(numero, reput)
         if es_emergencia(numero, cfg.emergencias):
             # Emergencias: nunca se trolean ni se rechazan; pasan directo al titular.
             sesion.previas.en_lista_blanca = True
-        await sesion.mirar_contacto(suscriptor.usuario_id or cfg.titular_id)
+        await sesion.mirar_contacto(cfg.titular_id)
         pts, motivos = puntaje_previo(sesion.previas)
         # Spam ya confirmado y el usuario no quiere trolear: se rechaza sin gastar IA.
         es_contacto = sesion.broma or sesion.contacto_sin_broma

@@ -45,11 +45,13 @@ class Config:
     llamadas_simultaneas: int = int(os.getenv("MAX_CALLS", "2"))
     destino_transferencia: str = os.getenv("TRANSFER_URI", "sip:titular@127.0.0.1")
 
-    # Titular (MVP: un solo usuario; el esquema de Supabase ya es multiusuario)
+    # Línea del titular (la de prueba de Héctor). Los demás clientes salen de las ventas (clientes.py)
     titular_id: str = os.getenv("OWNER_ID", "titular-1")
     titular_nombre: str = os.getenv("OWNER_NAME", "el titular")
     # Celular del titular: se busca en la cabecera Diversion/History-Info.
     telefono_titular: str = os.getenv("OWNER_PHONE", "")
+    # A qué celular se pasan SUS llamadas; el de los demás clientes sale de su cuenta (clientes.py).
+    movil_titular: str = os.getenv("MOVIL_TITULAR", "") or os.getenv("OWNER_PHONE", "")
     personaje: str = os.getenv("PERSONAJE", "teofilo")
     nivel_picardia: int = int(os.getenv("NIVEL_PICARDIA", "0"))
     trolear_cobranza: bool = os.getenv("TROLEAR_COBRANZA", "true").lower() == "true"
@@ -68,7 +70,12 @@ class Config:
     # Datos y avisos
     supabase_url: str = os.getenv("SUPABASE_URL", "")
     supabase_key: str = os.getenv("SUPABASE_SERVICE_KEY", "")
+    # Secretaria VIP es otro negocio: su base es otro proyecto de Supabase, con su propia clave.
+    secretaria_supabase_url: str = os.getenv("SECRETARIA_SUPABASE_URL", "")
+    secretaria_supabase_key: str = os.getenv("SECRETARIA_SUPABASE_SERVICE_KEY", "")
     n8n_webhook: str = os.getenv("N8N_WEBHOOK_URL", "")
+    # Va en la cabecera X-Aduana-Clave; en n8n: Webhook → Authentication → Header Auth con esta misma clave.
+    n8n_clave: str = os.getenv("N8N_CLAVE", "")
     # Clave maestra: solo n8n y el servidor. La del celular es APP_TOKEN, que no aprueba audios, no
     # decide llamadas ni toca Secretaria VIP. Vacía = la app sigue usando API_TOKEN (cambiarlo antes de vender).
     api_token: str = os.getenv("API_TOKEN", "")
@@ -76,12 +83,16 @@ class Config:
     # La API escucha solo dentro del VPS; afuera se publica por HTTPS (Caddy, puerto 443).
     api_host: str = os.getenv("API_HOST", "127.0.0.1")
     api_puerto: int = int(os.getenv("API_PORT", "8080"))
+    # IP(s) del proxy web (Caddy) separadas por coma: solo a él se le cree quién es el visitante.
+    proxy_confiable: str = os.getenv("PROXY_CONFIABLE", "127.0.0.1")
     carpeta_grabaciones: str = os.getenv("RECORDINGS_DIR", "grabaciones")
     # Servicio post-llamada (transcribe + pito + revisión). Vacío = apagado.
     postllamada_url: str = os.getenv("POSTLLAMADA_URL", "")
 
     # Planes de Aduana (planes.py). Sin Supabase se guardan en este archivo.
     planes_guardado: str = os.getenv("PLANES_GUARDADO", "datos/planes.json")
+    # Personaje y listas que cada cliente eligió en su app (clientes.py). Sin Supabase, en este archivo.
+    ajustes_guardado: str = os.getenv("AJUSTES_GUARDADO", "datos/ajustes.json")
     # Clave SOLO para confirmar pagos (/plan/activar). Nunca va en la app. Vacía = nadie activa.
     planes_token: str = os.getenv("PLANES_TOKEN", "")
 
@@ -108,8 +119,11 @@ class Config:
     # Sin Supabase: dónde se guardan las fichas para que la configuración no se pierda al reiniciar
     secretaria_guardado: str = os.getenv("SECRETARIA_GUARDADO", "")
     secretaria_numero: str = os.getenv("SECRETARIA_NUMERO", "")    # al que el cliente llama para configurarla
+    # Ficha que atiende a quien llama al número de Secretaria VIP sin ser cliente (demo en vivo).
+    # Vacío = esas llamadas se cuelgan (Aduana nunca atiende el número de Secretaria).
+    secretaria_demo_cliente: str = os.getenv("SECRETARIA_DEMO_CLIENTE", "")
     secretaria_app_url: str = os.getenv("SECRETARIA_APP_URL", "")  # enlace de descarga de la app
-    # Dirección pública (HTTPS) para el enlace del calendario: https://aduana.paenchanchar.com
+    # Dirección pública (HTTPS) para el enlace del calendario: https://secretaria.paenchanchar.com
     secretaria_url_publica: str = os.getenv("SECRETARIA_URL_PUBLICA", "")
     # WhatsApp de la empresa (para el enlace de recomendación wa.me)
     secretaria_whatsapp: str = os.getenv("SECRETARIA_WHATSAPP", "")

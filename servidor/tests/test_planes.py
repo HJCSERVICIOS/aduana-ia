@@ -151,3 +151,21 @@ def test_api_la_app_no_puede_activarse_sola(monkeypatch):
     r = cli.post("/plan/activar", json=pago, headers={"X-Token-Planes": "clave-cobro"}).json()
     assert (r["plan"], r["troleadas_quedan"]) == ("plus", 30)
     assert cli.get("/portero", params=spam).text == "ia"
+
+
+def test_una_troleada_gratis_por_dia_en_la_prueba():
+    p = Planes()
+    corre(p.activar("ana", "basico", HOY + timedelta(days=37), "op-0001", 39.90, HOY))
+    corre(p.regalar("ana", 7, HOY))
+    gastar(p, 1)
+    e = corre(p.estado("ana", HOY))
+    assert (e["troleadas_quedan"], e["regalo_hoy"], bool(e["regalo_hasta"])) == (10, False, True)   # no toca su plan
+    gastar(p, 10)
+    assert corre(p.troleo("ana", HOY)) == "grabado"
+    gastar(p, 1, HOY + timedelta(days=2))            # la de ayer no se acumula
+    assert corre(p.troleo("ana", HOY + timedelta(days=2))) == "grabado"
+    p2 = Planes()
+    corre(p2.activar("ana", "basico", HOY + timedelta(days=37), "op-0001", 39.90, HOY))
+    corre(p2.regalar("ana", 7, HOY))
+    gratis = [d for d in range(10) if corre(p2.estado("ana", HOY + timedelta(days=d)))["regalo_hoy"]]
+    assert gratis == list(range(7))

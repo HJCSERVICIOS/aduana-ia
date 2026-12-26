@@ -2,7 +2,7 @@
 
 Dos implementaciones con la misma interfaz (igual que app/almacen.py):
 - LibretaMemoria: pruebas y modo sin base de datos (fichas desde un JSON).
-- LibretaSupabase: producción (tablas de supabase/003_secretaria.sql).
+- LibretaSupabase: producción (proyecto de Supabase propio, tablas de supabase/003_secretaria.sql).
 
 Cómo se entrega un recado (decisión de Héctor, 15-dic): por NOMBRE Y APELLIDO.
 La secretaria siempre pregunta nombre y apellido; si coinciden con el recado, lo entrega,
@@ -17,12 +17,13 @@ import re
 import unicodedata
 import uuid
 from dataclasses import asdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
 from loguru import logger
 
+from . import cifrado
 from .modelos import Cita, Ficha, LlamadaDia, Recado, Tarea
 
 LIMA = ZoneInfo("America/Lima")
@@ -65,7 +66,8 @@ def mismo_nombre(a: str, b: str) -> bool:
 
 
 def clave_correcta(dicha: str, esperada: str) -> bool:
-    return bool(esperada) and _palabras(dicha) == _palabras(esperada)
+    # Una clave hecha solo de palabras vacías («de la») no vale: calzaría con el silencio.
+    return bool(_palabras(esperada)) and _palabras(dicha) == _palabras(esperada)
 
 
 def vencida(t: Tarea, ahora: datetime) -> bool:
@@ -82,6 +84,10 @@ def mes(momento: datetime | None = None) -> str:
     return (momento or ahora()).strftime("%Y-%m")
 
 
+class BaseNoDisponible(RuntimeError):
+    """La base no contestó. Donde confundir «no hay» con «no sé» sería inseguro (sesiones, borrar cuenta)."""
+
+
 class LibretaMemoria:
     def __init__(self, fichas: list[Ficha] | None = None, guardar_en: str = ""):
         self.fichas: dict[str, Ficha] = {f.cliente_id: f for f in (fichas or [])}
@@ -93,6 +99,8 @@ class LibretaMemoria:
         self.extra: dict[tuple[str, str], int] = {}
         self.llamadas: list[LlamadaDia] = []
         self.vendedores: dict = {}
+        self.bajas: dict[str, dict] = {}   # DNI de cuentas borradas → datos_de_baja (en la base, solo su huella)
+        self.devoluciones_baja: dict[str, dict] = {}
         self.yapeos: list = []
         self.cobros: list = []
         self.movimientos: list = []
@@ -119,7 +127,8 @@ class LibretaMemoria:
         import os
         tmp = self.guardar_en + ".tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as f:
+            # 0600: aquí van datos de clientes sin cifrar (solo ensayos; con clientes de verdad se usa la base)
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
                 json.dump([asdict(x) for x in self.fichas.values()], f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.guardar_en)
         except OSError as e:
@@ -260,18 +269,31 @@ class LibretaMemoria:
     async def pago_existe(self, operacion: str) -> bool:
         return any(p[4] == operacion for p in self.pagos)
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="",
+                             inscripcion=0.0) -> bool:
         if operacion and any(p[4] == operacion for p in self.pagos):
             return False
-        self.pagos.append((cliente_id, plan, monto, fecha, operacion))
+        self.pagos.append((cliente_id, plan, monto, fecha, operacion, inscripcion))
         for m in movimientos:
             m.id = m.id or uuid.uuid4().hex[:10]
         self.movimientos += movimientos
         return True
 
+    async def registrar_movimientos(self, movimientos: list):
+        for m in movimientos:
+            m.id = m.id or uuid.uuid4().hex[:10]
+        self.movimientos += movimientos
+
+    async def anular_comisiones(self, cliente_id: str) -> int:
+        """Se le devolvió el dinero al cliente: se borran las comisiones de esa venta aún no pagadas."""
+        antes = len(self.movimientos)
+        self.movimientos = [m for m in self.movimientos if m.cliente_id != cliente_id or m.pagada]
+        return antes - len(self.movimientos)
+
     async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
-        from .comisiones import por_pagar
-        listos = por_pagar([m for m in self.movimientos if m.codigo == codigo], hoy)
+        from .comisiones import cancelados, por_pagar
+        movs = [m for m in self.movimientos if m.codigo == codigo]
+        listos = por_pagar(movs, hoy, await cancelados(self, movs))
         for m in listos:
             m.pagada = True
         return len(listos), round(sum(m.monto for m in listos), 2)
@@ -308,6 +330,89 @@ class LibretaMemoria:
     async def movimientos_de(self, codigo: str) -> list:
         return [m for m in self.movimientos if m.codigo == codigo]
 
+    # ---------- seguridad: sesiones de la app, borrar cuenta, borrado automático ----------
+    # En memoria las sesiones ya viven en Accesos (acceso_app.py); aquí no hay nada que guardar.
+    async def guardar_sesion_app(self, huella: str, s) -> None:
+        pass
+
+    async def sesion_app(self, huella: str):
+        return None
+
+    async def sesiones_app(self, cliente_id: str) -> list:
+        return []
+
+    async def borrar_sesion_app(self, huella: str) -> None:
+        pass
+
+    async def borrar_sesiones_app(self, cliente_id: str) -> int:
+        return 0
+
+    async def baja_de_dni(self, dni: str) -> dict | None:
+        """Lo que se recuerda de quien borró su cuenta (ver datos_de_baja). None si ese DNI nunca se fue."""
+        return self.bajas.get(dni) if dni else None
+
+    async def borrar_cliente(self, cliente_id: str) -> bool:
+        """Borra todo lo del cliente. Los pagos quedan sin su nombre (contabilidad)."""
+        f = self.fichas.pop(cliente_id, None)
+        if not f:
+            return False
+        baja = "baja-" + uuid.uuid4().hex
+        from .activacion import devolucion_pendiente
+        if monto := devolucion_pendiente(f):
+            self.devoluciones_baja[baja] = {"cliente_id": baja, "nombre": "(borró su cuenta)", "celular": f.movil,
+                                            "monto": monto, "desde": f.desafiliacion.get("fecha", ""), "motivo": ""}
+        if f.dni:
+            self.bajas[f.dni] = datos_de_baja(f)
+        self._recados = {k: r for k, r in self._recados.items() if r.cliente_id != cliente_id}
+        for lista in ("citas", "tareas", "llamadas", "cobros"):
+            setattr(self, lista, [x for x in getattr(self, lista) if x.cliente_id != cliente_id])
+        for d in (self.segundos, self.extra):
+            for k in [k for k in d if k[0] == cliente_id]:
+                del d[k]
+        self.yapeos = [y for y in self.yapeos if not (y.origen == "captura" and f.movil and y.celular == f.movil)]
+        self.pagos = [(baja, *p[1:]) if p[0] == cliente_id else p for p in self.pagos]
+        for m in self.movimientos:
+            if m.cliente_id == cliente_id:
+                m.cliente_id, m.negocio = baja, ""
+        for otra in self.fichas.values():
+            if otra.referido_por == cliente_id:
+                otra.referido_por = ""
+        self._guardar_archivo()
+        return True
+
+    async def devoluciones_de_bajas(self) -> list[dict]:
+        """A quién se le debe su dinero aunque ya borró su cuenta."""
+        return list(self.devoluciones_baja.values())
+
+    async def baja_devuelta(self, baja: str, operacion: str) -> dict | None:
+        """Ya se le yapeó: recién ahí se olvida su celular. None si no debía nada."""
+        d = self.devoluciones_baja.pop(baja, None)
+        if d:
+            await self.registrar_pago(baja, "devolucion", -d["monto"], ahora(), [], f"dev-{baja}")
+        return d
+
+    async def limpiar(self, dias_recados: int, dias_historia: int, dias_yapes: int) -> None:
+        t = ahora()
+        r_, h_, y_ = (t - timedelta(days=d) for d in (dias_recados, dias_historia, dias_yapes))
+        self._recados = {k: r for k, r in self._recados.items()
+                         if not ((r.entregado and r.entregado < r_) or (r.vence and r.vence < r_))}
+        self.llamadas = [x for x in self.llamadas if x.hora >= h_]
+        self.citas = [c for c in self.citas if c.fin >= h_]
+        self.tareas = [x for x in self.tareas if not (x.hecha and x.fecha < h_.date())]
+        self.yapeos = [y for y in self.yapeos if not (y.usado and y.fecha and y.fecha < y_)]
+
+
+def datos_de_baja(f) -> dict:
+    """Lo único que se recuerda de quien borró su cuenta, por si vuelve: que ya pagó su activación asistida, que ya usó sus
+    7 días y si su vendedor todavía no ganó esa venta."""
+    return {"inscripcion": f.inscripcion, "activada": f.activada,
+            "venta": float((f.desafiliacion or {}).get("venta", 0))}
+
+
+def _motivo(e: Exception) -> str:
+    r = getattr(e, "response", None)
+    return f"HTTP {r.status_code}" if r is not None else type(e).__name__
+
 
 def _fecha(v):
     return datetime.fromisoformat(v) if isinstance(v, str) else v
@@ -320,7 +425,7 @@ def _a_json(obj) -> dict:
 class LibretaSupabase:
     """Misma interfaz, contra las tablas secretaria_* (service key, solo en el servidor).
 
-    ESQUELETO: probado solo en su forma; se prueba de verdad al conectar Supabase.
+    Comparada método por método con LibretaMemoria contra PostgREST y Postgres locales (25-dic).
     """
 
     def __init__(self, url: str, key: str):
@@ -329,37 +434,41 @@ class LibretaSupabase:
 
     async def _get(self, tabla: str, **filtros) -> list[dict]:
         try:
-            r = await self.c.get(f"{self.base}/{tabla}", params=filtros)
+            r = await self.c.get(f"{self.base}/{tabla}", params=cifrado.filtros(tabla, filtros))
             r.raise_for_status()
-            return r.json()
+            return [cifrado.descifrar_fila(tabla, f) for f in r.json()]
         except Exception as e:
-            logger.warning(f"Secretaria: no se pudo leer {tabla}: {e}")
+            # Solo el tipo: el texto del error trae la dirección con celulares, DNI o ids de clientes.
+            logger.warning(f"Secretaria: no se pudo leer {tabla}: {_motivo(e)}")
             return []
 
     async def _post(self, tabla: str, datos: dict, upsert: bool = False) -> dict | None:
         pref = "return=representation" + (",resolution=merge-duplicates" if upsert else "")
         try:
-            r = await self.c.post(f"{self.base}/{tabla}", json=datos, headers={"Prefer": pref})
+            r = await self.c.post(f"{self.base}/{tabla}", json=cifrado.cifrar_fila(tabla, datos),
+                                  headers={"Prefer": pref})
             r.raise_for_status()
             filas = r.json()
-            return filas[0] if filas else None
+            return cifrado.descifrar_fila(tabla, filas[0]) if filas else None
         except Exception as e:
-            logger.error(f"Secretaria: no se pudo escribir en {tabla}: {e}")
+            logger.error(f"Secretaria: no se pudo escribir en {tabla}: {_motivo(e)}")
             return None
 
     async def ficha(self, cliente_id):
         filas = await self._get("secretaria_clientes", cliente_id=f"eq.{cliente_id}") if cliente_id else []
-        if not filas:
-            return None
-        d = {k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}
-        return Ficha(**d)
+        return self._ficha(filas[0]) if filas else None
+
+    @staticmethod
+    def _ficha(fila: dict) -> Ficha:
+        return Ficha(**{k: v for k, v in fila.items() if k in Ficha.__dataclass_fields__ and v is not None})
 
     async def guardar_ficha(self, ficha: Ficha):
-        await self._post("secretaria_clientes", _a_json(ficha), upsert=True)
+        # Sin vendedor va NULL: la columna apunta a secretaria_vendedores y "" no existe ahí.
+        datos = {**_a_json(ficha), "vendedor": ficha.vendedor or None}
+        await self._post("secretaria_clientes", datos, upsert=True)
 
     async def todas_las_fichas(self):
-        return [Ficha(**{k: v for k, v in d.items() if k in Ficha.__dataclass_fields__})
-                for d in await self._get("secretaria_clientes")]
+        return [self._ficha(d) for d in await self._get("secretaria_clientes")]
 
     async def crear_tarea(self, t: Tarea):
         datos = _a_json(t)
@@ -468,9 +577,9 @@ class LibretaSupabase:
                                    headers={"Prefer": "return=representation"})
             r.raise_for_status()
             filas = r.json()
-            return self._recado(filas[0]) if filas else None
+            return self._recado(cifrado.descifrar_fila("secretaria_recados", filas[0])) if filas else None
         except Exception as e:
-            logger.error(f"Secretaria: no se marcó el recado {recado_id}: {e}")
+            logger.error(f"Secretaria: no se marcó el recado {recado_id}: {_motivo(e)}")
             return None
 
     async def borrar_recado(self, cliente_id, recado_id):
@@ -514,7 +623,7 @@ class LibretaSupabase:
             r.raise_for_status()
             return int(r.json() or 0)
         except Exception as e:
-            logger.error(f"Secretaria: no se sumaron minutos de {cliente_id}: {e}")
+            logger.error(f"Secretaria: no se sumaron minutos de {cliente_id}: {_motivo(e)}")
             return 0
 
     # ---------- vendedores y pagos (comisiones.py) ----------
@@ -539,21 +648,34 @@ class LibretaSupabase:
     async def pago_existe(self, operacion):
         return bool(await self._get("secretaria_pagos", operacion=f"eq.{operacion}"))
 
-    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="") -> bool:
+    async def registrar_pago(self, cliente_id, plan, monto, fecha, movimientos, operacion="",
+                             inscripcion=0.0) -> bool:
         # «operacion» es UNIQUE en la base: si dos pedidos llegan a la vez, el segundo falla aquí
         # y no se pagan comisiones ni se activa nada dos veces.
         if await self._post("secretaria_pagos", {"cliente_id": cliente_id, "plan": plan, "monto": monto,
-                                                 "fecha": fecha.isoformat(), "operacion": operacion or None}) is None:
+                                                 "fecha": fecha.isoformat(), "operacion": operacion or None,
+                                                 "inscripcion": inscripcion}) is None:
             return False
+        await self.registrar_movimientos(movimientos)
+        return True
+
+    async def anular_comisiones(self, cliente_id) -> int:
+        r = await self.c.delete(f"{self.base}/secretaria_comisiones",
+                                params={"cliente_id": f"eq.{cliente_id}", "pagada": "is.false"},
+                                headers={"Prefer": "return=representation"})
+        r.raise_for_status()
+        return len(r.json())
+
+    async def registrar_movimientos(self, movimientos):
         for m in movimientos:
             d = {**asdict(m), "fecha": m.fecha.isoformat(), "pagar_desde": m.pagar_desde.isoformat()}
             d.pop("id", None)
             await self._post("secretaria_comisiones", d)
-        return True
 
     async def marcar_comisiones_pagadas(self, codigo, hoy):
-        from .comisiones import por_pagar
-        listos = por_pagar(await self.movimientos_de(codigo), hoy)
+        from .comisiones import cancelados, por_pagar
+        movs = await self.movimientos_de(codigo)
+        listos = por_pagar(movs, hoy, await cancelados(self, movs))
         for m in listos:
             await self.c.patch(f"{self.base}/secretaria_comisiones", params={"id": f"eq.{m.id}"},
                                json={"pagada": True})
@@ -596,7 +718,7 @@ class LibretaSupabase:
 
     async def ficha_por_dni(self, dni):
         filas = await self._get("secretaria_clientes", dni=f"eq.{dni}")
-        return Ficha(**{k: v for k, v in filas[0].items() if k in Ficha.__dataclass_fields__}) if filas else None
+        return self._ficha(filas[0]) if filas else None
 
     async def movimientos_de(self, codigo):
         from .comisiones import Movimiento
@@ -606,7 +728,80 @@ class LibretaSupabase:
                 for f in await self._get("secretaria_comisiones", codigo=f"eq.{codigo}", order="fecha")]
 
 
+    # ---------- seguridad: sesiones de la app, borrar cuenta, borrado automático ----------
+    async def _pedir(self, metodo: str, ruta: str, **kw):
+        """Como _get/_post pero SIN tragarse el error: si la base falla, se sabe."""
+        try:
+            r = await self.c.request(metodo, f"{self.base}/{ruta}", **kw)
+            r.raise_for_status()
+            return r
+        except httpx.HTTPError as e:
+            logger.error(f"Secretaria: falló {ruta}: {_motivo(e)}")
+            raise BaseNoDisponible(ruta) from e
+
+    def _sesion_app(self, d: dict):
+        from .acceso_app import Sesion
+        return Sesion(d["cliente_id"], d["celular"], d["equipo"], _fecha(d["vence"]))
+
+    async def guardar_sesion_app(self, huella, s):
+        await self._pedir("POST", "secretaria_sesiones", headers={"Prefer": "return=minimal"}, json={
+            "huella": huella, "cliente_id": s.cliente_id, "celular": s.celular, "equipo": s.equipo,
+            "vence": s.vence.isoformat()})
+
+    async def sesion_app(self, huella):
+        r = await self._pedir("GET", "secretaria_sesiones", params={
+            "huella": f"eq.{huella}", "vence": f"gt.{ahora().isoformat()}"})
+        filas = r.json()
+        return self._sesion_app(filas[0]) if filas else None
+
+    async def sesiones_app(self, cliente_id):
+        r = await self._pedir("GET", "secretaria_sesiones", params={
+            "cliente_id": f"eq.{cliente_id}", "vence": f"gt.{ahora().isoformat()}"})
+        return [(d["huella"], self._sesion_app(d)) for d in r.json()]
+
+    async def borrar_sesion_app(self, huella):
+        await self._pedir("DELETE", "secretaria_sesiones", params={"huella": f"eq.{huella}"})
+
+    async def borrar_sesiones_app(self, cliente_id):
+        r = await self._pedir("DELETE", "secretaria_sesiones", params={"cliente_id": f"eq.{cliente_id}"},
+                              headers={"Prefer": "return=representation"})
+        return len(r.json())
+
+    async def baja_de_dni(self, dni):
+        h = cifrado.huella(dni)
+        filas = (await self._pedir("GET", "secretaria_bajas", params={
+            "dni_huella": f"eq.{h}", "select": "inscripcion,activada,venta", "order": "creado.desc",
+            "limit": "1"})).json() if h else []
+        return {**filas[0], "venta": float(filas[0]["venta"])} if filas else None
+
+    async def borrar_cliente(self, cliente_id):
+        return bool((await self._pedir("POST", "rpc/secretaria_borrar_cliente", json={"p_cliente": cliente_id})).json())
+
+    async def devoluciones_de_bajas(self):
+        r = await self._pedir("GET", "secretaria_bajas", params={"devolucion": "gt.0", "devuelto": "is.null"})
+        return [{"cliente_id": d["id"], "nombre": "(borró su cuenta)", "celular": d["celular"],
+                 "monto": float(d["devolucion"]), "desde": d["creado"], "motivo": ""} for d in r.json()]
+
+    async def baja_devuelta(self, baja, operacion):
+        """El filtro «devuelto is null» hace que dos toques seguidos no la marquen dos veces."""
+        pendiente = next((d for d in await self.devoluciones_de_bajas() if d["cliente_id"] == baja), None)
+        if not pendiente:
+            return None
+        # Sale de la caja con signo menos. La operación es la de esta baja: si algo falla y se reintenta, no se repite.
+        await self.registrar_pago(baja, "devolucion", -pendiente["monto"], ahora(), [], f"dev-{baja}")
+        r = await self._pedir("PATCH", "secretaria_bajas", params={"id": f"eq.{baja}", "devuelto": "is.null"},
+                              headers={"Prefer": "return=representation"},
+                              json={"devuelto": ahora().isoformat(), "operacion": operacion, "celular": ""})
+        return pendiente if r.json() else None
+
+    async def limpiar(self, dias_recados, dias_historia, dias_yapes):
+        await self._pedir("POST", "rpc/secretaria_limpiar", json={
+            "p_recados": dias_recados, "p_historia": dias_historia, "p_yapes": dias_yapes})
+
+
 def crear_libreta(url: str, key: str, ruta_fichas: str, guardar_en: str = ""):
     if url and key:
         return LibretaSupabase(url, key)
+    if not guardar_en:
+        logger.warning("Sin SECRETARIA_SUPABASE_URL/KEY ni archivo: la libreta se pierde al reiniciar.")
     return LibretaMemoria.desde_json(ruta_fichas, guardar_en)

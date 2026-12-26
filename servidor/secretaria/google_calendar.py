@@ -23,7 +23,7 @@ la cita y el motivo; los datos de salud de recetas no van (igual que en el .ics)
 .env necesario:
   GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET  (Google Cloud → Credenciales → ID de cliente OAuth, web)
   SECRETARIA_CLAVE_GOOGLE    (python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-  SECRETARIA_URL_PUBLICA     (https://aduana.paenchanchar.com) → URI de redirección: <url>/secretaria/google/vuelta
+  SECRETARIA_URL_PUBLICA     (https://secretaria.paenchanchar.com) → URI de redirección: <url>/secretaria/google/vuelta
 """
 from __future__ import annotations
 

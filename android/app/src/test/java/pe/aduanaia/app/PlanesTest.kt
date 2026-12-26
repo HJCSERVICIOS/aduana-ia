@@ -26,6 +26,13 @@ class PlanesTest {
         assertEquals("Quedarme con Básico", Planes.textoBoton(Planes.buscar("basico"), e))
     }
 
+    @Test fun `en la prueba avisa la troleada gratis de hoy`() {
+        val e = enPrueba.copy(regaloHasta = "2027-01-01T00:00:00-05:00", regaloHoy = true)
+        assertTrue(Planes.resumen(e).contains("hoy tienes 1 troleada gratis"))
+        assertTrue(Planes.resumen(e.copy(regaloHoy = false)).contains("ya se usó"))
+        assertFalse(Planes.resumen(enPrueba).contains("gratis"))
+    }
+
     @Test fun `no hay plan gratis`() {
         assertEquals(listOf("basico", "plus", "full"), Planes.TODOS.map { it.clave })
     }
@@ -44,7 +51,7 @@ class PlanesTest {
 
     @Test fun `desafiliarse en la prueba devuelve todo`() {
         assertTrue(Planes.puedeDesafiliarse(enPrueba))
-        assertTrue(Planes.avisoDesafiliar(enPrueba).contains("te devolvemos todo"))
+        assertTrue(Planes.avisoDesafiliar(enPrueba).contains("te devolvemos el mes que pagaste"))
         assertTrue(Planes.resumen(enPrueba).contains("Prueba con devolución hasta el 01/01/2027"))
     }
 

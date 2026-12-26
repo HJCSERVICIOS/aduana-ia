@@ -74,7 +74,7 @@ def mensaje_para_compartir(f: Ficha, whatsapp_empresa: str, url_publica: str = "
     url = enlace_corto(f, url_publica) or enlace(f, whatsapp_empresa)
     como = f"👉 {url}" if url else f"Escríbele al WhatsApp de Secretaria VIP con el código {codigo(f)}."
     return ("Te recomiendo a mi asistente virtual: contesta mis llamadas cuando no puedo, me da los recados, me "
-            f"agenda y me recuerda todo. La primera semana es gratis. {como}")
+            f"agenda y me recuerda todo. Se paga el mes y, si en 7 días no convence, devuelven ese mes (la activación asistida no). {como}")
 
 
 def regalo(f: Ficha) -> str:

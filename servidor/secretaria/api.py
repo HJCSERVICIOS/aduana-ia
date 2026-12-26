@@ -13,7 +13,7 @@ import hmac
 import re
 
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -22,15 +22,17 @@ from pydantic import BaseModel
 from app.almacen import normalizar
 from app.config import config
 
-from . import asistente, aviso_voz, bienvenida, cobro, comisiones, minutos, tratamiento, voz, yape
+from . import activacion, asistente, aviso_voz, bienvenida, cobro, comisiones, legal, minutos, tratamiento, voz, yape
 from .pagos import PagoRepetido, aplicar_pago
 from .libreta import LIMA, mismo_nombre, nombre_completo
 from .ordenes import aplicar
 from .resumen import agenda_de_hoy, cuenta_de_minutos, resumen_del_dia
-from .modelos import PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
+from .modelos import INSCRIPCION, PLAN_POR_DEFECTO, PLANES, RECARGAS, Ficha, Recado
 from .whatsapp import interpretar
 
 MAX_TEXTO = 500
+MAX_CAPTURAS_DIA = 6   # capturas de Yape por celular en 24 h
+ESPERA_ALTA = timedelta(hours=1)     # lo que espera un alta a que confirmen que se aceptaron los documentos
 NO_ES_YAPE = "No pude leer el Yape en esa imagen. ¿Me la manda de nuevo, completa?"
 MAX_AUDIO = 3 * 1024 * 1024  # una nota de voz de WhatsApp de ~3 minutos
 TIPOS_AUDIO = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/aac", "audio/amr")
@@ -121,10 +123,6 @@ def _google_ofrecer(ficha: Ficha) -> bool:
     return google_calendar.disponible() and not ficha.google_token
 
 
-def precio_de(plan: str = "", recarga: str = "") -> float:
-    return RECARGAS[recarga]["precio"] if recarga else PLANES[plan]["precio"]
-
-
 def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     """estado["libreta"] la pone main.py al arrancar."""
     r = APIRouter(prefix="/secretaria")
@@ -147,6 +145,12 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         f = await libreta().ficha(cliente_id)
         if not f:
             raise HTTPException(404, "Cliente sin ficha de Secretaria")
+        return f
+
+    async def _activa_o_403(cliente_id: str) -> Ficha:
+        f = await ficha_o_404(cliente_id)
+        if activacion.por_pagar(f):
+            raise HTTPException(403, "Su Secretaria VIP no está activa")
         return f
 
     @r.post("/recados")
@@ -174,13 +178,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def guardar_ficha(f: dict, x_token: str | None = Header(default=None)):
         """Registro: profesión (o ninguna), nombre y cómo quiere que lo llamen."""
         autorizar(x_token)
+        if f.get("acepto_terminos") is not True:
+            raise HTTPException(400, legal.FALTA_ACEPTAR)
         f = {k: v for k, v in f.items() if k in CAMPOS_ALTA}   # lo demás se ignora (lista blanca)
         if PLANES.get(f.get("plan") or PLAN_POR_DEFECTO, {}).get("precio"):
             raise HTTPException(403, "Un plan pagado se activa solo con un pago confirmado (/secretaria/pagos)")
-        await _registrar(f)
+        await _registrar(f, "panel")
         return {"ok": True}
 
-    async def _registrar(f: dict) -> Ficha:
+    async def _registrar(f: dict, acepto: str) -> Ficha:
+        """acepto: quién confirmó que el cliente aceptó los documentos legales, y por dónde. Quien llama ya lo comprobó."""
         f = {"profesional": "", **f}
         try:
             ficha = Ficha(**{k: v for k, v in f.items() if k in Ficha.__dataclass_fields__})
@@ -200,25 +207,48 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             v = await libreta().vendedor(ficha.vendedor)
             if not v or not v.activo:
                 raise HTTPException(400, "Ese código de vendedor no existe")
+        falta_pagar = activacion.por_pagar(ficha)
         if PLANES[ficha.plan].get("prueba"):
-            # Una sola prueba gratis por doctor: nombre + DNI (Héctor 15-dic 8:31).
+            # Un solo registro por persona: nombre + DNI (Héctor 15-dic 8:31).
             ficha.dni = "".join(c for c in ficha.dni if c.isdigit())
             if len(ficha.dni) != 8 or not ficha.nombre:
-                raise HTTPException(400, "Para la prueba gratis hacen falta nombre y DNI (8 números)")
+                raise HTTPException(400, "Para registrarlo hacen falta nombre y DNI (8 números)")
             otro = await libreta().ficha_por_dni(ficha.dni)
             if otro and otro.cliente_id != ficha.cliente_id:
-                raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
-            if not ficha.prueba_desde:
+                raise HTTPException(409, "Este DNI ya está registrado con otro celular." if falta_pagar else
+                                    "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
+            if baja := await libreta().baja_de_dni(ficha.dni):   # borró su cuenta y vuelve
+                if not falta_pagar:
+                    raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
+                # No paga otra activación asistida ni tiene otros 7 días con devolución.
+                ficha.inscripcion, ficha.activada = baja["inscripcion"], baja["activada"]
+                if baja["venta"]:
+                    ficha.desafiliacion = {"venta": baja["venta"]}
+            if not ficha.prueba_desde and not falta_pagar:
                 ficha.prueba_desde = datetime.now(LIMA).isoformat()   # 7 días desde el alta
         if await libreta().ficha(ficha.cliente_id) is not None:
             # El alta nunca pisa una ficha existente (así nadie reinicia su prueba ni cambia su plan).
             raise HTTPException(409, "Ese cliente ya existe")
-        nueva = True
+        legal.aceptar(ficha, acepto, datetime.now(LIMA))
         await libreta().guardar_ficha(ficha)
-        if nueva:   # la primera imagen que recibe: su secretaria y los 3 pasos para empezar
+        await avisos().enviar("secretaria_contrato", legal.mensaje_contrato(ficha))
+        if not falta_pagar:   # su secretaria y los 3 pasos para empezar (si falta pagar, le llega al activarla)
             await avisos().enviar("secretaria_bienvenida", bienvenida.mensaje(
                 ficha, config.secretaria_numero or "", aviso_voz.vocativo(ficha, inicio=False)))
         return ficha
+
+    estado["registrar"] = _registrar     # la usa la página del vendedor (vendedor_app.py)
+
+    def _elegir_plan(ficha: Ficha) -> str:
+        opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
+                              for k, p in PLANES.items() if k.startswith("vip_"))
+        prueba = "\nTiene 7 días de prueba desde que la active: si no le gusta, se desafilia y le devolvemos su " \
+                 "mes (la activación asistida no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
+        if cobro.debe_inscripcion(ficha):
+            prueba = (f"\nCon su primer mes se paga una sola vez la activación asistida de {minutos.soles(INSCRIPCION)}; "
+                      "va sumada en el mismo Yape." + prueba)
+        return ("¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
+                + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}" + prueba)
 
     @r.post("/vendedor/whatsapp")
     async def whatsapp_vendedor(m: MensajeVendedor, x_token: str | None = Header(default=None)):
@@ -231,22 +261,34 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": "Este celular no está registrado como vendedor de Secretaria VIP."}
         t = m.texto.strip()
         bajo = t.lower()
+        altas = estado.setdefault("_altas", {})       # celular del vendedor → (hora, alta) esperando su «sí»
+        hora, a = altas.pop(cel, (None, None))        # cualquier otro mensaje la descarta
+        if a and datetime.now(LIMA) - hora <= ESPERA_ALTA and legal.dijo_que_si(t):
+            try:
+                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo), f"vendedor {v.codigo} por WhatsApp")
+            except HTTPException as e:
+                return {"respuesta": f"No pude registrarlo: {e.detail}"}
+            await avisos().enviar("secretaria_elegir_plan", {"cliente_id": ficha.cliente_id, "celular": ficha.movil,
+                                                             "texto": _elegir_plan(ficha)})
+            return {"respuesta": f"✅ Listo, registré a {cobro.trato_tarjeta(ficha)}. Ya le mandé los planes a su "
+                                 f"WhatsApp ({ficha.movil}): que elija uno, yapee y me mande la captura. Al confirmarse "
+                                 "el pago le llega solo su código de activación."}
+        if a and re.fullmatch(r"no\b.*", bajo):
+            return {"respuesta": f"No registré a {a.nombre}. Cuando haya leído y aceptado los documentos, mándeme el "
+                                 "alta otra vez."}
+        if a and legal.dijo_que_si(t):
+            return {"respuesta": "Pasó mucho rato desde ese pedido. Mándeme el alta otra vez, por favor."}
         if re.match(r"^(alta|registrar|registro)\b", bajo):
             a = vw.leer_alta(t)
             if isinstance(a, str):
                 return {"respuesta": a}
             if await libreta().ficha("cli-" + a.celular):
                 return {"respuesta": f"El celular {a.celular} ya tiene Secretaria VIP. Si es otro cliente, revise el número."}
-            try:
-                ficha = await _registrar(vw.ficha_de_alta(a, v.codigo))
-            except HTTPException as e:
-                return {"respuesta": f"No pude registrarlo: {e.detail}"}
-            fin = cobro.fin_prueba(ficha)
-            return {"respuesta": f"✅ Listo, registré a {cobro.trato_tarjeta(ficha)} con su prueba gratis hasta el "
-                                 f"{fin.strftime('%d/%m') if fin else '—'}. Ya le llegó la bienvenida a su WhatsApp "
-                                 f"({ficha.movil}). Pídale que active el desvío y que escriba «configurar»."}
+            altas[cel] = (datetime.now(LIMA), a)
+            return {"respuesta": legal.pregunta_al_vendedor(a.nombre)}
         if "cuenta" in bajo:
-            c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
+            movs = await libreta().movimientos_de(v.codigo)
+            c = comisiones.cuenta(movs, v, datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
             filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
             return {"respuesta": comisiones.texto_cuenta(c) + "\n\n" + comisiones.texto_estado_clientes(filas)}
         if re.search(r"clientes|cobrar|deben|pagos", bajo):
@@ -258,11 +300,20 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def whatsapp_nuevo(m: MensajeVendedor, x_token: str | None = Header(default=None)):
         """n8n manda aquí lo que escribe un número que no es cliente ni vendedor: el amigo recomendado que
         se registra solo (Héctor 23:37), sin vendedor. «Me la recomendó Juan (R1A2B3)» → pide sus datos →
-        «Ana Ríos, arquitecta, 41234567» → prueba gratis y bienvenida."""
+        «Ana Ríos, arquitecta, 41234567» → elige plan, paga y le llega su código de activación."""
         autorizar(x_token)
         from . import referidos
         from . import vendedor_whatsapp as vw
         cel = normalizar(m.celular)[-9:]
+        from .demo_viva import demos
+        de_la_demo = await demos.entra_whatsapp(cel, m.texto, avisos())   # está probando la demo del vendedor
+        if de_la_demo is not None:
+            return {"respuesta": de_la_demo}
+        from . import paciente_whatsapp        # un paciente que abrió el enlace de citas de su doctor
+        del_paciente = await paciente_whatsapp.entra(libreta(), avisos(), estado.setdefault("_pacientes", {}), cel,
+                                                     m.texto[:MAX_TEXTO], datetime.now(LIMA))
+        if del_paciente is not None:
+            return {"respuesta": del_paciente}
         if await libreta().ficha("cli-" + cel):
             return {"respuesta": "Este celular ya tiene Secretaria VIP. Escríbale a su secretaria desde aquí mismo."}
         espera = estado.setdefault("_nuevos", {})
@@ -270,9 +321,15 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if cod:
             espera[cel] = cod
         datos = re.sub(r"(?i)^.*?\)\.?", "", m.texto) if cod else m.texto
-        a = vw.leer_alta(f"alta {datos} {cel}")
+        pendientes = estado.setdefault("_altas_propias", {})      # celular → (hora, alta) esperando su «sí, acepto»
+        hora, a = pendientes.pop(cel, (None, None))
+        if not (a and datetime.now(LIMA) - hora <= ESPERA_ALTA and legal.dijo_que_si(m.texto)):
+            a = vw.leer_alta(f"alta {datos} {cel}")
+            if not isinstance(a, str):
+                pendientes[cel] = (datetime.now(LIMA), a)
+                return {"respuesta": legal.pregunta_al_cliente(a.nombre)}
         if isinstance(a, str):
-            return {"respuesta": "¡Hola! Soy Secretaria VIP 😊. Para darle su semana de prueba gratis, escríbame su "
+            return {"respuesta": "¡Hola! Soy Secretaria VIP 😊. Para registrarlo, escríbame su "
                                  "nombre y apellido, su profesión (o «ninguna») y su DNI. Ejemplo: «Ana Ríos, "
                                  "arquitecta, 41234567»."}
         quien = None
@@ -281,7 +338,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         datos_ficha = vw.ficha_de_alta(a, "")
         datos_ficha["referido_por"] = quien.cliente_id if quien else ""
         try:
-            ficha = await _registrar(datos_ficha)
+            ficha = await _registrar(datos_ficha, "whatsapp")
         except HTTPException as e:
             return {"respuesta": f"No pude registrarlo: {e.detail}"}
         espera.pop(cel, None)
@@ -290,9 +347,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             quien.regalo_pendiente = {"dia": (datetime.now(LIMA).date() + timedelta(days=1)).isoformat(),
                                       "amigo": ficha.nombre}
             await libreta().guardar_ficha(quien)
-        fin = cobro.fin_prueba(ficha)
-        return {"respuesta": f"✅ Listo, {cobro.trato_tarjeta(ficha)}: su prueba gratis va hasta el "
-                             f"{fin.strftime('%d/%m') if fin else '—'}. En un momento le llega mi bienvenida."}
+        return {"respuesta": f"✅ Listo, {cobro.trato_tarjeta(ficha)}. " + _elegir_plan(ficha)}
 
     @r.get("/bienvenida/{cliente_id}.png")
     async def tarjeta_bienvenida(cliente_id: str, x_token: str | None = Header(default=None)):
@@ -346,8 +401,72 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, str(e))
         if await libreta().vendedor(codigo):
             raise HTTPException(409, "Ese código ya existe")
-        await libreta().guardar_vendedor(comisiones.Vendedor(codigo, v.nombre.strip(), v.celular, trato=v.trato))
-        return {"ok": True, "codigo": codigo}
+        nuevo = comisiones.Vendedor(codigo, v.nombre.strip(), v.celular, trato=v.trato)
+        return {"ok": True, "codigo": codigo, "clave": await _clave_nueva(nuevo)}
+
+    async def _clave_nueva(v) -> str:
+        """Su clave para entrar a /vender: se le manda por WhatsApp y aquí solo queda la huella."""
+        from . import vendedor_app
+        from .pagos import nombre_vendedor
+        clave = vendedor_app.poner_clave(v)
+        await libreta().guardar_vendedor(v)
+        if estado.get("accesos_vendedor"):
+            estado["accesos_vendedor"].cerrar_todas(v.codigo)
+        enlace = f"{config.secretaria_url_publica.rstrip('/')}/vender"
+        await avisos().enviar("secretaria_vendedor_clave", {"codigo": v.codigo, "celular": v.celular, "texto": (
+            f"🔑 {nombre_vendedor(v)}, esta es su entrada para mostrar la demo y registrar clientes: {enlace}\n"
+            f"Código: {v.codigo}\nClave: {clave}\nNo la comparta.")})
+        return clave
+
+    @r.post("/vendedores/{codigo}/clave")
+    async def cambiar_clave(codigo: str, x_token: str | None = Header(default=None)):
+        """La olvidó o se la vieron: clave nueva; la anterior y sus sesiones abiertas dejan de servir."""
+        autorizar(x_token)
+        v = await libreta().vendedor(comisiones.codigo_valido(codigo))
+        if not v:
+            raise HTTPException(404, "No existe ese vendedor")
+        return {"ok": True, "codigo": v.codigo, "clave": await _clave_nueva(v)}
+
+    # ---------- activación, desafiliación y devoluciones (activacion.py) ----------
+    @r.post("/activacion/{cliente_id}/codigo")
+    async def codigo_de_activacion(cliente_id: str, x_token: str | None = Header(default=None)):
+        """Código nuevo para quien ya pagó (no le llegó o lo perdió). Solo lo ve la empresa, no el vendedor."""
+        autorizar(x_token)
+        async with candado_pagos:
+            try:
+                return {"ok": True, "codigo": await activacion.enviar_codigo(libreta(), avisos(),
+                                                                             await ficha_o_404(cliente_id))}
+            except ValueError as e:
+                raise HTTPException(409, str(e))
+
+    @r.get("/devoluciones")
+    async def devoluciones(x_token: str | None = Header(default=None)):
+        """A quién hay que devolverle su mes por Yape."""
+        autorizar(x_token)
+        return [{"cliente_id": f.cliente_id, "nombre": f.nombre, "celular": f.movil,
+                 "monto": activacion.devolucion_pendiente(f), "desde": f.desafiliacion.get("fecha", ""),
+                 "motivo": f.desafiliacion.get("motivo", "")}
+                for f in await libreta().todas_las_fichas() if activacion.devolucion_pendiente(f)] \
+            + await libreta().devoluciones_de_bajas()
+
+    @r.post("/devoluciones/{cliente_id}/hecha")
+    async def devolucion_hecha(cliente_id: str, operacion: str = "", x_token: str | None = Header(default=None)):
+        """Después de yapearle: se anota y se le avisa al cliente."""
+        autorizar(x_token)
+        async with candado_pagos:
+            if cliente_id.startswith("baja-"):      # ya borró su cuenta
+                d = await libreta().baja_devuelta(cliente_id, operacion.strip()[:40])
+                if not d:
+                    raise HTTPException(409, "Esa cuenta no tiene devoluciones pendientes")
+                await avisos().enviar("secretaria_devolucion_hecha", {"celular": d["celular"], "texto": (
+                    f"💸 Le devolvimos {minutos.soles(d['monto'])} por Yape. Gracias por probar Secretaria VIP.")})
+                return {"ok": True, "monto": d["monto"]}
+            try:
+                monto = await activacion.marcar_devuelto(libreta(), avisos(), await ficha_o_404(cliente_id),
+                                                         operacion.strip()[:40], datetime.now(LIMA))
+            except ValueError as e:
+                raise HTTPException(409, str(e))
+        return {"ok": True, "monto": monto}
 
     @r.get("/vendedores/{codigo}/cuenta")
     async def cuenta_vendedor(codigo: str, mes: str | None = None, x_token: str | None = Header(default=None)):
@@ -356,7 +475,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         v = await libreta().vendedor(comisiones.codigo_valido(codigo))
         if not v:
             raise HTTPException(404, "No existe ese vendedor")
-        c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, mes or datetime.now(LIMA).strftime("%Y-%m"))
+        movs = await libreta().movimientos_de(v.codigo)
+        c = comisiones.cuenta(movs, v, mes or datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
         return {**c, "texto": comisiones.texto_cuenta(c)}
 
     @r.post("/pagos")
@@ -367,8 +487,6 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             raise HTTPException(400, f"Recarga desconocida. Hay: {list(RECARGAS)}")
         if not pg.recarga and (pg.plan not in PLANES or not comisiones.es_plan_vip(pg.plan)):
             raise HTTPException(400, f"Plan de pago desconocido: {pg.plan}")
-        if pg.monto + 0.005 < precio_de(pg.plan, pg.recarga):
-            raise HTTPException(400, f"El monto no alcanza: cuesta {minutos.soles(precio_de(pg.plan, pg.recarga))}")
         lib = libreta()
         if not pg.cliente_id:   # ¿quién pagó? por celular o por nombre y apellido
             hallados = cobro.identificar(await lib.todas_las_fichas(), celular=pg.yape_celular, nombre=pg.yape_nombre)
@@ -378,8 +496,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                     "candidatos": [{"cliente_id": f.cliente_id, "nombre": f.nombre, "negocio": f.negocio}
                                    for f in hallados]})
             pg.cliente_id = hallados[0].cliente_id
-        ficha = await ficha_o_404(pg.cliente_id)
         async with candado_pagos:
+            ficha = await ficha_o_404(pg.cliente_id)
+            cuesta = cobro.precio(ficha, pg.plan, pg.recarga)
+            if pg.monto + 0.005 < cuesta:
+                partes = "" if pg.recarga else cobro.desglose(ficha, pg.plan)
+                raise HTTPException(400, f"El monto no alcanza: cuesta {minutos.soles(cuesta)}"
+                                         + (f" ({partes})" if partes else ""))
             if pg.operacion and await lib.pago_existe(pg.operacion):
                 raise HTTPException(409, "Ese pago de Yape ya se registró")
             try:
@@ -387,6 +510,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                           operacion=pg.operacion, ahora=datetime.now(LIMA))
             except PagoRepetido:
                 raise HTTPException(409, "Ese pago de Yape ya se registró")
+            except ValueError as e:
+                raise HTTPException(409, str(e))
 
     @r.get("/cobro/{cliente_id}/tarjeta.png")
     async def tarjeta_cobro(cliente_id: str, x_token: str | None = Header(default=None)):
@@ -472,12 +597,24 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if not y:
             return {"respuesta": NO_ES_YAPE}
         y.celular = normalizar(celular)
+        # El código de Yape tiene 3 números: sin tope, alguien mandaría mil capturas inventadas hasta acertar.
+        hoy = datetime.now(LIMA)
+        vistas = estado.setdefault("_capturas", {})
+        recientes = [t for t in vistas.get(y.celular, []) if (hoy - t).days < 1]
+        if len(recientes) >= MAX_CAPTURAS_DIA:
+            return {"respuesta": "Ya recibí varias capturas suyas hoy. Una persona las revisará y le escribirá."}
+        vistas[y.celular] = [*recientes, hoy]
         async with candado_pagos:
             await lib.guardar_yapeo(y)
             hechos = await _conciliar()
         if hechos:
             return {"respuesta": hechos[0]["al_doctor"]}
+        if not y.codigo and not y.operacion:
+            return {"respuesta": "Recibí su captura, pero no se ve el código de seguridad de 3 números. ¿Me la manda "
+                                 "completa? Con ese código confirmo que el pago es suyo."}
         return {"respuesta": "Recibí su captura. En cuanto nos llegue el Yape le activo su mes y le aviso por aquí."}
+
+    estado["captura"] = _captura
 
     @r.post("/documento")
     async def documento(req: Request, celular: str, x_token: str | None = Header(default=None)):
@@ -500,6 +637,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             return {"respuesta": "Recibí su foto. No encuentro su celular entre nuestros clientes; "
                                  "una persona la revisará y le escribirá."}
         ficha, ahora = hallados[0], datetime.now(LIMA)
+        if activacion.por_pagar(ficha):              # aún no está activa: lo único que se le lee es su Yape
+            return await _captura(imagen, tipo, celular)
         if not ficha.activa(documentos.HABILIDAD):   # apagada: puede ser su Yape; si no, le ofrecemos activarla
             r_ = await _captura(imagen, tipo, celular)
             del imagen
@@ -545,13 +684,16 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             ficha = hallados[0]
             # El cobro que le mandamos (código interno + monto, ligado a su celular) dice qué compró.
             pedido = await lib.cobro_pendiente(ficha.cliente_id, cap.monto)
-            aviso = next((a for a in avisos_yape if yape.calza(cap, a, por_monto=bool(pedido))), None)
+            # Cliente nuevo: la captura la puede subir su vendedor, así que no basta el monto; tiene que calzar
+            # el código de seguridad, la operación o el nombre (nadie se queda con el Yape de otro).
+            nuevo = activacion.por_pagar(ficha)
+            aviso = next((a for a in avisos_yape if yape.calza(cap, a, por_monto=bool(pedido) and not nuevo)), None)
             compra = cobro.concepto(pedido) if pedido else yape.que_pago(ficha, cap.monto)
             if not aviso:
                 continue
             operacion = cap.operacion or aviso.operacion or aviso.id
             # Con cobro pendiente basta celular + monto + aviso; sin él, también debe calzar el nombre.
-            if not compra or (not pedido and not yape.nombre_calza(ficha, aviso)) or await lib.pago_existe(operacion):
+            if not compra or (nuevo and compra[0] == "recarga") or (not pedido and not yape.nombre_calza(ficha, aviso)) or await lib.pago_existe(operacion):
                 # paga otra persona o el monto no es de un plan: lo confirma una persona
                 await avisos().enviar("secretaria_yape_por_revisar", {
                     "cliente_id": ficha.cliente_id, "monto": cap.monto, "nombre_yape": aviso.nombre,
@@ -578,10 +720,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
-        """Lo que ya toca pagarle por Yape al vendedor (bonos de hace 7 días, residuales de hace 15)."""
+        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15; sin cancelados)."""
         autorizar(x_token)
-        movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
-                                    datetime.now(LIMA).date())
+        todos = await libreta().movimientos_de(comisiones.codigo_valido(codigo))
+        movs = comisiones.por_pagar(todos, datetime.now(LIMA).date(), await comisiones.cancelados(libreta(), todos))
         return {"total": round(sum(m.monto for m in movs), 2), "ids": [m.id for m in movs]}
 
     @r.post("/vendedores/{codigo}/liquidar")
@@ -621,6 +763,36 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             "texto": f"✅ Se sumaron {r['minutos']} min. Ahora le quedan {minutos.decir_tiempo(s.queda_s)} este mes."})
         return {"ok": True, "quedan_min": s.queda_s // 60, "plan_min": s.plan_s // 60}
 
+    async def _alta_o_baja(ficha: Ficha, texto: str, ahora: datetime) -> dict | None:
+        """«desafiliarme» y el código de activación. A quien no está activo solo se le atiende eso y su pago."""
+        lib, t = libreta(), texto.strip().lower().strip(" .!¡«»\"")
+        if re.fullmatch(r"(quiero |deseo )?(desafiliarme|desafiliar|desaf[ií]liame|darme de baja|dame de baja|"
+                        r"cancelar (mi )?(suscripci[oó]n|servicio|plan))", t):
+            if activacion.por_pagar(ficha) and not activacion.por_devolver(ficha, ahora):
+                return {"respuesta": "Su Secretaria VIP ya está apagada. " + activacion.QUITAR_DESVIO}
+            return {"respuesta": f"{activacion.pregunta(ficha, ahora)}\nSi está de acuerdo, escríbame "
+                                 "«sí, desafiliarme»."}
+        if re.fullmatch(r"(s[ií],? |confirmo,? )(quiero )?desafiliarme", t):
+            async with candado_pagos:
+                r_ = await activacion.desafiliar(lib, avisos(), ficha, ahora, por_chat=True)
+            return {"respuesta": "👋 " + r_["texto"]}
+        if not activacion.por_pagar(ficha):
+            return None
+        if ficha.por_activar:
+            if activacion.leer_codigo(texto):
+                async with candado_pagos:
+                    if await activacion.activar(lib, avisos(), ficha, texto, ahora):
+                        legal.aceptar(ficha, "whatsapp", ahora)     # el mensaje del código le dice que activar es aceptar
+                        await lib.guardar_ficha(ficha)
+                        return {"respuesta": "✅ ¡Activada! Ya le mandé los primeros pasos."}
+                return {"respuesta": "Ese código no es el último que le mandé. Revíselo, o pida uno nuevo a su vendedor."}
+            return {"respuesta": "Ya recibimos su pago. Escríbame su código de activación (8 letras y números) o "
+                                 "póngalo en la app, y empezamos."}
+        o = interpretar(texto)
+        if o.tipo == "elegir_plan":
+            return await _pedir(ficha, o.datos["plan"])
+        return {"respuesta": _elegir_plan(ficha)}
+
     @r.post("/whatsapp")
     async def whatsapp(m: Mensaje, x_token: str | None = Header(default=None)):
         """Devuelve el texto que n8n contesta al profesional por WhatsApp."""
@@ -628,6 +800,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         lib = libreta()
         ficha = await ficha_o_404(m.cliente_id)
         ahora = datetime.now(LIMA)
+        dicho = await _alta_o_baja(ficha, m.texto[:MAX_TEXTO], ahora)
+        if dicho:
+            return dicho
         ficha.ultimo_mensaje = ahora.isoformat()     # nos escribió: 24 h en las que WhatsApp no cobra
         # Respondió al timbrazo: cualquier saludo ("hola", "buenos días") abre la conversación.
         hoy_timbre = ficha.timbrazo[:10] == ahora.date().isoformat()
@@ -642,6 +817,13 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                       "compromisos y las llamadas que espera. Mantenga presionado el micrófono y hábleme.")
             agenda_txt = await agenda_de_hoy(lib, ficha, ahora.date()) if ficha.activa("agenda_manana") else ""
             return {"respuesta": (agenda_txt + "\n\n" if agenda_txt else "") + "🔊 " + pedido, "voz": pedido}
+        from . import cuenta
+        if cuenta.pide_cerrar(m.texto):   # celular perdido o entrada que no fue suya: antes que todo lo demás
+            return {"respuesta": await cuenta.cerrar_sesiones(lib, estado.get("accesos"), ficha)}
+        dicho = cuenta.poner_clave(ficha, m.texto)
+        if dicho:
+            await lib.guardar_ficha(ficha)
+            return {"respuesta": dicho}
         # ¿Contesta a «¿Está bien?» de la foto que mandó, o a «¿la activo?»? (antes que el «sí» de la tarjeta)
         r_ = await _documento_pendiente(ficha, m.texto[:MAX_TEXTO], ahora)
         if r_:
@@ -676,7 +858,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                  "Su calendario de solo lectura sigue funcionando (escríbame «calendario»)."}
         if re.fullmatch(r"(mi )?(calendario|agenda en (mi )?calendario|google calendar)[.!?]*", m.texto.strip().lower()):
             from . import calendario
-            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token)
+            url = calendario.enlace(config.secretaria_url_publica or "", ficha.cliente_id, config.api_token,
+                                    ficha.calendario_version)
             return {"respuesta": "📅 Todo lo que le anoto (citas, compromisos, llamadas, pagos y cumpleaños) está en "
                                  f"su calendario: {url}\nEn Google Calendar: «Otros calendarios» → «Desde URL» y pegue el "
                                  "enlace. En iPhone: toque el enlace y «Suscribirse». Se actualiza solo." + (
@@ -691,6 +874,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
                                                                config.secretaria_whatsapp, url),
                     "reenviar": {"texto": referidos.mensaje_para_compartir(ficha, config.secretaria_whatsapp, url),
                                  "imagen": "/secretaria/recomiendame.png"}}
+        if re.fullmatch(r"(mi |el )?enlace (de |para )(mis |las )?(citas|reuniones|pacientes|clientes)[.!?]*", m.texto.strip().lower()):
+            from . import paciente_whatsapp
+            url = paciente_whatsapp.enlace(ficha, config.secretaria_whatsapp)
+            return {"respuesta": "📅 Compártalo con sus pacientes o clientes: al tocarlo me escriben y les doy hora.\n" + url
+                    if url else "Todavía no tengo el número de WhatsApp para armar su enlace."}
         from . import transferencia   # «pásame las llamadas», «no me pases llamadas», «solo pásame a mi familia»
         dicho = transferencia.responder(ficha, m.texto[:MAX_TEXTO])
         if dicho:
@@ -771,10 +959,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         if o.tipo == "pagar":    # «pagar», «yape», «qr»: el QR de su plan; en prueba, que elija uno
             if ficha.plan in PLANES and not PLANES[ficha.plan].get("prueba"):
                 return await _pedir(ficha, ficha.plan)
-            opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
-                                  for k, p in PLANES.items() if k.startswith("vip_"))
-            return {"respuesta": "¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
-                                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}"}
+            return {"respuesta": _elegir_plan(ficha)}
         if o.tipo == "trato":
             try:
                 tratamiento.aplicar(ficha, tratamiento=o.datos.get("tratamiento"),
@@ -819,9 +1004,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         await avisos().enviar("secretaria_cobro", datos)
         return {"respuesta": datos["texto"], "imagen": datos["imagen"]}
 
+    estado["pedir"] = _pedir
+
     async def _saludo_para_escuchar(ficha: Ficha, intro: str) -> dict:
         """Texto + nota de voz del saludo, para que el cliente lo escuche en su celular y lo corrija."""
-        texto = tratamiento.saludo(ficha) + " ¿Me dice su nombre, por favor?"
+        texto = legal.saludo(ficha)
         return {"respuesta": f"{intro}\n«{texto}»\nPara cambiarlo: «llámame señor / señora / señorita / "
                              f"por mi nombre» o «mi nombre: ...». Opciones: {', '.join(tratamiento.opciones(ficha))}.",
                 "audio": await aviso_voz.sintetizar(texto, asistente.voz_piper(ficha))}
@@ -864,7 +1051,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         apellido si falta o si hay varios con ese nombre, y le LEE todo lo que anotó (Héctor 15-dic: para
         que no diga después que no funciona). Esa lectura descuenta minutos."""
         autorizar(x_token)
-        return await orden_del_jefe(await ficha_o_404(o.cliente_id), o.texto)
+        return await orden_del_jefe(await _activa_o_403(o.cliente_id), o.texto)
 
     async def orden_del_jefe(ficha: Ficha, texto_dicho: str) -> dict:
         """Lo mismo para el WhatsApp, el simulador y la app (activación «Secretaria + nombre»)."""
@@ -967,7 +1154,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
     async def nota_voz(req: Request, cliente_id: str, x_token: str | None = Header(default=None)):
         """n8n descarga la nota de voz de WhatsApp y la manda aquí tal cual (cuerpo = audio)."""
         autorizar(x_token)
-        ficha = await ficha_o_404(cliente_id)
+        ficha = await _activa_o_403(cliente_id)
         tipo = (req.headers.get("content-type") or "").split(";")[0].strip()
         if tipo not in TIPOS_AUDIO:
             raise HTTPException(415, f"Audio no soportado: {tipo}")
@@ -990,9 +1177,11 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         import hmac as _hmac
         from datetime import timedelta
         from . import calendario
-        if not _hmac.compare_digest(k, calendario.clave(cliente_id, config.api_token)):
+        ficha = await libreta().ficha(cliente_id)
+        # Sin API_TOKEN la clave del enlace se podría calcular: no se abre ningún calendario.
+        buena = calendario.clave(cliente_id, config.api_token, ficha.calendario_version if ficha else 0)
+        if not ficha or not config.api_token or not _hmac.compare_digest(k.encode(), buena.encode()):
             raise HTTPException(404, "No existe")
-        ficha = await ficha_o_404(cliente_id)
         lib = libreta()
         ahora = datetime.now(LIMA)
         citas = await lib.citas_entre(cliente_id, ahora - timedelta(days=7), ahora + timedelta(days=120))
