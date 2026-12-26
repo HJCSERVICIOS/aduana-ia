@@ -291,8 +291,9 @@ class LibretaMemoria:
         return antes - len(self.movimientos)
 
     async def marcar_comisiones_pagadas(self, codigo: str, hoy) -> tuple[int, float]:
-        from .comisiones import por_pagar
-        listos = por_pagar([m for m in self.movimientos if m.codigo == codigo], hoy)
+        from .comisiones import cancelados, por_pagar
+        movs = [m for m in self.movimientos if m.codigo == codigo]
+        listos = por_pagar(movs, hoy, await cancelados(self, movs))
         for m in listos:
             m.pagada = True
         return len(listos), round(sum(m.monto for m in listos), 2)
@@ -672,8 +673,9 @@ class LibretaSupabase:
             await self._post("secretaria_comisiones", d)
 
     async def marcar_comisiones_pagadas(self, codigo, hoy):
-        from .comisiones import por_pagar
-        listos = por_pagar(await self.movimientos_de(codigo), hoy)
+        from .comisiones import cancelados, por_pagar
+        movs = await self.movimientos_de(codigo)
+        listos = por_pagar(movs, hoy, await cancelados(self, movs))
         for m in listos:
             await self.c.patch(f"{self.base}/secretaria_comisiones", params={"id": f"eq.{m.id}"},
                                json={"pagada": True})

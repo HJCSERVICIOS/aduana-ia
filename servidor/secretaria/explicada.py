@@ -178,14 +178,15 @@ def del_vendedor() -> dict:
            f"renuevan, son {_s(resid * 20)} al mes. Las recargas de minutos no pagan comisión.", "tabla",
            ("5 renovaciones", _s(resid * 5)), ("10 renovaciones", _s(resid * 10)), ("20 renovaciones", _s(resid * 20))),
         _e(g, "Cuándo cobra",
-           f"La venta le toca desde el día {comisiones.DIAS_BONO}, cuando ya pasaron los {DIAS_GARANTIA} días de prueba. La "
-           f"renovación, {comisiones.DIAS_RESIDUAL} días después de que el cliente paga. Cada lunes la empresa le yapea lo "
-           "que ya le toca.", "tabla", ("Su cliente activa", _dia(EJEMPLO)),
-           (f"Le tocan {_s(bono)} desde el", _dia(EJEMPLO + timedelta(days=comisiones.DIAS_BONO))), ("Él renueva", _dia(renueva)),
-           (f"Le tocan {_s(resid)} desde el", _dia(renueva + timedelta(days=comisiones.DIAS_RESIDUAL)))),
+           "Se le paga por Yape el 15 y el 30 de cada mes. Entran las ventas que ya pasaron el día "
+           f"{comisiones.DIAS_BONO} y las renovaciones con {comisiones.DIAS_RESIDUAL} días. En febrero, el segundo pago es el "
+           "último día del mes.", "tabla", ("Su cliente activa", _dia(EJEMPLO)),
+           (f"Le yapean {_s(bono)}", _dia(comisiones.dia_de_pago(EJEMPLO + timedelta(days=comisiones.DIAS_BONO)))), ("Él renueva", _dia(renueva)),
+           (f"Le yapean {_s(resid)}", _dia(comisiones.dia_de_pago(renueva + timedelta(days=comisiones.DIAS_RESIDUAL))))),
         _e(g, "Cuándo no se cobra",
-           f"Si el cliente se desafilia dentro de los {DIAS_GARANTIA} días, esa venta no paga comisión. Por eso conviene vender con "
-           "la verdad y dejarla funcionando.", "lista", f"❌ Se desafilia en los {DIAS_GARANTIA} días",
+           "Se le paga solo por los clientes que pagaron y que siguen suscritos el día del pago. Si uno canceló antes, esa "
+           "comisión no se paga. Por eso conviene vender con la verdad y dejarla funcionando.", "lista",
+           "❌ Canceló antes del día de pago",
            "❌ Pagó y nunca la activó", "✅ Si vuelve y se queda, usted la gana"),
         _e(g, "Vea su cuenta cuando quiera",
            "Escriba «mi cuenta» al WhatsApp de la empresa, desde su celular. Le responde cuánto ganó, cuánto ya puede cobrar "

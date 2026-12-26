@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -69,7 +69,8 @@ def test_las_fechas_de_cobro_del_ejemplo_son_las_del_programa():
     tabla = next(e for e in DEMOS["vendedor"]["escenas"] if e["titulo"] == "Cuándo cobra")["ve"]["datos"]
     dia = datetime.combine(explicada.EJEMPLO, datetime.min.time(), LIMA)
     [venta] = comisiones.calcular(f, "vip_79", 129.90, INSCRIPCION, dia)
-    assert tabla[1] == ("Le tocan S/ 40 desde el", explicada._dia(venta.pagar_desde))
+    assert tabla[1] == ("Le yapean S/ 40", "15 de enero")
+    assert comisiones.dia_de_pago(venta.pagar_desde) == date(2027, 1, 15) and tabla[3] == ("Le yapean S/ 5", "28 de febrero")
 
 
 def test_lo_que_ensena_a_escribir_se_entiende():

@@ -242,8 +242,9 @@ def crear_app() -> FastAPI:
                              "agotado": s.agotado, "vendedor": f.vendedor, "aviso": f.aviso_del_dia})
         vendedores = []
         for v in lib.vendedores.values():
-            from .comisiones import cuenta, estado_de_clientes
-            c = cuenta([m for m in lib.movimientos if m.codigo == v.codigo], v, ahora().strftime("%Y-%m"))
+            from .comisiones import cancelados, cuenta, estado_de_clientes
+            movs = [m for m in lib.movimientos if m.codigo == v.codigo]
+            c = cuenta(movs, v, ahora().strftime("%Y-%m"), await cancelados(lib, movs))
             vendedores.append({"celular": v.celular, **c,
                                "sus_clientes": await estado_de_clientes(lib, v.codigo, ahora().date())})
         return {"hora": hora_texto(), "clientes": clientes, "vendedores": vendedores,

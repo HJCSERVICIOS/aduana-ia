@@ -312,7 +312,6 @@ async def tarjeta_ordenes(libreta, avisos, f: Ficha, ahora: datetime, enviados: 
 
 
 HORA_PAGO_VENDEDORES = "09:00"
-DIA_PAGO_VENDEDORES = 0   # los lunes: lo de la semana se paga junto 
 
 
 async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
@@ -333,12 +332,13 @@ async def hay_algo(libreta, f: Ficha, clase: str, hoy: date) -> bool:
 
 
 async def por_pagar_a_vendedores(libreta, hoy: date) -> str:
-    """Para la empresa, cada lunes: a quién yapearle (ventas con 8 días, renovaciones con 15 días ya cumplidos)."""
-    from .comisiones import por_pagar
+    """Para la empresa, el 15 y el 30: a quién yapearle (ventas con 8 días, renovaciones con 15 días ya cumplidos)."""
+    from .comisiones import cancelados, por_pagar
     from .pagos import nombre_vendedor
     lineas = []
     for v in await libreta.todos_los_vendedores():
-        movs = por_pagar(await libreta.movimientos_de(v.codigo), hoy)
+        todos = await libreta.movimientos_de(v.codigo)
+        movs = por_pagar(todos, hoy, await cancelados(libreta, todos))
         if movs:
             total = sum(m.monto for m in movs)
             lineas.append(f"• {nombre_vendedor(v)} ({v.codigo}, {v.celular or 'sin celular'}): "
@@ -356,7 +356,8 @@ async def revisar(libreta, avisos, ahora: datetime, enviados: set) -> None:
     los avisos sin hora se apagan al terminar el día.
     """
     hhmm = ahora.strftime("%H:%M")
-    if ahora.weekday() == DIA_PAGO_VENDEDORES and hhmm == HORA_PAGO_VENDEDORES \
+    from .comisiones import dia_de_pago
+    if dia_de_pago(ahora.date()) == ahora.date() and hhmm == HORA_PAGO_VENDEDORES \
             and ("vendedores", ahora.date()) not in enviados:
         enviados.add(("vendedores", ahora.date()))
         texto = await por_pagar_a_vendedores(libreta, ahora.date())

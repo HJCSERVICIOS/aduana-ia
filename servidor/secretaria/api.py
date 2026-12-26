@@ -287,7 +287,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             altas[cel] = (datetime.now(LIMA), a)
             return {"respuesta": legal.pregunta_al_vendedor(a.nombre)}
         if "cuenta" in bajo:
-            c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, datetime.now(LIMA).strftime("%Y-%m"))
+            movs = await libreta().movimientos_de(v.codigo)
+            c = comisiones.cuenta(movs, v, datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
             filas = await comisiones.estado_de_clientes(libreta(), v.codigo, datetime.now(LIMA).date())
             return {"respuesta": comisiones.texto_cuenta(c) + "\n\n" + comisiones.texto_estado_clientes(filas)}
         if re.search(r"clientes|cobrar|deben|pagos", bajo):
@@ -474,7 +475,8 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         v = await libreta().vendedor(comisiones.codigo_valido(codigo))
         if not v:
             raise HTTPException(404, "No existe ese vendedor")
-        c = comisiones.cuenta(await libreta().movimientos_de(v.codigo), v, mes or datetime.now(LIMA).strftime("%Y-%m"))
+        movs = await libreta().movimientos_de(v.codigo)
+        c = comisiones.cuenta(movs, v, mes or datetime.now(LIMA).strftime("%Y-%m"), await comisiones.cancelados(libreta(), movs))
         return {**c, "texto": comisiones.texto_cuenta(c)}
 
     @r.post("/pagos")
@@ -718,10 +720,10 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
 
     @r.get("/vendedores/{codigo}/por-pagar")
     async def por_pagar(codigo: str, x_token: str | None = Header(default=None)):
-        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15)."""
+        """Lo que ya toca pagarle por Yape al vendedor (ventas con 8 días, renovaciones con 15; sin cancelados)."""
         autorizar(x_token)
-        movs = comisiones.por_pagar(await libreta().movimientos_de(comisiones.codigo_valido(codigo)),
-                                    datetime.now(LIMA).date())
+        todos = await libreta().movimientos_de(comisiones.codigo_valido(codigo))
+        movs = comisiones.por_pagar(todos, datetime.now(LIMA).date(), await comisiones.cancelados(libreta(), todos))
         return {"total": round(sum(m.monto for m in movs), 2), "ids": [m.id for m in movs]}
 
     @r.post("/vendedores/{codigo}/liquidar")

@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -212,6 +212,38 @@ def test_bono_del_vendedor_recien_el_dia_ocho(m):
     hoy = datetime.now(LIMA).date()
     bono = lambda d: [x for x in comisiones.por_pagar(m.lib.movimientos, hoy + timedelta(days=d)) if x.tipo == "bono"]
     assert not bono(7) and len(bono(8)) == 1
+
+
+def test_se_paga_el_15_y_el_30():
+    for desde, paga in (("2027-01-13", "2027-01-15"), ("2027-01-15", "2027-01-15"), ("2027-01-16", "2027-01-30"),
+                        ("2027-01-31", "2027-02-15"), ("2027-02-26", "2027-02-28"), ("2028-02-16", "2028-02-29"),
+                        ("2026-12-31", "2027-01-15"), ("2027-04-30", "2027-04-30")):
+        assert comisiones.dia_de_pago(date.fromisoformat(desde)).isoformat() == paga
+
+
+def test_al_vendedor_se_le_paga_solo_por_los_que_siguen_suscritos(m):
+    """Canceló después de los 7 días y antes del día de pago: esa comisión se retiene; si vuelve, se paga."""
+    from secretaria.resumen import por_pagar_a_vendedores
+    registrar(m)
+    activar(m, pagar(m))
+    f, luego = ficha(m), datetime.now(LIMA) + timedelta(days=10)
+    assert "S/40,00" in correr(por_pagar_a_vendedores(m.lib, luego.date()))
+    correr(activacion.desafiliar(m.lib, m.buzon, f, luego))
+    assert correr(por_pagar_a_vendedores(m.lib, luego.date())) == ""
+    assert correr(m.lib.marcar_comisiones_pagadas("MDP01", luego.date())) == (0, 0)
+    assert m.c.get("/secretaria/vendedores/MDP01/cuenta").json()["retenido"] == 40
+    f.desafiliacion = {}         # volvió a pagar (pagos.py)
+    assert correr(m.lib.marcar_comisiones_pagadas("MDP01", luego.date())) == (1, 40.0)
+
+
+def test_el_aviso_a_la_empresa_sale_solo_en_dia_de_pago(m):
+    from secretaria.resumen import revisar
+    registrar(m)
+    activar(m, pagar(m))
+    m.lib.movimientos[0].pagar_desde = date(2027, 1, 13)
+    for dia in (14, 15, 18):       # el 18 es lunes: ya no se paga los lunes
+        correr(revisar(m.lib, m.buzon, datetime(2027, 1, dia, 9, 0, tzinfo=LIMA), set()))
+        assert len(m.buzon.de("secretaria_vendedores_por_pagar")) == (0 if dia == 14 else 1)
 
 
 def test_primer_pago_lleva_la_inscripcion_y_solo_se_devuelve_el_mes(m):

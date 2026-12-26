@@ -107,8 +107,9 @@ renovación** pagada (Héctor 25-dic; reemplaza el bono de S/10 y el 5 %). Las r
 cuenta en `GET /secretaria/vendedores/{codigo}/cuenta`: doctores, planes y montos, nunca llamadas ni
 recados. Ver `comisiones.py`.
 
-La venta se paga desde el día 8 y cada renovación a los 15 días del pago: `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle,
-`POST .../liquidar`.
+Se paga el **15 y el 30** (en febrero, el último día) y solo por los clientes que ese día siguen suscritos: las ventas que
+ya pasaron el día 8 y las renovaciones con 15 días. La del que canceló queda retenida y se paga si vuelve.
+Ver `GET /secretaria/vendedores/{codigo}/por-pagar` y, tras yapearle, `POST .../liquidar`.
 
 ## Cobro por Yape (Héctor 15-dic, 8:31–8:38)
 
