@@ -45,11 +45,13 @@ class Config:
     llamadas_simultaneas: int = int(os.getenv("MAX_CALLS", "2"))
     destino_transferencia: str = os.getenv("TRANSFER_URI", "sip:titular@127.0.0.1")
 
-    # Titular (MVP: un solo usuario; el esquema de Supabase ya es multiusuario)
+    # Línea del titular (la de prueba de Héctor). Los demás clientes salen de las ventas (clientes.py)
     titular_id: str = os.getenv("OWNER_ID", "titular-1")
     titular_nombre: str = os.getenv("OWNER_NAME", "el titular")
     # Celular del titular: se busca en la cabecera Diversion/History-Info.
     telefono_titular: str = os.getenv("OWNER_PHONE", "")
+    # A qué celular se pasan SUS llamadas; el de los demás clientes sale de su cuenta (clientes.py).
+    movil_titular: str = os.getenv("MOVIL_TITULAR", "") or os.getenv("OWNER_PHONE", "")
     personaje: str = os.getenv("PERSONAJE", "teofilo")
     nivel_picardia: int = int(os.getenv("NIVEL_PICARDIA", "0"))
     trolear_cobranza: bool = os.getenv("TROLEAR_COBRANZA", "true").lower() == "true"
@@ -89,6 +91,8 @@ class Config:
 
     # Planes de Aduana (planes.py). Sin Supabase se guardan en este archivo.
     planes_guardado: str = os.getenv("PLANES_GUARDADO", "datos/planes.json")
+    # Personaje y listas que cada cliente eligió en su app (clientes.py). Sin Supabase, en este archivo.
+    ajustes_guardado: str = os.getenv("AJUSTES_GUARDADO", "datos/ajustes.json")
     # Clave SOLO para confirmar pagos (/plan/activar). Nunca va en la app. Vacía = nadie activa.
     planes_token: str = os.getenv("PLANES_TOKEN", "")
 

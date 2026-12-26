@@ -131,7 +131,7 @@ def test_la_clave_del_celular_solo_sirve_para_lo_suyo(api):
     assert api.get("/plan", headers=app).status_code == 200
     assert api.get("/ajustes", headers=app).status_code == 200
     assert api.post("/rechazo", json={"numero": "999111222"}, headers=app).status_code == 200
-    for ruta, cuerpo in (("/decision/x", {"decision": "si"}),
+    for ruta, cuerpo in (("/decision/x", {"decision": "si", "celular": "987000001"}),
                          ("/secretaria/pagos", {"cliente_id": "dr-1", "plan": "vip_59", "monto": 59.9})):
         assert api.post(ruta, json=cuerpo, headers=app).status_code == 401
     for clave in (APP, MAESTRA, "", "ñ"):
