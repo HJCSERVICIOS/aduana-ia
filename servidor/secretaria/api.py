@@ -220,7 +220,7 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
             if baja := await libreta().baja_de_dni(ficha.dni):   # borró su cuenta y vuelve
                 if not falta_pagar:
                     raise HTTPException(409, "Este DNI ya usó su prueba gratis. Puede pasar directo a VIP.")
-                # No paga otra inscripción ni tiene otros 7 días con devolución.
+                # No paga otra activación asistida ni tiene otros 7 días con devolución.
                 ficha.inscripcion, ficha.activada = baja["inscripcion"], baja["activada"]
                 if baja["venta"]:
                     ficha.desafiliacion = {"venta": baja["venta"]}
@@ -243,9 +243,9 @@ def crear_router(estado: dict, autorizar, solo_local) -> APIRouter:
         opciones = "\n".join(f"• «plan {k[4:]}»: {p['minutos']} min por {minutos.soles(p['precio'])}"
                               for k, p in PLANES.items() if k.startswith("vip_"))
         prueba = "\nTiene 7 días de prueba desde que la active: si no le gusta, se desafilia y le devolvemos su " \
-                 "mes (la inscripción no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
+                 "mes (la activación asistida no se devuelve)." if activacion.por_pagar(ficha) and not ficha.activada else ""
         if cobro.debe_inscripcion(ficha):
-            prueba = (f"\nCon su primer mes se paga una sola vez la inscripción de {minutos.soles(INSCRIPCION)}; "
+            prueba = (f"\nCon su primer mes se paga una sola vez la activación asistida de {minutos.soles(INSCRIPCION)}; "
                       "va sumada en el mismo Yape." + prueba)
         return ("¿Qué plan desea? Escríbame uno y le mando su QR de Yape:\n" + opciones
                 + f"\n• «ilimitado»: por {minutos.soles(PLANES['ilimitado']['precio'])}" + prueba)

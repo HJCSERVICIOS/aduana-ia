@@ -3,7 +3,7 @@
 Cada vendedor (por ejemplo, un visitador médico) tiene un CÓDIGO propio. El doctor lo pone al
 registrarse y queda en su ficha. Así sabemos a quién pagarle, sin papeles.
 
-  - Venta («bono»): S/40 fijos por cada cliente que paga su inscripción de S/50 (S/42,37 sin IGV) junto con
+  - Venta («bono»): S/40 fijos por cada cliente que paga su activación asistida de S/50 (S/42,37 sin IGV) junto con
           su primer mes. Se le paga desde el día 8, cuando el cliente ya no puede pedir devolución.
   - Renovación («residual»): S/5 fijos por cada mes que su cliente vuelve a pagar, mientras siga pagando.
           Se le paga 15 días después de ese pago. El primer mes y las recargas no generan renovación.
@@ -83,7 +83,7 @@ def calcular(ficha: Ficha, plan: str, monto_con_igv: float, inscripcion: float,
              ahora: datetime, recarga: bool = False) -> list[Movimiento]:
     """La comisión que genera UN pago confirmado del cliente.
 
-    inscripcion: qué parte de ese pago es su inscripción. Con ella es una venta; sin ella, una renovación."""
+    inscripcion: qué parte de ese pago es su activación asistida. Con ella es una venta; sin ella, una renovación."""
     if not ficha.vendedor or monto_con_igv <= 0 or recarga or not es_plan_vip(plan):
         return []
     if inscripcion > 0:

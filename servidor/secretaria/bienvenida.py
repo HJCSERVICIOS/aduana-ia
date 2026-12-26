@@ -49,7 +49,7 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
     if ficha.garantia_hasta:
         fin = datetime.fromisoformat(ficha.garantia_hasta)
         prueba = (f"Ya está activa con {p['minutos']} minutos. Tiene hasta el {fin:%d/%m a las %H:%M} para probarla: si no "
-                  "le gusta, escríbame «desafiliarme» y le devolvemos su mes (la inscripción no). ")
+                  "le gusta, escríbame «desafiliarme» y le devolvemos su mes (la activación asistida no). ")
     texto = (f"💜 ¡{'Bienvenida' if ficha.genero == 'f' else 'Bienvenido'}, {vocativo}! Soy {g(ficha, 'su secretaria personal', 'su secretario personal')}. {prueba}"
              f"Para empezar:\n"
              f"1️⃣ Guárdeme como «{g(ficha, 'Mi Secretaria', 'Mi Secretario')}».\n"

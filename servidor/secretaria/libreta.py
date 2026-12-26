@@ -402,7 +402,7 @@ class LibretaMemoria:
 
 
 def datos_de_baja(f) -> dict:
-    """Lo único que se recuerda de quien borró su cuenta, por si vuelve: que ya pagó su inscripción, que ya usó sus
+    """Lo único que se recuerda de quien borró su cuenta, por si vuelve: que ya pagó su activación asistida, que ya usó sus
     7 días y si su vendedor todavía no ganó esa venta."""
     return {"inscripcion": f.inscripcion, "activada": f.activada,
             "venta": float((f.desafiliacion or {}).get("venta", 0))}

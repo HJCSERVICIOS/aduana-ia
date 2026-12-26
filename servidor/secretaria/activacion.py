@@ -6,7 +6,7 @@
   3. Lo escribe en la app (o se lo manda a su secretaria por WhatsApp) y se activa. Ahí empiezan a correr
      7 días de prueba + los 30 días que pagó. Los minutos del plan son uno solo para todo ese tramo.
   4. «Desafiliarme»: dentro de los 7 días se apaga al instante y se le devuelve su mes adelantado (la
-     inscripción de S/50 no: es la compra de la aplicación); después, no se le cobra más y sigue atendiendo hasta el último día pagado.
+     activación asistida de S/50 no: es la compra de la aplicación); después, no se le cobra más y sigue atendiendo hasta el último día pagado.
 
 La devolución la yapea una persona de la empresa: aquí solo queda anotada como pendiente.
 La comisión del vendedor nace al ACTIVARSE (no al pagar) y se borra si hay devolución.
@@ -153,7 +153,7 @@ def _sin_inscripcion(pago: dict) -> float:
 
 
 def por_devolver(ficha: Ficha, ahora: datetime) -> float:
-    """Cuánto se le devolvería si se desafilia en este momento: su mes adelantado. La inscripción no se
+    """Cuánto se le devolvería si se desafilia en este momento: su mes adelantado. La activación asistida no se
     devuelve (Héctor 25-dic: es la compra de la aplicación)."""
     if por_pagar(ficha):      # pagó y todavía no activa: también se le devuelve su mes
         return _sin_inscripcion(ficha.por_activar or {})

@@ -102,7 +102,7 @@ Desde la PC: los mismos comandos funcionan en WhatsApp Web o WhatsApp de escrito
 
 Cada vendedor tiene un código (`POST /secretaria/vendedores`). El doctor lo pone al registrarse.
 Cuando la pasarela confirma un pago, n8n llama a `POST /secretaria/pagos` (cliente, plan, monto con IGV):
-se activa el plan y se calculan las comisiones. **S/40 por venta** (primer mes + inscripción de S/50) y **S/5 por cada
+se activa el plan y se calculan las comisiones. **S/40 por venta** (primer mes + activación asistida de S/50) y **S/5 por cada
 renovación** pagada (Héctor 25-dic; reemplaza el bono de S/10 y el 5 %). Las recargas no pagan comisión. El vendedor ve su
 cuenta en `GET /secretaria/vendedores/{codigo}/cuenta`: doctores, planes y montos, nunca llamadas ni
 recados. Ver `comisiones.py`.
@@ -169,12 +169,12 @@ Reemplaza la prueba gratis de 15 minutos: primero paga su mes, después prueba 7
 5. **Activa** en la app («Tengo un código de activación») o mandando el código por WhatsApp. Ahí empiezan los 7 días de
    prueba y, después, sus 30 días. Los minutos del plan son uno solo para los 37 días.
 6. **«Desafiliarme»** en la app o por WhatsApp. Dentro de los 7 días se apaga al instante y se le devuelve su mes, no
-   la inscripción; después no se le cobra más y atiende hasta el último día pagado. La devolución se da una sola vez por persona.
+   la activación asistida; después no se le cobra más y atiende hasta el último día pagado. La devolución se da una sola vez por persona.
 7. **Devolver** lo hace una persona: `GET /secretaria/devoluciones` dice a quién y cuánto; después de yapearle,
    `POST /secretaria/devoluciones/{cliente_id}/hecha?operacion=…`.
 8. La comisión del vendedor se anota al activarse, se paga desde el día 8 y se anula si hay devolución. Si ese cliente
    vuelve y se queda, el vendedor sí la gana.
-9. **Inscripción** (`INSCRIPCION` en `modelos.py`, S/50): se suma al primer mes de cualquier plan en un solo Yape
+9. **Activación asistida** (`INSCRIPCION` en `modelos.py`, S/50): se suma al primer mes de cualquier plan en un solo Yape
    (S/129,90 con el de S/79,90), con vendedor o sin él. Se cobra una sola vez: no al renovar, ni al cambiar de plan, ni a
    quien vuelve. No se devuelve. La devolución entra en `secretaria_pagos` con monto negativo. SQL: `014`.
 
