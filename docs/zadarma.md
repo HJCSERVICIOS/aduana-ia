@@ -53,6 +53,9 @@ Cortafuegos (ufw y el de Hostinger): UDP 5060 y RTP 10000–10200 solo desde las
 (las que se vean en `pjsip show contacts` y en el log de la primera llamada). Al terminar, quitar
 `CLAVE_PRUEBA` y las reglas temporales abiertas para Linphone.
 
+**Líneas a la vez:** el número trae 2 y son para todos los clientes. Una llamada que la central pasa al
+celular puede ocupar otra. Antes de sumar muchos clientes hay que contratar más líneas y subir `MAX_CALLS`.
+
 ## 4. Pruebas en celulares reales
 
 Hacen falta el celular de Héctor y otro celular cualquiera para llamar.
@@ -64,7 +67,8 @@ En cada prueba, mirar en el log de Asterisk `Llamaron a ... negocio ...` y `Dive
 |---|---|---|
 | A1 | En el celular de Héctor: `**67*01xxxxxxx#`, `**61*01xxxxxxx#`, `**62*01xxxxxxx#` | El operador confirma el desvío condicional |
 | A2 | Llamar desde el otro celular y rechazar la llamada | Contesta la central: aviso de grabación y «¿aló?» |
-| A3 | Misma llamada, mirar el log | **Clave:** si llega `Diversion` o `History-Info` con el celular de Héctor, sirve el número compartido. Si no, sigue el Plan B (la app avisa) |
+| A3 | Misma llamada, mirar el log | **Clave:** si llega `Diversion` o `History-Info` con el celular de Héctor, sirve el número compartido. Si no, sigue el Plan B (la app avisa). Con un solo cliente la llamada entra igual (`suscriptor unico`), así que hay que mirar el log, no solo que funcione |
+| A3b | Repetir A2 con un segundo cliente activado, de otro operador si se puede, y llamar a los dos a la vez | Cada llamada llega a su propio celular; en el log sale `cli-<celular>` de cada uno |
 | A4 | Llamada de alguien conocido que pide hablar con Héctor | Pasa al celular con el número de Aduana y **no** vuelve a desviarse |
 | A5 | Llamada que simula un vendedor (de un número de la lista negra) | Cuelga o contestan los abuelitos, según el plan |
 | A6 | Tres llamadas a la vez | Entran dos. La tercera da ocupado (el número trae 2 líneas) |

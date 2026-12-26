@@ -46,13 +46,38 @@ def test_aviso_vencido_no_sirve():
     assert c.resolver_ya("999111222").usuario_id is None
 
 
-def test_marcador_masivo_toma_el_mas_cercano():
+def test_el_mismo_numero_a_dos_clientes_no_se_adivina():
+    """El desvío de Ana puede demorar más que el de Beto: elegir «el más cercano» le daría su llamada a Beto."""
     c, reloj = nuevo()
     c.registrar_rechazo("ana", "999111222")
     reloj.t += 5
     c.registrar_rechazo("beto", "999111222")
     reloj.t += 1
-    assert c.resolver_ya("999111222").usuario_id == "beto"
+    r = c.resolver_ya("999111222")
+    assert (r.usuario_id, r.metodo) == (None, "empate")
+
+
+def test_la_cabecera_gasta_el_aviso_de_ese_cliente():
+    c, reloj = nuevo(**{"987000001": "ana"})
+    c.registrar_rechazo("ana", "999111222")
+    assert c.resolver_ya("999111222", diversion="<sip:987000001@x>").metodo == "cabecera"
+    # La siguiente llamada del mismo número, sin cabecera, no se le pega a Ana.
+    assert c.resolver_ya("999111222").metodo == "sin_dato"
+
+
+def test_desvio_de_quien_no_es_cliente():
+    c, _ = nuevo(**{"987000001": "ana"})
+    assert c.resolver_ya("999111222", diversion="<sip:955555555@x>").metodo == "ajeno"
+
+
+def test_todas_las_preguntas_de_una_llamada_dan_el_mismo_cliente():
+    async def prueba():
+        c, _ = nuevo()
+        c.registrar_rechazo("ana", "999111222")
+        return [(await c.de_llamada("1766.1", "999111222")).usuario_id for _ in range(4)], c
+    clientes, c = asyncio.run(prueba())
+    assert clientes == ["ana"] * 4
+    assert c.recordada("1766.2") is None
 
 
 def test_empate_va_al_portero_generico():
