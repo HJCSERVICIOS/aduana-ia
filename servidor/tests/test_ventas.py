@@ -344,7 +344,7 @@ def test_una_venta_vencida_no_deja_cobrarla_dos_veces(cli):
 
 def test_se_llama_activacion_asistida_en_todas_partes(cli):
     raiz = Path(__file__).resolve().parents[2]
-    textos = [cli.get("/vendedor").text, cli.get("/vendedor/vendedor.js").text, cli.get("/demo").text, cli.get("/terminos").text,
+    textos = [cli.get("/vendedor").text, cli.get("/vendedor/vendedor.js").text, cli.get("/vendedor/demo.js").text, cli.get("/terminos").text,
               (raiz / "android/app/src/main/res/values/strings.xml").read_text("utf-8")]
     for t in textos:
         assert "activación asistida" in t.lower() and "inscripción" not in t.lower()
@@ -405,4 +405,10 @@ def test_la_demo_del_cliente_es_publica_y_aprende_nombra_los_botones_de_la_app(c
     botones = [b for b in re.findall("«([^»]+)»", cli.get("/vendedor").text)
                if b.startswith(("Activar", "Hacer", "Permitir"))]
     assert len(botones) == 4 and all(b in app for b in botones), botones
-    assert "comisi" not in cli.get("/demo").text.lower()      # eso es solo del vendedor
+    # La demo 2 la ve el cliente: nada de comisiones, y su celular de ejemplo usa los textos de la app
+    demo2 = "".join(cli.get(f"/vendedor/{a}.js").text for a in ("demo", "llamada", "celular", "cliente"))
+    assert "Tu comisión" not in demo2 and "whatsapp" not in cli.get("/vendedor/celular.js").text.lower()
+    planes = (res.parents[1] / "java/pe/aduanaia/app/Planes.kt").read_text("utf-8")
+    for t in ("Y hoy tienes 1 troleada gratis", "Tu troleada gratis de hoy ya se usó", "Prueba con devolución hasta el",
+              "te devolvemos el mes que pagaste. La activación asistida no se devuelve."):
+        assert t in demo2 and t in planes, t

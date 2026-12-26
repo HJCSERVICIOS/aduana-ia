@@ -111,7 +111,7 @@ Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cl
             └─ se desafilia después → sigue hasta que vence y no se renueva
 ```
 
-- **Dos demos:** `/vendedor` → «Aprende» le enseña al vendedor cómo funciona, cómo venderla y cuándo cobra; `/demo` es para el cliente, sin clave, con las llamadas de ejemplo y cómo funciona, sin cursos (así lo pidió Héctor). Comparten `ventas_web/llamada.js`. Si cambia un botón de la app, corregirlo también en «Aprende».
+- **Dos demos:** la 1 (`/vendedor` → «Demo 1») le da al vendedor el guion paso a paso, con respuestas a cada duda, y lo que debe saber. La 2 la ve el cliente en el celular del vendedor («Demo 2») o por su cuenta en `/demo`, sin clave: un celular de ejemplo con la app instalada (`celular.js`) y las llamadas de los abuelitos (`llamada.js`). Copia los textos de la app: si cambian allá, cambiarlos también aquí, y no mostrar nada que la app todavía no haga.
 - **Páginas:** `/vendedor` (código + clave de cada vendedor), `/demo` y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
 - **Activación asistida** (`ACTIVACION_ASISTIDA` en `app/ventas.py`, S/ 20): se suma al primer mes de cualquier plan en un solo Yape y se paga una vez por persona. En los 7 días se devuelve el mes, no la activación asistida. Nunca se le llama «descarga» ni «inscripción».
 - **Una troleada gratis por día** en los 7 días de prueba, además de las del plan (`regalar` en `app/planes.py`): se gasta antes que las del plan y no se acumula.

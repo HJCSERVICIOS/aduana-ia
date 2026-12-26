@@ -40,8 +40,9 @@ let mio = { planes: [], ventas: [], yape: {}, app: "", asistida: 0 };
 let vigilar = 0;
 function ver(cual) {
   colgar();
+  pararCelular();
   clearInterval(vigilar);
-  for (const v of ["entrar", "aprende", "demo", "planes", "vender", "ventas"]) $("v-" + v).hidden = v !== cual;
+  for (const v of ["entrar", "demo1", "demo2", "planes", "vender", "ventas"]) $("v-" + v).hidden = v !== cual;
   $("menu").hidden = cual === "entrar";
   for (const b of $("menu").children) b.dataset.ir === cual ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   if (cual === "vender") { $("registrar").hidden = false; $("pagar").hidden = true; }
@@ -66,10 +67,12 @@ async function refrescar() {
   $("plan").replaceChildren(...mio.planes.map(p => el("option", { value: p.clave }, `${p.nombre} · ${soles(p.precio)} al mes`)));
   $("plan").value = elegido || (mio.planes.find(p => p.recomendado) || mio.planes[0]).clave;
   $("p-asistida").textContent = `El primer pago es tu mes más ${soles(mio.asistida)} de activación asistida, una sola vez: te instalamos la app, la activamos contigo y la dejamos funcionando.`;
+  pintarPaso();
   precios(mio);
+  $("planes-demo").replaceChildren(...tarjetasDePlanes(mio, p => el("button", { "data-ir": "vender", "data-plan": p.clave }, `Quiero ${p.nombre}`)));
   sumar();
   $("planes").replaceChildren(...tarjetasDePlanes(mio, p => el("button", { "data-ir": "vender", "data-plan": p.clave }, `Quiero ${p.nombre}`)));
-  $("ventas").replaceChildren(...(mio.ventas.length ? mio.ventas.map(tarjeta) : [el("p", {}, "Todavía no tienes ventas. Muestra la demo y registra la primera.")]));
+  $("ventas").replaceChildren(...(mio.ventas.length ? mio.ventas.map(tarjeta) : [el("p", {}, "Todavía no tienes ventas. Muestra la Demo 2 y registra la primera.")]));
 }
 
 function sumar() {
@@ -111,7 +114,7 @@ alEnviar($("f-entrar"), async () => {
   guardarSesion(r.sesion);
   $("clave").value = "";
   await refrescar();
-  ver("aprende");
+  ver("demo1");
 });
 $("b-salir").onclick = () => { guardarSesion(""); ver("entrar"); };
 
@@ -206,6 +209,61 @@ const PREGUNTAS = [
     "Por eso te conviene que quede bien activado antes de irte."],
   ["¿Quién ve el código de activación?", ["El cliente, en su WhatsApp", "Tú, en «Mis ventas»", "Los dos"], 0,
     "Es personal. Que lo escriba el cliente en su app."]];
+// ---------- demo 1: el guion ----------
+// di = lo que se dice tal cual; haz = lo que hace el vendedor; si = qué contestar según lo que diga el cliente.
+const GUION = [
+  { titulo: "Prepárate", haz: "Antes de acercarte: volumen alto, internet prendido y la Demo 2 abierta una vez para que cargue. Piensa a quién le vas a hablar: un negocio, un vecino, un familiar." },
+  { titulo: "Abre la conversación", di: ["Buenas, soy del equipo de Aduana IA. Le robo tres minutos: ¿a usted también lo llaman para cobrarle o venderle cosas?"],
+    haz: "Sonríe y espera su respuesta. Casi todos tienen una historia: déjalo contarla.",
+    si: [["No tengo tiempo", "Justo por eso. Le muestro una sola llamada, dura un minuto y medio, y me dice si le sirve."],
+      ["A mí casi no me llaman", "Qué bueno. ¿Y a sus papás o a su esposa? A los mayores los llaman mucho, y a veces para estafarlos."]] },
+  { titulo: "Pregunta y escucha", di: ["¿Cuántas le entran en un día?", "¿Qué estaba haciendo la última vez que lo interrumpieron?", "¿Qué ha hecho para que dejen de llamar?"],
+    haz: "Haz una pregunta a la vez. Acuérdate de su respuesta: la vas a usar al cerrar. Todavía no hables del precio." },
+  { titulo: "Que vea cuánto pierde", di: ["Si son cinco llamadas al día y cada una le quita dos minutos, son cinco horas al mes contestando a gente que no quiere escuchar."],
+    haz: "Usa el número que él te dijo, no el del ejemplo.",
+    si: [["Yo los bloqueo", "Bloquea uno y mañana lo llaman de otro número. Aduana atiende también al número nuevo."],
+      ["Simplemente no contesto", "¿Y si era un repartidor o un cliente? Aduana pregunta por usted y le pasa lo que sí es suyo."]] },
+  { titulo: "Hazlo reír", di: ["Escuche quién le va a contestar al próximo cobrador."],
+    haz: "En la Demo 2, busca «Escucha a los abuelitos» y ponle al Sr. Ramírez. No hables encima. Después dale el celular en «Ahora llama tú» para que él haga de cobrador.", ir: "demo2", boton: "Abrir la Demo 2" },
+  { titulo: "Muéstrale su celular", di: ["Así va a quedar su celular. Mire: llama su mamá y suena. Llama el cobrador y no se entera."],
+    haz: "En la Demo 2, arriba, toca «Ver un día completo». Luego deja que él elija quién lo llama y que abra la app.", ir: "demo2", boton: "Abrir la Demo 2" },
+  { titulo: "Dale su argumento", haz: "Usa solo el que le toca a él.",
+    si: [["Tiene un negocio", "Cuando está atendiendo, cada llamada de venta le hace esperar a un cliente que sí paga. Aduana contesta esas. Si llama un cliente nuevo, le pregunta qué necesita y se lo pasa."],
+      ["Tiene préstamos o tarjetas", "La deuda sigue siendo suya, eso no cambia. Pero no tiene por qué contestar diez veces al día. Usted llama a su banco cuando usted quiera."],
+      ["Es para sus papás", "El que quiere estafarlos va a hablar primero con Aduana, no con su mamá. Y a usted le suena siempre, porque está en sus contactos."],
+      ["Trabaja concentrado", "En reunión o manejando, su celular solo suena por su gente y por emergencias."]] },
+  { titulo: "Di el precio completo", di: ["Cuesta {basico} al mes, menos de un sol al día.", "Hoy paga {hoy}: su primer mes más {asistida} de activación asistida, una sola vez. Yo se la instalo y la dejo funcionando ahora.",
+      "La prueba 7 días y cada día le regalamos una troleada, aparte de las de su plan. Si no le gusta, le devolvemos su mes; la activación asistida no se devuelve."],
+    haz: "Dilo todo junto y sin pedir disculpas. Lo que no se devuelve se dice antes de cobrar.",
+    si: [["Está caro", "¿Cuánto vale una hora de su trabajo? Me dijo que lo llaman todos los días. Esto cuesta menos de un sol al día."],
+      ["¿Por qué me cobran la activación?", "Porque me quedo con usted hasta que funcione: instalo la app, activo el desvío con su operador y la probamos juntos."]] },
+  { titulo: "Responde sus dudas", haz: "Contesta corto y vuelve a preguntar: «¿Qué más lo haría dudar?».",
+    si: [["¿Y si me pierdo algo importante?", "Sus contactos y las emergencias suenan siempre. Al que no conoce, Aduana le pregunta, y ante la duda toma el mensaje."],
+      ["¿Es legal? ¿Graban?", "A quien llama se le avisa que la llamada se graba. Está en los términos, que va a leer antes de pagar."],
+      ["¿Funciona en iPhone?", "Todavía no, por ahora es solo para Android."],
+      ["Lo voy a pensar", "Claro. ¿Qué parte quiere pensar, el precio o si le va a funcionar? Tiene 7 días para comprobarlo en su propio celular."],
+      ["Tengo que consultarlo", "Perfecto, le envío la demo a su WhatsApp para que la vean juntos. ¿A qué hora paso mañana?"]] },
+  { titulo: "Cierra", di: ["Me dijo que lo interrumpen cuando está ocupado. ¿Se la activo ahora y mañana ya no los escucha?"],
+    haz: "Haz la pregunta y quédate callado hasta que conteste. Si pregunta cómo se paga o cuánto demora, ya decidió: pasa a registrar.", ir: "vender", boton: "Registrar al cliente" },
+  { titulo: "Déjalo funcionando", di: ["Llámese desde otro teléfono. ¿Ve? No sonó.", "¿Qué dos amigos suyos también se quejan de esas llamadas?"],
+    haz: "Actívala con él y pruébala antes de irte. Un cliente que la ve funcionar no se desafilia, y así ganas tu comisión." }];
+let paso = 0;
+function pintarPaso() {
+  const g = GUION[paso], b = mio.planes[0];
+  const conPrecio = t => b ? t.replace("{basico}", soles(b.precio)).replace("{hoy}", soles(b.precio + mio.asistida)).replace("{asistida}", soles(mio.asistida)) : t;
+  const mover = n => () => { paso += n; pintarPaso(); $("guion").scrollIntoView({ block: "start" }); };
+  const avance = el("i", {}); avance.style.width = 100 * (paso + 1) / GUION.length + "%";
+  $("guion").replaceChildren(el("article", { className: "venta paso" },
+    el("p", { className: "nota" }, `Paso ${paso + 1} de ${GUION.length}`), el("div", { className: "barra" }, avance), el("h2", {}, g.titulo),
+    ...(g.di ? [el("h3", {}, "Di esto"), ...g.di.map(t => el("p", { className: "di" }, `«${conPrecio(t)}»`))] : []),
+    el("h3", {}, g.di ? "Haz esto" : "Qué hacer"), el("p", {}, g.haz),
+    ...(g.si ? [el("h3", {}, g.titulo === "Dale su argumento" ? "Según quién sea" : "Si te dice"), ...g.si.map(([dice, responde]) =>
+      el("details", {}, el("summary", {}, dice), el("p", { className: "di" }, `«${responde}»`)))] : []),
+    g.ir ? el("button", { "data-ir": g.ir }, g.boton) : "",
+    el("div", { className: "fila" }, paso ? el("button", { className: "segundo", onclick: mover(-1) }, "Atrás") : "",
+      paso < GUION.length - 1 ? el("button", { className: g.ir ? "segundo" : "", onclick: mover(1) }, "Siguiente") : el("button", { className: "segundo", onclick: mover(-paso) }, "Empezar de nuevo"))));
+}
+$("cierre-cliente").replaceChildren(el("button", { "data-ir": "vender" }, "Quiero activarla"));
 $("examen").replaceChildren(...PREGUNTAS.map(([pregunta, opciones, buena, porque]) => {
   const dice = el("p", {});
   dice.setAttribute("aria-live", "polite");
@@ -222,4 +280,4 @@ $("b-enlace").onclick = async () => {
   catch { $("enlace").textContent = enlace; }
 };
 
-if (sesion) refrescar().then(() => ver("aprende")).catch(() => ver("entrar")); else ver("entrar");
+if (sesion) refrescar().then(() => ver("demo1")).catch(() => ver("entrar")); else ver("entrar");

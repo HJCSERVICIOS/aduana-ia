@@ -1,5 +1,5 @@
 "use strict";
-// Lo que comparten la página del vendedor (/vendedor) y la del cliente (/demo): llamadas, «¿quién llama?» y precios.
+// Lo que comparten la página del vendedor (/vendedor) y la del cliente (/demo): llamadas y precios.
 const $ = id => document.getElementById(id);
 const AUDIO = "vendedor/audio/";
 
@@ -125,6 +125,7 @@ function decir(quien, texto, otro = "Tú") {
   while ($("charla").children.length > 5) $("charla").firstChild.remove();
 }
 function descolgar(titulo) {
+  pararCelular();
   $("elegir").hidden = true; $("en-llamada").hidden = false;
   $("quien").textContent = titulo;
   $("charla").replaceChildren();
@@ -244,28 +245,6 @@ $("b-tu").onclick = async () => {
   } finally { clearInterval(cuenta); }
 };
 
-
-// ---------- ¿quién llama? ----------
-const QUIEN = [
-  ["Mi mamá", "Suena", "Es uno de tus contactos: suena normal, como siempre."],
-  ["La policía", "Suena", "Policía, bomberos, SAMU y las demás emergencias siempre suenan, aunque no los tengas guardados."],
-  ["Un repartidor", "Aduana pregunta", "No está en tus contactos. No te suena: Aduana le pregunta quién es y qué quiere. Si es algo tuyo te pasa la llamada, y si hay duda toma el mensaje. Nunca lo trolea."],
-  ["Un robot", "Aduana corta", "Nadie habla o contesta tarde, como las máquinas que marcan solas. Aduana cuelga y tú ni te enteras."],
-  ["Un cobrador", "Los abuelitos", "Lo atienden los abuelitos o se le corta, según las troleadas de tu plan. Tu teléfono no suena."]];
-if ($("quien-llama")) {
-  const dice = el("p", { className: "que-pasa" }, "Toca a quien llama y mira qué pasa.");
-  dice.setAttribute("aria-live", "polite");
-  const caja = el("div", { className: "opciones" }, ...QUIEN.map(([nombre, que, detalle]) => {
-    const b = el("button", { className: "segundo" }, nombre);
-    b.setAttribute("aria-pressed", "false");
-    b.onclick = () => {
-      for (const x of caja.children) x.setAttribute("aria-pressed", x === b);
-      dice.replaceChildren(el("b", {}, que), detalle);
-    };
-    return b;
-  }));
-  $("quien-llama").replaceChildren(caja, dice);
-}
 
 // Precios en los textos: <b data-s="basico"> (al mes), "hoy-basico" (primer pago), "asistida", "nuevo", "renovacion".
 function precios({ planes, asistida, comision_nuevo, comision_renovacion }) {
