@@ -31,7 +31,7 @@
   .error { background:#fdeaea; color:#8d1616; border-radius:12px; padding:11px 14px; margin-top:14px; }
   .caja { background:#fff; border-radius:18px; padding:16px; margin-top:14px; }
   nav { position:fixed; inset:auto 0 0; background:#fff; border-top:1px solid var(--linea); display:flex; padding-bottom:env(safe-area-inset-bottom); }
-  nav button { flex:1; border:0; background:none; font:inherit; font-size:15px; padding:16px 4px; color:var(--gris); }
+  nav button { flex:1 1 auto; border:0; background:none; font:inherit; font-size:14px; padding:16px 3px; color:var(--gris); }
   nav button[aria-current=page] { color:var(--morado); font-weight:700; box-shadow:inset 0 3px var(--morado); }
   /* la demo */
   .modo { display:flex; background:#e9dfee; border-radius:14px; padding:4px; margin:14px 0; }
@@ -58,6 +58,7 @@
   .wa .cab { background:#0b6b5d; color:#fff; padding:10px 14px; display:flex; gap:10px; align-items:center; } .wa .cab img { width:36px; height:36px; border-radius:50%; background:#fff; }
   .wa .hilo { height:360px; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px; }
   .wa .m { max-width:86%; align-self:flex-start; background:#fff; border-radius:12px; padding:8px 11px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:16px; } .wa .m.jefe { align-self:flex-end; background:#d5f6c6; }
+  #a-visor { --v-abajo:calc(56px + env(safe-area-inset-bottom)); }
   .solo .otro-plan { display:none; }
   summary { cursor:pointer; } details h2 { font-size:16px; margin:16px 0 4px; }
   .wa .m small { display:block; text-align:right; color:var(--gris); font-size:12px; } .wa .m .op { display:block; width:100%; margin-top:7px; border:0; border-top:1px solid var(--linea); background:none; color:#0b6b5d; font:inherit; font-weight:600; padding:9px 0 3px; }
@@ -76,6 +77,7 @@
   .fase { display:inline-block; border-radius:99px; font-size:14px; font-weight:600; padding:3px 11px; background:#eee5f1; color:var(--morado); }
   .fase.garantia, .fase.activo { background:#dcf5e6; color:#11663a; } .fase.vencido, .fase.desafiliado, .fase.se_va { background:#fdeaea; color:#8d1616; }
 </style>
+<!--VISOR-->
 </head>
 <body>
 <header><img src="/vender/icono.png" alt=""><div><b>Secretaria VIP · Ventas</b><small id="quien">Aplicativo del vendedor</small></div><button id="salir" hidden>Salir</button></header>
@@ -89,6 +91,8 @@
       <button class="btn">Entrar</button>
     </form>
   </section>
+
+  <section id="p-aprender" hidden><h1>Aprenda a venderla</h1><div id="a-visor"></div></section>
 
   <section id="p-demo" hidden>
     <div id="d-inicio">
@@ -148,7 +152,7 @@
       </ul>
       <h2>Cuánto cuesta al mes</h2><div id="d-planes" class="solo"></div><p class="nota" id="d-insc"></p><button class="btn claro chico" id="b-planes">Ver otros planes</button>
       <p class="nota" id="d-garantia" style="margin-top:12px"></p>
-      <button class="btn" id="b-quiero">Lo quiero</button><button class="btn claro" id="b-otra">Mostrársela a otra persona</button>
+      <a class="btn claro" href="/app/demo" target="_blank" rel="noopener" style="text-decoration:none">Ver cómo funciona, paso a paso</a><button class="btn" id="b-quiero">Lo quiero</button><button class="btn claro" id="b-otra">Mostrársela a otra persona</button>
     </div>
   </section>
 
@@ -185,7 +189,7 @@
   <section id="p-clientes" hidden><h1>Mis clientes</h1><div id="lista"></div></section>
   <div class="error" id="error" role="alert" hidden></div>
 </main>
-<nav id="menu" hidden><button data-p="demo">Demostración</button><button data-p="nuevo">Registrar</button><button data-p="clientes">Mis clientes</button></nav>
+<nav id="menu" hidden><button data-p="aprender">Aprender</button><button data-p="demo">Demostración</button><button data-p="nuevo">Registrar</button><button data-p="clientes">Mis clientes</button></nav>
 <dialog id="legal" aria-label="Documento legal"><div id="legal-texto" tabindex="0"></div><button class="btn" id="legal-cerrar">Cerrar</button></dialog>
 <datalist id="profesiones"><option>Médico<option>Médica<option>Odontólogo<option>Odontóloga<option>Psicólogo<option>Psicóloga<option>Abogado<option>Abogada<option>Contador<option>Contadora<option>Ingeniero<option>Ingeniera<option>Arquitecto<option>Arquitecta<option>Empresario<option>Empresaria</datalist>
 <script>
@@ -194,7 +198,7 @@ const $ = id => document.getElementById(id), LLAVE = 'vip-ventas';
 const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
 const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
 const soles = n => 'S/ ' + Number(n).toFixed(2).replace('.', ',');
-let YO = null, DEMO = null, COBRO = null, reloj = null, sondeo = null;
+let APRENDER = null, YO = null, DEMO = null, COBRO = null, reloj = null, sondeo = null;
 let llave = ''; try { llave = localStorage.getItem(LLAVE) || ''; } catch (e) {}
 
 function error(texto){ $('error').textContent = texto || ''; $('error').hidden = !texto; if (texto) $('error').scrollIntoView({block:'nearest'}); }
@@ -210,9 +214,9 @@ async function con(boton, hacer){ error(''); if (boton) boton.disabled = true; t
 function guardar(v){ llave = v; try { v ? localStorage.setItem(LLAVE, v) : localStorage.removeItem(LLAVE); } catch (e) {} }
 
 // ---------- entrar y moverse ----------
-function ver(p){ error(''); callar(); for (const s of ['entrar','demo','nuevo','clientes']) $('p-' + s).hidden = s !== p;
+function ver(p){ error(''); callar(); if (APRENDER) APRENDER.parar(); for (const s of ['entrar','aprender','demo','nuevo','clientes']) $('p-' + s).hidden = s !== p;
   for (const b of $('menu').children) b.dataset.p === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  if (p !== 'nuevo') pararSondeo(); if (p === 'clientes') clientes(); scrollTo(0, 0); }
+  if (p !== 'nuevo') pararSondeo(); if (p === 'clientes') clientes(); if (p === 'aprender') aprender(); scrollTo(0, 0); }
 function fuera(){ guardar(''); YO = DEMO = null; $('menu').hidden = $('salir').hidden = true; $('quien').textContent = 'Aplicativo del vendedor'; ver('entrar'); }
 async function dentro(){ YO = await pedir('/yo'); $('quien').textContent = YO.nombre; $('menu').hidden = $('salir').hidden = false; $('d-real').hidden = !YO.demo_real;
   planes($('d-planes'), false); planes($('n-planes'), true);
@@ -227,6 +231,9 @@ function planes(caja, elegir){ caja.replaceChildren(...YO.planes.map((p, i) => {
 $('f-entrar').onsubmit = e => { e.preventDefault(); con(e.submitter, async () => { guardar((await pedir('/entrar', {codigo:$('e-codigo').value, clave:$('e-clave').value})).llave); $('e-clave').value = ''; await dentro(); }); };
 $('salir').onclick = async () => { try { await pedir('/salir', {}); } catch (e) {} fuera(); };
 for (const b of $('menu').children) b.onclick = () => { if (b.dataset.p === 'nuevo') nuevo(); ver(b.dataset.p); };
+
+// ---------- aprender a venderla (explicada.py) ----------
+async function aprender(){ if (!APRENDER) await con(null, async () => { APRENDER = Visor($('a-visor'), await pedir('/explicada'), () => {}); }); }
 
 // ---------- la voz ----------
 const Oido = window.SpeechRecognition || window.webkitSpeechRecognition;

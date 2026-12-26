@@ -43,6 +43,7 @@ def trato_y_nombre(ficha: Ficha) -> str:
 
 def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
     from .asistente import g
+    from .legal import enlace
     numero = numero or "(número por asignar)"
     p = PLANES[ficha.plan]
     prueba = f"Tiene {p['minutos']} minutos gratis por {p['dias']} días. " if p.get("prueba") else ""
@@ -58,7 +59,8 @@ def mensaje(ficha: Ficha, numero: str, vocativo: str) -> dict:
              f"3️⃣ Escríbame «configurar» y llámeme: le pregunto cómo quiere que trabaje. Esa llamada es gratis.\n"
              f"📞 Cada mañana, si aún no me escribió, lo llamo a las 8 (y a las 9 y 10 si hace falta) para que me escriba «hola» por WhatsApp y coordinemos su día.\n"
              f"📅 Yo manejo su agenda: sus citas o reuniones, compromisos y llamadas. Para eso necesito que me dé "
-             f"órdenes constantemente; durante el día le pregunto por lo pendiente con notas de voz.")
+             f"órdenes constantemente; durante el día le pregunto por lo pendiente con notas de voz.\n"
+             f"▶️ Vea cómo funciono: {enlace('demo')}")
     return {"cliente_id": ficha.cliente_id, "celular": ficha.movil, "texto": texto,
             "imagen": f"/secretaria/bienvenida/{ficha.cliente_id}.png"}
 

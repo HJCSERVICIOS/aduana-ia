@@ -7,6 +7,7 @@ cuando el pago se confirma (activacion.py): el vendedor no lo ve ni puede activa
 - GET  /vender                              la página (demo, registro y sus clientes)
 - POST /vender/entrar                       código + clave → llave de 12 horas
 - GET  /vender/yo                           su nombre y los planes con su precio
+- GET  /vender/explicada                    la demo que le enseña a venderla y cómo cobra (explicada.py)
 - GET  /vender/clientes                     cómo va cada cliente suyo (nunca llamadas ni recados)
 - POST /vender/clientes                     registra y pide el pago
 - POST /vender/clientes/{id}/cobro          otra vez el QR, o con otro plan
@@ -42,7 +43,7 @@ from pydantic import BaseModel, Field
 from app.almacen import normalizar
 from app.config import config
 
-from . import activacion, cobro, comisiones, legal
+from . import activacion, cobro, comisiones, explicada, legal
 from .acceso_app import Accesos
 from .config_simulada import leer_profesion_libre
 from .demo_viva import DURA, MAX_TURNOS, Demo, demos
@@ -183,7 +184,7 @@ def crear_router(estado: dict) -> APIRouter:
 
     @r.get("", response_class=HTMLResponse)
     async def pagina():
-        return HTMLResponse(PAGINA.read_text(encoding="utf-8"), headers=CABECERAS)
+        return HTMLResponse(PAGINA.read_text(encoding="utf-8").replace("<!--VISOR-->", explicada.visor()), headers=CABECERAS)
 
     @r.post("/entrar")
     async def entrar(c: Entrada, req: Request):
@@ -207,6 +208,11 @@ def crear_router(estado: dict) -> APIRouter:
         return {"nombre": v.nombre, "codigo": v.codigo, "planes": planes_a_la_venta(), "inscripcion": INSCRIPCION,
                 "gana_venta": comisiones.BONO_ALTA, "gana_renovacion": comisiones.RESIDUAL,
                 "dias": activacion.DIAS_GARANTIA, "demo_real": bool(estado.get("demo_real"))}
+
+    @r.get("/explicada")
+    async def aprender(x_llave: str | None = Header(default=None)):
+        await vendedor(x_llave)
+        return explicada.del_vendedor()
 
     @r.get("/clientes")
     async def clientes(x_llave: str | None = Header(default=None)):

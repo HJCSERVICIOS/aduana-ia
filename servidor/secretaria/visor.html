@@ -1,0 +1,68 @@
+<style>
+  .visor .marco { background:linear-gradient(170deg,#742284,#4a145a); border-radius:24px; padding:16px; min-height:372px; display:flex; flex-direction:column; justify-content:center; gap:10px; }
+  .visor .barra { display:flex; gap:3px; margin:0 0 12px; } .visor .barra i { flex:1; height:4px; border-radius:4px; background:#dccfe3; } .visor .barra i.ya { background:#00a99c; }
+  .visor .parte { color:#742284; font-weight:700; font-size:15px; margin:0; display:flex; justify-content:space-between; gap:12px; } .visor .parte span { color:#74667a; font-weight:400; font-variant-numeric:tabular-nums; }
+  .visor h2 { font-size:23px; line-height:1.2; margin:3px 0 12px; text-wrap:balance; }
+  .visor .dice { font-size:18px; line-height:1.5; margin:14px 0 0; min-height:135px; }
+  .visor .marco > * { animation:v-entra .45s backwards; } @keyframes v-entra { from { opacity:0; transform:translateY(12px); } }
+  @media (prefers-reduced-motion:reduce) { .visor .marco > * { animation:none; } }
+  .visor .cara { width:84px; height:84px; border-radius:50%; background:#fff; align-self:center; object-fit:cover; }
+  .visor .b { max-width:88%; align-self:flex-start; border-radius:16px; padding:10px 13px; background:#fff; color:#2a1631; white-space:pre-line; overflow-wrap:anywhere; }
+  .visor .b.yo { align-self:flex-end; background:#d5f6c6; } .visor .b.otro { align-self:flex-end; background:#00cdbe; color:#06302d; }
+  .visor .fila { background:#fff; color:#2a1631; border-radius:14px; padding:12px 14px; display:flex; gap:12px; align-items:center; overflow-wrap:anywhere; }
+  .visor .fila b.n { flex:none; width:30px; height:30px; border-radius:50%; background:#742284; color:#fff; display:grid; place-items:center; font-size:16px; }
+  .visor .fila b.v { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; color:#742284; }
+  .visor .grande { color:#fff; text-align:center; font-size:19px; } .visor .grande b { display:block; font-size:54px; line-height:1.15; margin:6px 0; }
+  .visor .mando { position:sticky; bottom:var(--v-abajo, 0px); display:flex; gap:8px; padding:12px 0; background:var(--fondo, #f6f2f8); }
+  .visor .mando button { font:inherit; font-weight:700; border-radius:14px; border:1.5px solid #742284; background:#fff; color:#742284; padding:14px 0; flex:1; }
+  .visor .mando .central { flex:1.6; background:#742284; color:#fff; } .visor .mando button:disabled { opacity:.4; }
+  .visor .indice { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 0; } .visor .indice button { font:inherit; font-size:15px; border:1.5px solid #e4dae8; background:#fff; color:inherit; border-radius:99px; padding:10px 14px; }
+</style>
+<script>
+'use strict';
+// Cuenta una demo escena por escena (explicada.py): dibuja, lee en voz alta lo que dice debajo y pasa sola a la siguiente.
+function Visor(caja, demo, alTerminar){
+  demo = JSON.parse(JSON.stringify(demo).replace(/S\/ /g, 'S/\u00a0'));      // el monto no se parte en dos renglones
+  const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto !== undefined) e.textContent = texto; return e; };
+  const voz = window.speechSynthesis; let n = 0, anda = false, vista = false, turno = 0, espera = null;
+  const parte = el('p', 'parte'), nombre = el('b'), cuenta = el('span'), titulo = el('h2'), barra = el('div', 'barra'), marco = el('div', 'marco'), dice = el('p', 'dice'), mando = el('div', 'mando'), indice = el('div', 'indice');
+  const atras = el('button', '', 'Atrás'), central = el('button', 'central'), adelante = el('button', '', 'Siguiente');
+  parte.append(nombre, cuenta); mando.append(atras, central, adelante); barra.append(...demo.escenas.map(() => el('i')));
+  const partes = [...new Set(demo.escenas.map(e => e.parte))];
+  indice.append(...partes.map(p => { const b = el('button', '', p); b.onclick = () => ir(demo.escenas.findIndex(e => e.parte === p), anda); return b; }));
+  caja.classList.add('visor'); caja.replaceChildren(barra, parte, titulo, marco, dice, mando, el('p', 'nota', 'Ir directo a:'), indice);
+  function dibujar({tipo, datos}){
+    const fila = (...x) => { const f = el('div', 'fila'); f.append(...x); return f; };
+    const globos = () => datos.map(([de, t]) => el('div', 'b ' + de, t));
+    const que = {
+      llamada: () => { const c = el('img', 'cara'); c.src = '/vender/secretaria.png'; c.alt = ''; return datos[0][0] === 'ella' ? [c, ...globos()] : globos(); },
+      chat: globos,
+      pasos: () => datos.map((t, i) => fila(el('b', 'n', i + 1), t)),
+      lista: () => datos.map(t => fila(t)),
+      tabla: () => datos.map(([t, v]) => fila(t, el('b', 'v', v))),
+      cuenta: () => { const g = el('div', 'grande', datos[0]); g.append(el('b', '', datos[1]), datos[2]); return [g]; },
+    }[tipo]();
+    que.forEach((x, i) => { x.style.animationDelay = i * .5 + 's'; }); marco.replaceChildren(...que);
+  }
+  // «S/ 79,90» se oye «79 soles con 90».
+  const hablado = t => t.replace(/S\/\s(\d+),(\d\d)/g, '$1 soles con $2').replace(/S\/\s(\d+)/g, '$1 soles').replace(/[«»]/g, '');
+  const mujer = () => { const v = voz.getVoices().filter(x => /^es/i.test(x.lang)), h = /jorge|diego|juan|carlos|pablo|enrique|raul|male\b/i; return v.find(x => /es[-_](PE|MX|US|419|CO|AR|CL)/i.test(x.lang) && !h.test(x.name)) || v.find(x => !h.test(x.name)) || v[0]; };
+  function callar(){ turno++; clearTimeout(espera); if (voz) voz.cancel(); }
+  function leer(){ const yo = ++turno, texto = demo.escenas[n].di, leido = 1500 + texto.length * 62; let empezo = false;
+    const sigue = () => { if (yo !== turno) return; turno++; clearTimeout(espera); espera = setTimeout(() => n < demo.escenas.length - 1 ? ir(n + 1, true) : parar(true), 900); };
+    espera = setTimeout(() => { if (!empezo) sigue(); }, leido);        // sin voz en el celular, avanza al ritmo de lectura
+    const v = voz && mujer(); if (!v) return;
+    const u = new SpeechSynthesisUtterance(hablado(texto)); u.voice = v; u.lang = v.lang; u.rate = 1.05;
+    u.onstart = () => { if (yo !== turno) return; empezo = true; clearTimeout(espera); espera = setTimeout(sigue, leido * 2); };   // por si la voz se cuelga
+    u.onend = sigue; voz.speak(u); }
+  function parar(fin){ callar(); anda = false; vista = !!fin; pintarMando(); if (fin && alTerminar) alTerminar(); }
+  function pintarMando(){ central.textContent = anda ? 'Pausar' : vista ? 'Verla otra vez' : n ? 'Continuar' : demo.boton; atras.disabled = !n; adelante.disabled = n === demo.escenas.length - 1; }
+  function ir(i, tocar){ callar(); n = i; anda = tocar; vista = false; const e = demo.escenas[n]; nombre.textContent = e.parte; cuenta.textContent = `${n + 1} de ${demo.escenas.length}`; titulo.textContent = e.titulo; dice.textContent = e.di; dibujar(e.ve);
+    [...barra.children].forEach((x, k) => x.classList.toggle('ya', k <= n)); pintarMando(); if (tocar) leer(); if (caja.getBoundingClientRect().top < 0) caja.scrollIntoView(); }
+  atras.onclick = () => ir(n - 1, anda); adelante.onclick = () => ir(n + 1, anda);
+  central.onclick = () => { if (anda) parar(); else ir(vista ? 0 : n, true); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && anda) parar(); });
+  if (voz) voz.getVoices();
+  ir(0, false); return {parar};
+}
+</script>

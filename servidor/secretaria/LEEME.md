@@ -178,6 +178,11 @@ Reemplaza la prueba gratis de 15 minutos: primero paga su mes, después prueba 7
    (S/129,90 con el de S/79,90), con vendedor o sin él. Se cobra una sola vez: no al renovar, ni al cambiar de plan, ni a
    quien vuelve. No se devuelve. La devolución entra en `secretaria_pagos` con monto negativo. SQL: `014`.
 
+**Las dos demos que explican** (`explicada.py`, se dibujan con `visor.html`): se cuentan solas, con la voz del celular.
+La del vendedor está en `/vender`, pestaña «Aprender», y pide su clave porque habla de comisiones. La del suscriptor es
+`/app/demo`, sin clave: va en la bienvenida, en la app («Ver cómo funciona») y en la demo del vendedor. Los montos y los
+días salen de las constantes con que se cobra.
+
 **El paciente que escribe, con clientes reales** (`paciente_whatsapp.py`): el cliente manda «mi enlace de citas» y comparte
 ese enlace. El mensaje ya trae su código, porque todos comparten un solo WhatsApp y hay que saber a qué doctor le
 escriben. Usa su horario de citas; si no lo puso, pregunta la hora y se la consulta. Una hora antes sale un recordatorio

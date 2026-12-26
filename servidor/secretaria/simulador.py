@@ -34,6 +34,7 @@ from fastapi.responses import HTMLResponse
 
 from . import configuracion, legal, minutos
 from .api import crear_router
+from .api_app import crear_router as crear_app_cliente
 from .vendedor_app import crear_router as crear_vender
 from .emergencia import es_emergencia
 from app.almacen import normalizar
@@ -205,6 +206,7 @@ def crear_app() -> FastAPI:
     _proteger(app)
     app.include_router(crear_router(estado, lambda _t: None, lambda _r: None))
     app.include_router(crear_vender(estado))     # la página del vendedor: /vender
+    app.include_router(crear_app_cliente(estado))   # /app/demo y los documentos legales que abre esa página
     # Las llamadas internas del simulador (WhatsApp, órdenes por voz…) también pasan por la clave: llevan la suya.
     import os
     interna = os.getenv("SIMULADOR_CLAVE", "")

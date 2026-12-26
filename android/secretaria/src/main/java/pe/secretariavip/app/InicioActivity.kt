@@ -61,6 +61,7 @@ class InicioActivity : AppCompatActivity() {
         raiz.addView(Button(this).apply { text = "Mis celulares conectados"; setOnClickListener { verSesiones() } })
         raiz.addView(Button(this).apply { text = "Borrar mi cuenta"; setOnClickListener { confirmarBorrado() } })
         titulo("Legal")
+        raiz.addView(Button(this).apply { text = "Ver cómo funciona"; setOnClickListener { Legal.abrir(this@InicioActivity, "demo") } })
         Legal.DOCUMENTOS.forEach { (nombre, ruta) ->
             raiz.addView(Button(this).apply { text = nombre; setOnClickListener { Legal.abrir(this@InicioActivity, ruta) } })
         }
