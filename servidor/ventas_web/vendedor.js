@@ -41,6 +41,7 @@ let vigilar = 0;
 function ver(cual) {
   colgar();
   pararCelular();
+  pausarVideos();
   clearInterval(vigilar);
   for (const v of ["entrar", "demo1", "demo2", "planes", "vender", "ventas"]) $("v-" + v).hidden = v !== cual;
   $("menu").hidden = cual === "entrar";
@@ -69,6 +70,7 @@ async function refrescar() {
   $("p-asistida").textContent = `El primer pago es tu mes más ${soles(mio.asistida)} de activación asistida, una sola vez: te instalamos la app, la activamos contigo y la dejamos funcionando.`;
   pintarPaso();
   precios(mio);
+  ponerVideos(mio.videos);
   $("planes-demo").replaceChildren(...tarjetasDePlanes(mio, p => el("button", { "data-ir": "vender", "data-plan": p.clave }, `Quiero ${p.nombre}`)));
   sumar();
   $("planes").replaceChildren(...tarjetasDePlanes(mio, p => el("button", { "data-ir": "vender", "data-plan": p.clave }, `Quiero ${p.nombre}`)));

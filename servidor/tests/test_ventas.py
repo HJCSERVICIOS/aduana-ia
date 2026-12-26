@@ -408,6 +408,17 @@ def test_si_cancela_despues_de_la_prueba_se_pierde_solo_lo_no_cobrado(cli):
     assert debe(cli) == {"espera": 0, "ganada": 0, "pagada": 15}
 
 
+def test_los_videos_de_las_demos_aparecen_solo_si_estan(cli, tmp_path, monkeypatch):
+    monkeypatch.setattr(main.config, "descargas_dir", str(tmp_path))
+    assert cli.get("/demo/datos").json()["videos"] == [] and cli.get("/vendedor/video/2.mp4").status_code == 404
+    (tmp_path / "aduana-demo-2.mp4").write_bytes(b"0123456789")
+    (tmp_path / "otro.mp4").write_bytes(b"x")
+    assert cli.get("/demo/datos").json()["videos"] == [2]
+    r = cli.get("/vendedor/video/2.mp4", headers={"Range": "bytes=2-4"})      # el iPhone no reproduce sin esto
+    assert (r.status_code, r.content, r.headers["content-type"]) == (206, b"234", "video/mp4")
+    assert cli.get("/vendedor/video/3.mp4").status_code == 404
+
+
 def test_la_demo_del_cliente_es_publica_y_aprende_nombra_los_botones_de_la_app(cli):
     d = cli.get("/demo/datos").json()
     assert d["asistida"] == ACTIVACION_ASISTIDA and [p["clave"] for p in d["planes"]] == ["basico", "plus", "full"]

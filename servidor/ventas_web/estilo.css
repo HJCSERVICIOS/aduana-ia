@@ -94,3 +94,4 @@ details .pasos{margin-top:12px}.pared dd{color:var(--tinta)}
 .paso{gap:12px;scroll-margin-top:10px}.paso .barra{background:var(--linea);border-radius:3px;overflow:hidden}.paso h3{font-size:18px;color:var(--verde)}
 .di{font-size:19px;line-height:1.4;background:var(--papel);border-left:0;border-radius:12px;padding:12px 14px}
 .paso summary{font-size:16px}.paso details{padding:12px 14px}#guion{scroll-margin-top:10px}
+.video:empty{display:none}.video{display:grid;gap:12px}.video video{width:100%;max-width:360px;aspect-ratio:9/16;border-radius:18px;background:#0d1512;margin:0 auto;display:block}

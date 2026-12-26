@@ -76,6 +76,7 @@ const anotar = (c, numero, va) => vida.registro.unshift(`${new Date().toLocaleDa
 
 async function llega(c, solo) {
   colgar();
+  pausarVideos();
   const yo = solo ?? ++turnoCelular, sigo = () => yo === turnoCelular;
   vida.activo = true;
   const bloqueada = vida.bloqueados.includes(c.numero), va = bloqueada ? "BLOQUEADA" : c.va;
@@ -130,6 +131,7 @@ $("que-llame").append(...CASOS.map(c => el("button", { className: "segundo", onc
 } }, c.boton)));
 $("b-dia").onclick = async () => {
   colgar();
+  pausarVideos();
   const yo = ++turnoCelular;
   Object.assign(vida, { registro: [], sonaron: 0, entraron: 0, quedan: 10, regalo: true, activo: true });
   $("celu").scrollIntoView({ block: "center", behavior: "smooth" });

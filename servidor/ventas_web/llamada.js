@@ -126,6 +126,7 @@ function decir(quien, texto, otro = "Tú") {
 }
 function descolgar(titulo) {
   pararCelular();
+  pausarVideos();
   $("elegir").hidden = true; $("en-llamada").hidden = false;
   $("quien").textContent = titulo;
   $("charla").replaceChildren();
@@ -247,6 +248,18 @@ $("b-tu").onclick = async () => {
 
 
 // Precios en los textos: <b data-s="basico"> (al mes), "hoy-basico" (primer pago), "asistida", "nuevo", "renovacion".
+/** El video de cada demo: solo aparece si ya está en la central, y no gasta datos hasta que lo tocan. */
+function ponerVideos(hay = []) {
+  for (const caja of document.querySelectorAll("[data-video]")) {
+    const n = Number(caja.dataset.video);
+    if (caja.firstChild || !hay.includes(n)) continue;
+    const v = el("video", { src: `vendedor/video/${n}.mp4`, controls: true, preload: "none", playsInline: true, poster: `vendedor/video-${n}.jpg` });
+    v.setAttribute("aria-label", caja.dataset.titulo);
+    v.onplay = () => { colgar(); pararCelular(); };
+    caja.append(el("h2", {}, caja.dataset.titulo), v);
+  }
+}
+const pausarVideos = () => document.querySelectorAll("video").forEach(v => v.pause());
 function precios({ planes, asistida, comision_nuevo, comision_renovacion }) {
   const v = { asistida, nuevo: comision_nuevo, diez: comision_nuevo * 10, renovacion: comision_renovacion, "renovacion-diez": comision_renovacion * 10 };
   for (const p of planes) { v[p.clave] = p.precio; v["hoy-" + p.clave] = p.precio + asistida; }
