@@ -37,17 +37,24 @@ class Avisos:
 
 
 class Decisiones:
-    """Sala de Espera: guarda la respuesta del titular (Sí/No) por llamada."""
+    """Sala de Espera: guarda la respuesta del titular (Sí/No) por llamada, y de quién es cada llamada."""
 
     def __init__(self):
         self._esperas: dict[str, asyncio.Future] = {}
+        self._celulares: dict[str, str] = {}
 
-    def abrir(self, llamada_id: str) -> asyncio.Future:
+    def abrir(self, llamada_id: str, celular: str = "") -> asyncio.Future:
         fut = asyncio.get_running_loop().create_future()
         self._esperas[llamada_id] = fut
+        self._celulares[llamada_id] = celular
         return fut
 
+    def es_de(self, llamada_id: str, celular: str) -> bool:
+        """¿Ese celular es el del cliente que está esperando esta llamada?"""
+        return bool(celular) and self._celulares.get(llamada_id) == celular
+
     def resolver(self, llamada_id: str, decision: str) -> bool:
+        self._celulares.pop(llamada_id, None)
         fut = self._esperas.pop(llamada_id, None)
         if fut is None or fut.done():
             return False
@@ -55,6 +62,7 @@ class Decisiones:
         return True
 
     def cerrar(self, llamada_id: str):
+        self._celulares.pop(llamada_id, None)
         fut = self._esperas.pop(llamada_id, None)
         if fut and not fut.done():
             fut.cancel()

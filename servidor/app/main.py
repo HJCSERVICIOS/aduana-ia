@@ -29,7 +29,8 @@ from .avisos import Avisos, decisiones
 from .blindaje import Blindaje
 from .bromas import TEXTO_ACEPTACION, VERSION_TEXTO, contactos_llamando, mirar_contacto
 from .config import TOPE_MINUTOS_TROLEO, config
-from .correlacion import correlador
+from .clientes import clientes, crear_almacen_ajustes
+from .correlacion import Resultado, correlador
 from .emergencias import es_emergencia
 
 MAX_ELEMENTOS_LISTA = 500
@@ -129,6 +130,7 @@ class NumeroContacto(BaseModel):
 
 class Decision(BaseModel):
     decision: str  # "si" | "no"
+    celular: str = Field(max_length=30)  # quién tocó el botón en WhatsApp
 
 
 class EleccionPlan(BaseModel):
@@ -183,7 +185,7 @@ async def decision(llamada_id: str, cuerpo: Decision, x_token: str | None = Head
     d = cuerpo.decision.strip().lower()
     if d not in ("si", "no"):
         raise HTTPException(status_code=400, detail="decision debe ser 'si' o 'no'")
-    if not decisiones.resolver(llamada_id, d):
+    if not decisiones.es_de(llamada_id, normalizar(cuerpo.celular)) or not decisiones.resolver(llamada_id, d):
         raise HTTPException(status_code=404, detail="La llamada ya no está en espera")
     return {"ok": True}
 
@@ -251,7 +253,8 @@ async def quitar_broma(cuerpo: NumeroContacto, x_token: str | None = Header(defa
 
 
 @api.get("/saludo", response_class=PlainTextResponse)
-async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = ""):
+async def saludo(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = "",
+                 llamada: str = ""):
     """Qué suena al contestar: "alo" (abuelito) o "silencio" si el dueño del número tiene
     solo Secretaria VIP (ahí no debe oírse a los abuelitos; el portero escucha callado).
     negocio=secretaria: llamaron al número propio de Secretaria VIP: nunca suenan los abuelitos."""
@@ -260,8 +263,8 @@ async def saludo(req: Request, numero: str = "", diversion: str = "", history: s
         return "silencio"
     if estado.get("libreta") is None:
         return "alo"
-    sus = await correlador.resolver(normalizar(numero), diversion, history)
-    ficha = await estado["libreta"].ficha(sus.usuario_id or config.titular_id)
+    sus = await clientes.identificar(llamada, normalizar(numero), diversion, history)
+    ficha = await estado["libreta"].ficha(sus.usuario_id) if sus.usuario_id else None
     if ficha and ficha.tiene("secretaria") and not ficha.tiene("aduana"):
         return "silencio"
     return "alo"
@@ -278,19 +281,27 @@ async def _ficha_numero_secretaria(numero: str):
     return None
 
 
-async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str, negocio: str = ""):
+async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, history: str, negocio: str = "",
+                           llamada: str = ""):
     """Qué toca hacer con la llamada. Solo consulta: no descuenta ni avisa nada.
     negocio: "secretaria" si llamaron al número de Secretaria VIP (lo marca el dialplan)."""
-    sus = await correlador.resolver(numero, diversion, history)
-    usuario = sus.usuario_id or config.titular_id
+    if negocio == "secretaria":
+        sus = await correlador.de_llamada(llamada, numero, diversion, history)
+        usuario = sus.usuario_id or config.titular_id
+    else:
+        sus = await clientes.identificar(llamada, numero, diversion, history)
+        usuario = sus.usuario_id
+        if not usuario:
+            return DecisionPortero("colgar", "no se sabe de qué cliente es"), None, sus, None
+    ajustes = await clientes.ajustes(usuario)
     reportes = 0
     if estado["almacen"] is not None:
         reportes = (await estado["almacen"].reputacion(numero, usuario)).reportes_spam
     broma, es_contacto = await mirar_contacto(estado["almacen"], usuario, numero)
     d = decidir(
         numero, medicion,
-        emergencias=config.emergencias, lista_blanca=config.lista_blanca,
-        lista_negra=config.lista_negra, reportes_spam=reportes,
+        emergencias=config.emergencias, lista_blanca=ajustes["lista_blanca"],
+        lista_negra=ajustes["lista_negra"], reportes_spam=reportes,
         troleo=await planes.troleo(usuario), broma=broma, contacto=es_contacto,
     )
     # Secretaria VIP: si el dueño del número la tiene, la persona real va con ella.
@@ -305,33 +316,37 @@ async def _decidir_portero(numero: str, medicion: Medicion, diversion: str, hist
     if negocio == "secretaria" and not (ficha and ficha.tiene("secretaria")) and d.accion != "pasar":
         # Número de Secretaria VIP sin cliente detrás: no lo atiende Aduana (son dos negocios).
         d = DecisionPortero("colgar", "número de Secretaria VIP sin cliente reconocido")
+    if negocio == "secretaria" and d.accion == "pasar":
+        # /cliente/movil responde con quien quede anotado en la llamada: el profesional de esa ficha.
+        correlador.recordar(llamada, Resultado(ficha.cliente_id if ficha else usuario, sus.metodo))
     return d, ficha, sus, usuario
 
 
 @api.get("/aviso", response_class=PlainTextResponse)
-async def aviso(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = ""):
+async def aviso(req: Request, numero: str = "", diversion: str = "", history: str = "", negocio: str = "",
+                llamada: str = ""):
     """Con qué frase se avisa que la llamada se graba: "abuelos" si, al hablar quien llama,
     lo atenderían los abuelitos grabados; "general" en todas las demás."""
     _solo_local(req)
-    d, *_ = await _decidir_portero(normalizar(numero), Medicion(hablo=True), diversion, history, negocio)
+    d, *_ = await _decidir_portero(normalizar(numero), Medicion(hablo=True), diversion, history, negocio, llamada)
     return "abuelos" if d.accion == "grabado" else "general"
 
 
 @api.get("/portero", response_class=PlainTextResponse)
 async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
-                  diversion: str = "", history: str = "", negocio: str = ""):
+                  diversion: str = "", history: str = "", negocio: str = "", llamada: str = ""):
     """Lo llama el dialplan con CURL(). Responde una palabra: pasar|colgar|ia|grabado.
     negocio: "secretaria" si llamaron al número de Secretaria VIP; vacío = número de Aduana."""
     _solo_local(req)
     numero = normalizar(numero)
     if config.secretaria_ranuras and estado["libreta"] is not None and demos.de_celular(numero) \
-            and not (await correlador.resolver(numero, diversion, history)).usuario_id:
+            and not (await correlador.de_llamada(llamada, numero, diversion, history)).usuario_id:
         demo = demos.entra_llamada(numero, estado.get("avisos"))   # el cliente prueba la demo del vendedor
         if demo:
             logger.info(f"Portero {numero} → demostración de Secretaria VIP")
             return f"secretaria/{demo}"
     d, ficha, sus, usuario = await _decidir_portero(
-        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history, negocio)
+        numero, Medicion(hablo=bool(hablo), ms_hasta_frase=ms), diversion, history, negocio, llamada)
     if ficha and d.accion in ("directo", "buzon", "colgar"):
         # La secretaria registra sus propias llamadas; aquí van las que ella no atiende.
         accion = {"colgar": "spam"}.get(d.accion, d.accion)
@@ -346,8 +361,24 @@ async def portero(req: Request, numero: str = "", hablo: int = 0, ms: int = 0,
                                                                  "quien": d.motivo.removeprefix("pase directo: ")})
     if d.accion == "grabado" and await planes.tomar(usuario) == "colgar":
         d = replace(d, accion="colgar", motivo="spam conocido: sin troleadas en su plan")
-    logger.info(f"Portero {numero or 'oculto'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
+    (logger.info if usuario else logger.warning)(
+        f"Portero {numero or 'oculto'} para {usuario or '¿?'} → {d.accion} ({d.motivo}; suscriptor {sus.metodo})")
     return para_dialplan(d, ficha)
+
+
+@api.get("/cliente/movil", response_class=PlainTextResponse)
+async def movil_del_cliente(req: Request, llamada: str = ""):
+    """A qué celular se pasa ESTA llamada. Lo pide el dialplan justo antes de marcar.
+    "ninguno" = no se sabe de quién es: no se marca a nadie."""
+    _solo_local(req)
+    sus = correlador.recordada(llamada)
+    if not sus or not sus.usuario_id:
+        return "ninguno"
+    movil = clientes.movil(sus.usuario_id)
+    if not movil and estado["libreta"] is not None:   # profesional de Secretaria VIP (emergencias)
+        ficha = await estado["libreta"].ficha(sus.usuario_id)
+        movil = normalizar(ficha.movil) if ficha else ""
+    return movil or "ninguno"
 
 
 @api.get("/escena", response_class=PlainTextResponse)
@@ -359,14 +390,13 @@ async def escena(req: Request, tema: str = ""):
 
 @api.get("/ajustes")
 async def ver_ajustes(x_token: str | None = Header(default=None)):
-    _autorizar_app(x_token)
-    return {k: getattr(config, k) for k in Ajustes.model_fields} | {"personajes": list(PERSONAJES)}
+    return await clientes.ajustes(await _usuario(x_token)) | {"personajes": list(PERSONAJES)}
 
 
 @api.post("/ajustes")
 async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=None)):
-    """Los cambios valen desde la siguiente llamada."""
-    _autorizar_app(x_token)
+    """Los cambios valen desde la siguiente llamada, y solo para quien los hace."""
+    usuario = await _usuario(x_token)
     cambios = cuerpo.model_dump(exclude_none=True)
     if "personaje" in cambios and cambios["personaje"] not in PERSONAJES:
         raise HTTPException(status_code=400, detail=f"Personaje desconocido. Opciones: {list(PERSONAJES)}")
@@ -377,8 +407,14 @@ async def cambiar_ajustes(cuerpo: Ajustes, x_token: str | None = Header(default=
     for lista in ("lista_blanca", "lista_negra", "palabras_permitidas", "palabras_bloqueadas"):
         if lista in cambios and len(cambios[lista]) > MAX_ELEMENTOS_LISTA:
             raise HTTPException(status_code=400, detail=f"{lista}: máximo {MAX_ELEMENTOS_LISTA} elementos")
-    for k, v in cambios.items():
-        setattr(config, k, v)
+    for lista in ("lista_blanca", "lista_negra"):
+        if lista in cambios:
+            cambios[lista] = [n for n in map(normalizar, cambios[lista]) if n]
+    try:
+        await clientes.cambiar(usuario, cambios)
+    except httpx.HTTPError as e:
+        logger.error(f"No se guardaron los ajustes de {usuario}: {e}")
+        raise HTTPException(status_code=503, detail="No se pudieron guardar tus ajustes; intenta de nuevo")
     return {"ok": True, "cambios": cambios}
 
 
@@ -473,11 +509,13 @@ async def principal():
     estado["almacen"] = almacen
     planes.almacen = crear_almacen_planes(config.supabase_url, config.supabase_key, config.planes_guardado)
     ventas.almacen = crear_almacen_ventas(config.supabase_url, config.supabase_key, config.ventas_guardado)
+    clientes.almacen = crear_almacen_ajustes(config.supabase_url, config.supabase_key, config.ajustes_guardado)
     correlador.telefonos.update(await ventas.telefonos())
     # Con número y ranuras, la demo del vendedor ofrece llamar de verdad
     estado["demo_real"] = bool(config.secretaria_numero and config.secretaria_ranuras)
-    if config.telefono_titular:
-        correlador.telefonos[normalizar(config.telefono_titular)] = config.titular_id
+    for tel in (config.telefono_titular, config.movil_titular):
+        if tel:
+            correlador.telefonos[normalizar(tel)] = config.titular_id
     avisos = Avisos(config.n8n_webhook, config.n8n_clave)
     estado["avisos"] = avisos
     servidor = uvicorn.Server(uvicorn.Config(api, host=config.api_host, port=config.api_puerto, log_level="info",
