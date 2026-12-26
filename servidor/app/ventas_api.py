@@ -73,6 +73,12 @@ def soles(x: float) -> str:
     return f"S/ {x:.2f}".replace(".", ",")
 
 
+def los_planes() -> list[dict]:
+    return [{"clave": p.clave, "nombre": p.nombre, "precio": p.precio, "troleadas": p.troleadas,
+             "audios": p.audios_whatsapp, "elige": p.elige_numeros, "recomendado": p.recomendado}
+            for p in PLANES.values()]
+
+
 def pagina(nombre: str) -> FileResponse:
     return FileResponse(WEB / nombre, headers=SEGURIDAD)
 
@@ -106,6 +112,15 @@ def crear_router(estado: dict) -> APIRouter:
     async def pagina_vendedor():
         return pagina("vendedor.html")
 
+    @r.get("/demo")
+    async def pagina_cliente():
+        return pagina("cliente.html")
+
+    @r.get("/demo/datos")
+    async def precios():
+        """Lo único que la demo del cliente pide a la central: los precios de hoy."""
+        return {"planes": los_planes(), "asistida": ACTIVACION_ASISTIDA}
+
     @r.get("/panel")
     async def pagina_panel():
         return pagina("panel.html")
@@ -126,9 +141,7 @@ def crear_router(estado: dict) -> APIRouter:
     async def mias(x_sesion: str | None = Header(default=None)):
         v = await ventas.vendedor_de(x_sesion)
         return {"nombre": v["nombre"], "codigo": v["codigo"], "ventas": await ventas.lista(v["codigo"]),
-                "planes": [{"clave": p.clave, "nombre": p.nombre, "precio": p.precio, "troleadas": p.troleadas,
-                            "audios": p.audios_whatsapp, "elige": p.elige_numeros, "recomendado": p.recomendado}
-                           for p in PLANES.values()],
+                "planes": los_planes(),
                 "asistida": ACTIVACION_ASISTIDA, "comisiones": await ventas.comisiones(v["codigo"]),
                 "comision_nuevo": COMISION_NUEVO, "comision_renovacion": COMISION_RENOVACION,
                 "yape": {"numero": config.aduana_yape_numero, "titular": config.aduana_yape_titular},

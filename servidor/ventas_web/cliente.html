@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Aduana IA: así funciona</title>
+<meta name="description" content="Escucha a los abuelitos contestar llamadas molestas y mira cómo funciona Aduana IA.">
+<link rel="stylesheet" href="vendedor/estilo.css">
+</head>
+<body>
+<main class="sin-menu">
+    <div id="elegir">
+      <img src="vendedor/abuelitos.jpg" alt="Don Teófilo al teléfono, junto a Doña Vieja, en el sillón de su sala" width="720" height="400">
+      <section class="pared">
+        <h1>Que contesten los abuelitos</h1>
+        <p>Aduana IA atiende las llamadas molestas por ti. Toca una y escucha.</p>
+        <div class="llamadas" id="llamadas"></div>
+        <p class="nota">Llamadas de ejemplo, actuadas. En las de verdad, antes se avisa que la llamada se graba.</p>
+      </section>
+      <section class="oscuro">
+        <h2>Ahora llama tú</h2>
+        <p>Haz de cobrador o de vendedor y háblales a los abuelitos: ellos esperan su turno y te contestan.</p>
+        <button id="b-tu">Llamar a los abuelitos</button>
+        <p class="nota">Usa el micrófono solo para saber cuándo hablas. No se graba ni se envía nada.</p>
+      </section>
+      <section>
+        <h2>¿Quién llama?</h2>
+        <div id="quien-llama"></div>
+        <a class="boton" href="#como">Ver cómo funciona</a>
+      </section>
+      <section class="pared" id="como">
+        <h2>Cómo funciona</h2>
+        <ol class="pasos">
+          <li><b>La app mira quién llama</b> antes de que suene tu teléfono. Trabaja sola, aunque esté cerrada.</li>
+          <li><b>Tus contactos y las emergencias suenan</b> como siempre.</li>
+          <li><b>Al desconocido lo atiende Aduana.</b> Le pregunta quién es y qué quiere. Si es algo tuyo te pasa la llamada, y si hay duda toma el mensaje.</li>
+          <li><b>Al que molesta lo atienden los abuelitos</b> o se le corta. Tú sigues en lo tuyo.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>Qué tienes en la app</h2>
+        <dl>
+          <div><dt>Tus troleadas</dt><dd>Ves cuántas te quedan este mes. Cuando se acaban, contestan los abuelitos grabados.</dd></div>
+          <div><dt>Tus bloqueados</dt><dd>Escribes los números que quieres cortar siempre.</dd></div>
+          <div><dt>Tu registro</dt><dd>Revisas qué hizo la app con cada llamada.</dd></div>
+          <div><dt>Tu salida</dt><dd>Un botón para desafiliarte, sin llamar a nadie.</dd></div>
+        </dl>
+      </section>
+      <section class="pared">
+        <h2>Cómo empiezas</h2>
+        <ol class="pasos">
+          <li>Eliges tu plan y pagas por Yape.</li>
+          <li>Te llega un código por WhatsApp. Es personal: no se lo dictes a nadie.</li>
+          <li>Tu vendedor te instala la app, la activa contigo y la dejan probada.</li>
+          <li>La pruebas 7 días. Si no te gusta, te desafilias y te devolvemos tu mes; la activación asistida no se devuelve.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>Cuánto cuesta</h2>
+        <p>Tu primer pago es tu mes más <b data-s="asistida"></b> de activación asistida, una sola vez: tu vendedor te instala la app y la deja funcionando contigo.</p>
+        <p class="regalo">De regalo, una troleada gratis cada día durante tus 7 días de prueba, además de las de tu plan.</p>
+        <p class="error" id="sin-precios" role="alert"></p>
+        <div id="planes" style="display:grid;gap:14px"></div>
+        <p class="nota">Precios al mes, con IGV. Por ahora, solo para Android.</p>
+      </section>
+      <section class="pared">
+        <h2>Lo que más preguntan</h2>
+        <dl>
+          <div><dt>¿Me voy a perder algo importante?</dt><dd>Tus contactos y las emergencias siempre suenan. A un desconocido Aduana le pregunta qué quiere y, ante la duda, toma el mensaje.</dd></div>
+          <div><dt>¿Se graban las llamadas?</dt><dd>Sí, las que atiende la central. Antes se le avisa a quien llama. Lee la <a href="/privacidad">Política de Privacidad</a>.</dd></div>
+          <div><dt>¿Me quita las deudas?</dt><dd>No. Tus deudas siguen igual; solo dejas de contestar esas llamadas.</dd></div>
+        </dl>
+        <p>¿Te gustó? Pídele a tu vendedor que te la active. Antes de pagar, lee los <a href="/terminos">Términos y Condiciones</a>.</p>
+      </section>
+    </div>
+    <section id="en-llamada" class="pared" hidden>
+      <div class="telefono">
+        <header><b id="quien"></b><time id="reloj">0:00</time></header>
+        <img src="vendedor/abuelitos.jpg" alt="" width="720" height="400">
+        <div class="charla" id="charla" aria-live="polite"></div>
+        <div class="barra"><i id="avance"></i></div>
+        <footer>
+          <div class="cuentas">
+            <div><strong id="perdio">0:00</strong><span>perdió quien llama</span></div>
+            <div><strong>0:00</strong><span>perdiste tú</span></div>
+          </div>
+          <div id="turno" hidden>
+            <p id="turno-texto"></p>
+            <div class="nivel" id="nivel"><i></i></div>
+          </div>
+          <button id="b-ya" hidden>Ya terminé de hablar</button>
+          <div class="fila"><button id="b-pausa" class="segundo">Pausar</button><button id="b-colgar">Colgar</button></div>
+        </footer>
+      </div>
+    </section>
+</main>
+<script src="vendedor/llamada.js"></script>
+<script src="vendedor/cliente.js"></script>
+</body>
+</html>

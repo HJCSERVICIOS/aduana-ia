@@ -13,13 +13,86 @@
     <img src="vendedor/abuelitos.jpg" alt="Don Teófilo al teléfono, junto a Doña Vieja, en el sillón de su sala" width="720" height="400">
     <section>
       <h1>Aduana IA</h1>
-      <p>Entra con tu clave de vendedor para mostrar la demo.</p>
+      <p>Entra con tu clave de vendedor para aprender a venderla y mostrar la demo.</p>
       <form id="f-entrar">
         <label>Tu código <input id="codigo" autocomplete="username" autocapitalize="characters" required></label>
         <label>Tu clave <input id="clave" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p>
         <button>Entrar</button>
       </form>
+    </section>
+  </div>
+
+  <div id="v-aprende" hidden>
+    <section class="pared">
+      <h1>Aprende a vender Aduana</h1>
+      <p>Esto es solo para ti. Son ocho temas cortos y cinco preguntas para practicar.</p>
+    </section>
+    <section id="temas">
+      <details id="v1"><summary>1. Qué es y cómo funciona</summary>
+        <p>Aduana contesta las llamadas molestas para que el cliente no las escuche. A cobradores y vendedores los atienden dos abuelitos, Don Teófilo y Doña Vieja, que los marean hasta que cuelgan.</p>
+        <ol class="pasos"><li>La app, en su celular, mira quién llama antes de que suene.</li>
+          <li>Si es un contacto o una emergencia, suena normal.</li>
+          <li>Si es un desconocido, la llamada se desvía a la central de Aduana.</li>
+          <li>La central pregunta quién es. Le pasa la llamada, toma el mensaje, corta o llama a los abuelitos.</li></ol>
+      </details>
+      <details id="v2"><summary>2. Qué trae la aplicación</summary>
+        <ul class="pasos"><li><b>Filtro de llamadas:</b> trabaja solo, con la app cerrada.</li>
+          <li><b>Troleadas en vivo:</b> las que trae su plan cada mes. Cuando se acaban, contestan los abuelitos grabados.</li>
+          <li><b>Números bloqueados:</b> los que él escriba se cortan siempre.</li>
+          <li><b>Mi plan:</b> cuántas troleadas le quedan y hasta cuándo pagó.</li>
+          <li><b>Bromas a sus contactos:</b> solo en Full, y aceptando antes la responsabilidad.</li>
+          <li><b>Desafiliarme:</b> un botón, sin llamar a nadie.</li></ul>
+      </details>
+      <details id="v3"><summary>3. Qué gana el cliente</summary>
+        <ul class="pasos"><li><b>Tranquilidad:</b> deja de contestar números que no conoce.</li>
+          <li><b>Tiempo:</b> el que lo pierde es quien llama a molestar.</li>
+          <li><b>Lo importante sí llega:</b> familia y emergencias suenan siempre.</li>
+          <li><b>Se ríe:</b> es lo que va a contarle a sus amigos.</li></ul>
+        <p>Le sirve más a quien recibe varias llamadas al día: personas con negocio, con préstamos o tarjetas, y adultos mayores a los que intentan estafar.</p>
+      </details>
+      <details id="v4"><summary>4. Cómo venderla en 3 minutos</summary>
+        <h3>El gancho</h3><p>«¿Cuántas veces al día le llaman para cobrarle o venderle algo? Mire quién les va a contestar ahora.»</p>
+        <h3>La demo</h3><p>En «Demo», ponle una llamada de ejemplo. Después pásale el teléfono en «Ahora llama tú» y que haga de cobrador. Deja que se ría, no hables encima.</p>
+        <h3>El cierre</h3><p>«Cuesta <b data-s="basico"></b> al mes. Hoy paga <b data-s="hoy-basico"></b>: su primer mes más <b data-s="asistida"></b> de activación asistida, una sola vez. La prueba 7 días y cada día le regalamos una troleada, aparte de las de su plan. Si no le gusta, le devolvemos su mes; la activación asistida no se devuelve. ¿Se la activo ahora?»</p>
+      </details>
+      <details id="v5"><summary>5. Qué responder si duda</summary>
+        <h3>«¿Y si me pierdo una llamada importante?»</h3><p>«Sus contactos suenan siempre. Al que no conoce, Aduana le pregunta qué quiere y, si es algo suyo, se lo pasa.»</p>
+        <h3>«Yo mismo bloqueo los números»</h3><p>«Bloquea uno y mañana llaman de otro. Aduana atiende también al número nuevo.»</p>
+        <h3>«Está caro»</h3><p>«El Básico sale menos de un sol al día.»</p>
+        <h3>«¿Me quita la deuda?»</h3><p>«No. Las deudas siguen igual; solo deja de contestar esas llamadas.»</p>
+        <h3>Lo que no debes prometer</h3><p>Que nunca más va a entrar una llamada molesta, ni que sirve en iPhone: por ahora es solo para Android. El desvío depende de su operador, así que pruébalo con él antes de irte.</p>
+      </details>
+      <details id="v6"><summary>6. Registrar, cobrar y activar</summary>
+        <ol class="pasos"><li>En «Vender», escribe su nombre, su celular y su plan. Que lea y acepte los términos.</li>
+          <li>Que yapee el monto exacto. Escribe los 3 números de seguridad que le salen en Yape.</li>
+          <li>Cuando el pago llega a la cuenta de Aduana, el código le llega a su WhatsApp. Tú no lo ves.</li>
+          <li>Instala la app, toca «Activar con mi código» y que él escriba su código.</li>
+          <li>Marca la casilla legal, toca «Hacer de Aduana mi filtro de llamadas» y «Permitir leer mis contactos».</li>
+          <li>Toca «Activar desvío si rechazo» y presiona llamar.</li>
+          <li>Llámalo desde un número que no tenga guardado. No debe sonarle.</li></ol>
+        <p>Eso es la activación asistida: no te vayas antes de terminarla. Nunca cobres en efectivo ni a tu propio Yape.</p>
+      </details>
+      <details id="v7"><summary>7. Cuánto ganas y cuándo cobras</summary>
+        <ul class="pasos"><li><b data-s="nuevo"></b> por cada cliente nuevo.</li><li><b data-s="renovacion"></b> cada mes que ese cliente renueva, aunque la renovación la registre otro.</li></ul>
+        <h3>Cuándo la ganas</h3><p>La del cliente nuevo, cuando pasan sus 7 días de prueba. Si activa un lunes, la ganas el lunes siguiente. Si se desafilia antes, no hay comisión. La de renovación, apenas paga.</p>
+        <h3>Dónde la ves</h3><p>En «Mis ventas». «En espera» son los que siguen en prueba, «Aduana te debe» es lo que ya ganaste y «Ya cobraste» lo que te pagaron.</p>
+        <h3>Un ejemplo</h3><p>Con 10 clientes nuevos que se quedan ganas <b data-s="diez"></b>. Y cada mes que los 10 renueven, <b data-s="renovacion-diez"></b> más.</p>
+      </details>
+      <details id="v8"><summary>8. Después de la venta</summary>
+        <ul class="pasos"><li>Escríbele al tercer día y pregúntale cómo le va. Si algo quedó mal activado, ahí lo salvas.</li>
+          <li>Mándale la demo del cliente para que se la muestre a su familia.</li>
+          <li>Si perdió su código o cambió de teléfono, avísale a Aduana para que le den otro.</li>
+          <li>Pídele el nombre de dos amigos que también reciban esas llamadas.</li></ul>
+      </details>
+    </section>
+    <section class="pared"><h2>Practica</h2><div id="examen" style="display:grid;gap:12px"></div></section>
+    <section>
+      <h2>La demo para tu cliente</h2>
+      <p>Es una página para él, sin clave: escucha a los abuelitos, ve cómo funciona y cuánto cuesta.</p>
+      <a class="boton" href="demo" target="_blank" rel="noopener">Abrir la demo del cliente</a>
+      <button class="segundo" id="b-enlace">Copiar el enlace para enviárselo</button>
+      <p class="nota" id="enlace" aria-live="polite"></p>
     </section>
   </div>
 
@@ -39,12 +112,8 @@
         <p class="nota">Usa el micrófono solo para saber cuándo habla. No se graba ni se envía nada.</p>
       </section>
       <section>
-        <h2>Qué pasa con cada llamada</h2>
-        <dl>
-          <div><dt>Tus contactos</dt><dd>Suenan normal, como siempre.</dd></div>
-          <div><dt>Emergencias</dt><dd>Policía, bomberos y SAMU siempre suenan.</dd></div>
-          <div><dt>Cobradores, ventas y encuestas</dt><dd>No te suenan. Aduana les corta o les pasa a los abuelitos, según las troleadas de tu plan.</dd></div>
-        </dl>
+        <h2>¿Quién llama?</h2>
+        <div id="quien-llama"></div>
         <button data-ir="planes">Ver planes</button>
       </section>
     </div>
@@ -105,20 +174,15 @@
       <h1>Mis ventas</h1>
       <p id="soy" class="nota"></p>
       <div id="gano" class="venta"></div>
-      <details><summary>Guion de 3 minutos, solo para ti</summary>
-        <h2>El gancho</h2><p>«¿Cuántas veces al día le llaman para cobrarle o venderle algo? Mire quién les va a contestar ahora.»</p>
-        <h2>La demo</h2><p>Ponle una llamada de ejemplo. Después pásale el teléfono en «Ahora llama tú» y que haga de cobrador.</p>
-        <h2>El cierre</h2><p id="g-cierre"></p>
-        <h2>La activación asistida</h2><p>Toca «Vender», registra sus datos y que yapee. Cuando le llegue el código, instala la app con él, actívala y deja listos el filtro y los desvíos. No te vayas antes: eso es lo que está pagando.</p>
-      </details>
       <div id="ventas" style="display:grid;gap:12px"></div>
       <button id="b-salir" class="segundo">Salir</button>
     </section>
   </div>
 </main>
 <nav id="menu" aria-label="Secciones" hidden>
-  <button data-ir="demo">Demo</button><button data-ir="planes">Planes</button><button data-ir="vender">Vender</button><button data-ir="ventas">Mis ventas</button>
+  <button data-ir="aprende">Aprende</button><button data-ir="demo">Demo</button><button data-ir="planes">Planes</button><button data-ir="vender">Vender</button><button data-ir="ventas">Mis ventas</button>
 </nav>
+<script src="vendedor/llamada.js"></script>
 <script src="vendedor/vendedor.js"></script>
 </body>
 </html>

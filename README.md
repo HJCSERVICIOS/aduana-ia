@@ -111,7 +111,8 @@ Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cl
             └─ se desafilia después → sigue hasta que vence y no se renueva
 ```
 
-- **Páginas:** `/vendedor` (código + clave de cada vendedor) y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
+- **Dos demos:** `/vendedor` → «Aprende» le enseña al vendedor cómo funciona, cómo venderla y cuándo cobra; `/demo` es para el cliente, sin clave, con las llamadas de ejemplo y cómo funciona, sin cursos (así lo pidió Héctor). Comparten `ventas_web/llamada.js`. Si cambia un botón de la app, corregirlo también en «Aprende».
+- **Páginas:** `/vendedor` (código + clave de cada vendedor), `/demo` y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
 - **Activación asistida** (`ACTIVACION_ASISTIDA` en `app/ventas.py`, S/ 20): se suma al primer mes de cualquier plan en un solo Yape y se paga una vez por persona. En los 7 días se devuelve el mes, no la activación asistida. Nunca se le llama «descarga» ni «inscripción».
 - **Una troleada gratis por día** en los 7 días de prueba, además de las del plan (`regalar` en `app/planes.py`): se gasta antes que las del plan y no se acumula.
 - **Comisión del vendedor** (`COMISION_NUEVO` y `COMISION_RENOVACION` en `app/ventas.py`): S/ 15 por cliente nuevo, que se gana cuando pasan los 7 días sin desafiliarse, y S/ 1 por cada renovación, siempre para quien trajo al cliente. El vendedor las ve en «Mis ventas»; Héctor las paga a mano y las marca en `/panel`.

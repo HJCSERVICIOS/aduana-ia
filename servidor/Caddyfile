@@ -18,7 +18,7 @@
 {$DOMINIO_API} {
 	import comun
 	# Solo las rutas que usan la app y n8n.
-	@api path /salud /decision/* /ajustes /rechazo /contacto /bromas/aceptar /bromas/quitar /plan /plan/desafiliar /activar /vendedor /vendedor/* /panel /ventas /ventas/*
+	@api path /salud /decision/* /ajustes /rechazo /contacto /bromas/aceptar /bromas/quitar /plan /plan/desafiliar /activar /demo /demo/* /vendedor /vendedor/* /panel /ventas /ventas/*
 	# Revisión humana (escuchar y aprobar audios): servicio post-llamada
 	handle /revision/* {
 		reverse_proxy 127.0.0.1:8090

@@ -256,10 +256,10 @@ def test_el_token_del_cliente_no_abre_lo_demas(cli):
 
 
 def test_paginas_y_audios(cli):
-    for ruta in ("/vendedor", "/panel"):
+    for ruta in ("/vendedor", "/panel", "/demo"):
         r = cli.get(ruta)
         assert r.status_code == 200 and "script-src 'self'" in r.headers["content-security-policy"]
-    js = cli.get("/vendedor/vendedor.js").text
+    js = cli.get("/vendedor/llamada.js").text
     archivos = set(re.findall(r'archivo: "([\w-]+)"', js)) | set(re.findall(r'\["((?:[pfj]\d\d[ab]?|risa-final))",', js))
     assert len(archivos) == 3 + 3 + 6 + 8 + 1
     for a in archivos:
@@ -344,13 +344,13 @@ def test_una_venta_vencida_no_deja_cobrarla_dos_veces(cli):
 
 def test_se_llama_activacion_asistida_en_todas_partes(cli):
     raiz = Path(__file__).resolve().parents[2]
-    textos = [cli.get("/vendedor").text, cli.get("/vendedor/vendedor.js").text, cli.get("/terminos").text,
+    textos = [cli.get("/vendedor").text, cli.get("/vendedor/vendedor.js").text, cli.get("/demo").text, cli.get("/terminos").text,
               (raiz / "android/app/src/main/res/values/strings.xml").read_text("utf-8")]
     for t in textos:
         assert "activación asistida" in t.lower() and "inscripción" not in t.lower()
         assert not re.search(r"descarga(?!r versión en PDF)", t, re.I)
-    assert f"S/ {ACTIVACION_ASISTIDA:.2f}" in textos[2]
-    assert f"S/ {ACTIVACION_ASISTIDA:.2f}".replace(".", ",") in textos[3]
+    assert f"S/ {ACTIVACION_ASISTIDA:.2f}" in textos[3]
+    assert f"S/ {ACTIVACION_ASISTIDA:.2f}".replace(".", ",") in textos[4]
 
 
 def debe(c, codigo="MARIA01"):
@@ -395,3 +395,14 @@ def test_si_se_desafilia_en_los_7_dias_no_hay_comision(cli):
     assert debe(cli) == {"espera": 0, "ganada": 0, "pagada": 0}
     activar(cli, pagar(cli, vender(cli, s), "OP-000003", 29.90).json()["codigo"])   # vuelve y ya no hay devolución
     assert debe(cli)["ganada"] == 15
+
+
+def test_la_demo_del_cliente_es_publica_y_aprende_nombra_los_botones_de_la_app(cli):
+    d = cli.get("/demo/datos").json()
+    assert d["asistida"] == ACTIVACION_ASISTIDA and [p["clave"] for p in d["planes"]] == ["basico", "plus", "full"]
+    res = Path(__file__).resolve().parents[2] / "android/app/src/main/res/layout"
+    app = "".join((res / f"activity_{n}.xml").read_text("utf-8") for n in ("main", "activar", "planes"))
+    botones = [b for b in re.findall("«([^»]+)»", cli.get("/vendedor").text)
+               if b.startswith(("Activar", "Hacer", "Permitir"))]
+    assert len(botones) == 4 and all(b in app for b in botones), botones
+    assert "comisi" not in cli.get("/demo").text.lower()      # eso es solo del vendedor
