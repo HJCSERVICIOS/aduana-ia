@@ -62,7 +62,7 @@ async function refrescar() {
   const c = mio.comisiones;
   $("gano").replaceChildren(el("h2", {}, `Aduana te debe ${soles(c.ganada)}`),
     el("p", {}, `En espera: ${soles(c.espera)}. Ya cobraste: ${soles(c.pagada)}.`),
-    el("p", { className: "nota" }, `Ganas ${soles(mio.comision_nuevo)} por cada cliente nuevo que pasa sus 7 días de prueba y ${soles(mio.comision_renovacion)} cada vez que renueva.`));
+    el("p", { className: "nota" }, `Ganas ${soles(mio.comision_nuevo)} por cada cliente nuevo que pasa sus 7 días de prueba y ${soles(mio.comision_renovacion)} cada vez que renueva. Se paga el 15 y el 30 de cada mes, si el cliente no canceló.`));
   const elegido = $("plan").value;
   $("plan").replaceChildren(...mio.planes.map(p => el("option", { value: p.clave }, `${p.nombre} · ${soles(p.precio)} al mes`)));
   $("plan").value = elegido || (mio.planes.find(p => p.recomendado) || mio.planes[0]).clave;
@@ -90,10 +90,17 @@ function detalle(v) {
   const prueba = v.garantia_hasta && new Date(v.garantia_hasta) > new Date();
   return (prueba ? `En prueba hasta el ${dia(v.garantia_hasta)}. ` : "") + `Pagado hasta el ${dia(v.vence)}` + (v.renueva ? "." : ", y no va a renovar.");
 }
+/** Aduana paga el 15 y el 30 de cada mes (en febrero, el último día): la primera de esas fechas desde `desde`. */
+function diaDePago(desde) {
+  const [a, m, d] = new Date(Math.max(new Date(desde || 0), Date.now())).toLocaleDateString("en-CA", { timeZone: "America/Lima" }).split("-").map(Number);
+  const ultimo = Math.min(30, new Date(Date.UTC(a, m, 0)).getUTCDate());
+  const [mes, pago] = d <= 15 ? [m, 15] : d <= ultimo ? [m, ultimo] : [m + 1, 15];
+  return dia(new Date(Date.UTC(a, mes - 1, pago, 12)).toISOString());
+}
 function comision(v) {
   if (!v.comision_estado) return "";
-  const cuando = v.comision_estado === "pagada" ? "ya pagada" : v.comision_estado === "ganada" ? "ganada, por cobrar"
-    : v.comision_desde ? `la ganas el ${dia(v.comision_desde)} si no se desafilia` : "la ganas cuando active y pase sus 7 días";
+  const cuando = v.comision_estado === "pagada" ? "ya pagada" : v.comision_estado === "ganada" ? `ganada, la cobras el ${diaDePago(v.comision_desde)}`
+    : v.comision_desde ? `la ganas el ${dia(v.comision_desde)} y la cobras el ${diaDePago(v.comision_desde)}, si no se desafilia` : "la ganas cuando active y pase sus 7 días";
   return el("p", {}, `Tu comisión: ${soles(v.comision)}, ${cuando}.`);
 }
 function tarjeta(v) {
@@ -207,6 +214,8 @@ const PREGUNTAS = [
     "Díselo antes de que pague, no después. Así no hay reclamos."],
   ["¿Cuándo ganas tu comisión por un cliente nuevo?", ["Apenas paga", "Cuando pasan 7 días desde que activó y no se desafilió", "A fin de mes"], 1,
     "Por eso te conviene que quede bien activado antes de irte."],
+  ["¿Qué días te paga Aduana?", ["Cada lunes", "El 15 y el 30 de cada mes", "El mismo día de la venta"], 1,
+    "Cobras por los clientes que pagaron y no han cancelado su suscripción."],
   ["¿Quién ve el código de activación?", ["El cliente, en su WhatsApp", "Tú, en «Mis ventas»", "Los dos"], 0,
     "Es personal. Que lo escriba el cliente en su app."]];
 // ---------- demo 1: el guion ----------

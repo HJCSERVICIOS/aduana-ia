@@ -477,6 +477,10 @@ class Ventas:
                 for v in activas:
                     await self.almacen.guardar("ventas", v | {"estado": "devolucion", "cerrada_en": ahora.isoformat()})
                 cuenta["garantia_hasta"] = None   # si vuelve a pagar, ya no tiene otra prueba
+            else:   # al vendedor solo se le paga por quien no canceló: pierde lo que aún no cobró
+                for v in await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="activa"):
+                    if v.get("comision") and not v.get("comision_pago"):
+                        await self.almacen.guardar("ventas", v | {"comision": 0.0})
             cuenta["renueva"] = False
             await self.almacen.guardar("cuentas", cuenta)
         return cuenta
@@ -521,7 +525,7 @@ class Ventas:
         return suma
 
     async def pagar_comision(self, vendedor: str, operacion: str, monto: float, ahora: datetime | None = None) -> dict:
-        """Héctor ya le pagó al vendedor todo lo ganado hasta ahora."""
+        """Héctor ya le pagó al vendedor todo lo ganado hasta ahora. Paga el 15 y el 30 de cada mes."""
         ahora = ahora or datetime.now(LIMA)
         operacion = operacion.strip()
         if len(operacion) < 6:

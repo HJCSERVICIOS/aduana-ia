@@ -397,6 +397,17 @@ def test_si_se_desafilia_en_los_7_dias_no_hay_comision(cli):
     assert debe(cli)["ganada"] == 15
 
 
+def test_si_cancela_despues_de_la_prueba_se_pierde_solo_lo_no_cobrado(cli):
+    s = sesion(cli)
+    t = {"X-Token": activar(cli, pagar(cli, vender(cli, s)).json()["codigo"]).json()["token"]}
+    pasan(8)
+    assert cli.post("/ventas/vendedores/MARIA01/comision", headers=LLAVE, json={"operacion": "PAGO-001", "monto": 15}).status_code == 200
+    pagar(cli, vender(cli, s), "OP-000002", 29.90)
+    assert debe(cli) == {"espera": 0, "ganada": 1, "pagada": 15}
+    assert cli.post("/plan/desafiliar", headers=t).status_code == 200
+    assert debe(cli) == {"espera": 0, "ganada": 0, "pagada": 15}
+
+
 def test_la_demo_del_cliente_es_publica_y_aprende_nombra_los_botones_de_la_app(cli):
     d = cli.get("/demo/datos").json()
     assert d["asistida"] == ACTIVACION_ASISTIDA and [p["clave"] for p in d["planes"]] == ["basico", "plus", "full"]

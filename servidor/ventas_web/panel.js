@@ -55,7 +55,7 @@ async function pintar() {
   $("ventas").replaceChildren(...(d.ventas.length ? [...d.ventas].sort((a, b) => PRIMERO.indexOf(a.estado) - PRIMERO.indexOf(b.estado)).map(venta) : [el("p", {}, "Todavía no hay ventas.")]));
   $("vendedores").replaceChildren(...d.vendedores.map(v => el("article", { className: "venta" },
     el("header", {}, el("h3", {}, v.nombre), el("span", { className: "estado" }, v.activo ? "Activo" : "Apagado")), el("p", {}, `${v.codigo} · ${v.celular || "sin celular"}`),
-    el("p", {}, `Le debes ${soles(v.comisiones.ganada)} de comisión. En espera ${soles(v.comisiones.espera)}, pagado ${soles(v.comisiones.pagada)}.`),
+    el("p", {}, `Le debes ${soles(v.comisiones.ganada)} de comisión. En espera ${soles(v.comisiones.espera)}, pagado ${soles(v.comisiones.pagada)}. Se paga el 15 y el 30.`),
     v.comisiones.ganada ? pide("N.º de operación del pago al vendedor", `Ya le pagué ${soles(v.comisiones.ganada)}`, x => hacer(`ventas/vendedores/${v.codigo}/comision`, { operacion: x, monto: v.comisiones.ganada })) : "",
     el("button", { className: "segundo", onclick: () => hacer("ventas/vendedores", { codigo: v.codigo, nombre: v.nombre, celular: v.celular, activo: !v.activo }) }, v.activo ? "Apagar su acceso" : "Volver a encender"))));
 }
