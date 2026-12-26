@@ -38,6 +38,7 @@ def cli(monkeypatch):
     ventas.intentos.fallos.clear()
     monkeypatch.setitem(main.estado, "avisos", Avisos())
     monkeypatch.setattr(main.correlador, "telefonos", {})
+    monkeypatch.setattr(main.correlador, "_avisos", [])
     c = TestClient(main.api)
     r = c.post("/ventas/vendedores", headers=LLAVE, json={"codigo": "maria01", "nombre": "María", "clave": "secreta1"})
     assert r.json()["codigo"] == "MARIA01" and "clave" not in r.json()
@@ -249,8 +250,7 @@ def test_el_token_del_cliente_no_abre_lo_demas(cli):
     t = {"X-Token": activar(cli, pagar(cli, vender(cli, sesion(cli))).json()["codigo"]).json()["token"]}
     assert cli.post("/rechazo", headers=t, json={"numero": "999111222"}).status_code == 200
     assert main.correlador.resolver_ya("999111222").usuario_id == "cli-" + CEL
-    assert cli.get("/ajustes", headers=t).status_code == 401
-    assert cli.post("/ajustes", headers=t, json={}).status_code == 401
+    assert cli.post("/decision/x", headers=t, json={"decision": "si", "celular": CEL}).status_code == 401
     assert cli.get("/plan", headers={"X-Token": "token-central"}).status_code == 200
     assert cli.post("/plan/desafiliar", headers={"X-Token": "token-central"}).status_code == 401
 

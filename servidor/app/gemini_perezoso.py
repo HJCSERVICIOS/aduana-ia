@@ -19,6 +19,14 @@ class GeminiPerezoso(GeminiLiveLLMService):
         # Igual que el original pero SIN conectar todavía.
         await super(GeminiLiveLLMService, self).setup(setup)
 
+    def poner_libreto(self, voz: str, instrucciones: str):
+        """Voz y libreto del cliente de esta llamada. Solo antes de conectar().
+
+        Además de la configuración, pipecat guarda una copia del libreto con la que arma el primer
+        mensaje: si no se cambia también, la IA saludaría en nombre del titular del .env."""
+        self._settings.voice = voz
+        self._settings.system_instruction = self._base_system_instruction = instrucciones
+
     async def conectar(self):
         self._consecutive_failures = 0
         await self._connect()

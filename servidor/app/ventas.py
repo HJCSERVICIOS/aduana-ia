@@ -570,5 +570,15 @@ class Ventas:
         """Celular → usuario de cada cliente, para saber de quién es una llamada desviada."""
         return {c["celular"]: c["usuario_id"] for c in await self.almacen.buscar("cuentas") if c["token_huella"]}
 
+    async def nombre_de(self, usuario_id: str) -> str:
+        """El primer nombre del cliente, para que la central diga de quién es asistente. "" si no se sabe."""
+        try:
+            for c in await self.almacen.buscar("cuentas", usuario_id=usuario_id):
+                if v := await self.almacen.leer("ventas", c["venta"]):
+                    return v["nombre"].split()[0]
+        except httpx.HTTPError:
+            pass   # sin base de datos la llamada se atiende igual, sin nombrar a nadie
+        return ""
+
 
 ventas = Ventas()

@@ -120,7 +120,7 @@ Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cl
 - **Nadie mueve plata aquí:** la devolución se paga a mano y se marca con su número de operación.
 - **WhatsApp:** los mensajes salen como eventos a n8n (`aduana_codigo`, `aduana_renovada`, `aduana_devolucion`, `aduana_devuelto`, con `celular` y `texto`). Falta el flujo en n8n; mientras tanto el código se ve en `/panel`.
 - **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` y `supabase/016_aduana_activacion_asistida.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
-- **Antes de vender a clientes de verdad:** la central todavía es de un solo dueño. Sabe de quién es cada llamada y cuenta las troleadas de cada cliente, pero cuando deja pasar una llamada la transfiere siempre a `MOVIL_TITULAR`, y el personaje y las listas son los mismos para todos.
+- **Varios clientes a la vez:** cada llamada usa el celular, el personaje, las listas, el historial y el WhatsApp de su cliente (ver «Número compartido»).
 
 ## Bromas a contactos: primero se acepta la responsabilidad
 Los contactos siempre suenan normal y nunca se trolean, salvo que el suscriptor elija a esa persona en la app
@@ -135,7 +135,8 @@ de los datos de esa persona.
 
 ## Seguridad: nunca perder una llamada
 - Sin número de la Aduana o sin permiso de contactos, **todo suena normal**.
-- Si el bot está caído, Asterisk manda la llamada directo a tu celular.
+- Si el bot está caído, Asterisk manda la llamada directo al celular de ese cliente. Si se cae todo el servidor, solo puede hacerlo cuando el operador manda la cabecera de desvío y la central ya le había pasado antes una llamada a ese celular.
+- Si no se sabe de qué cliente es una llamada, se cuelga: nunca se le pasa a otro.
 - La transferencia llega con el número de la Aduana, que la app siempre deja pasar (así no hay bucles).
 - Ante la duda, la IA nunca trolea: manda la llamada al buzón.
 
@@ -179,13 +180,23 @@ la ruta `/revision/*` hacia `127.0.0.1:8090`.
 
 ## Número compartido: ¿de quién es la llamada?
 
-Varias personas desvían a un mismo número de la Aduana. El servidor sabe a quién iba cada llamada así:
+Varias personas desvían a un mismo número de la Aduana. El servidor averigua una vez a quién iba cada llamada y lo recuerda hasta que cuelga, con el id que le da Asterisk (`llamada`). Lo averigua así:
 
-1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un suscriptor (`OWNER_PHONE` en el MVP), manda eso.
+1. **Cabecera de desvío.** Asterisk lee `Diversion` y `History-Info` con `PJSIP_HEADER` y se las pasa al bot. Si traen el celular de un cliente activado (o `OWNER_PHONE` / `MOVIL_TITULAR`, la línea del titular), manda eso.
 2. **Plan B.** Cuando la app rechaza una llamada, avisa a `POST /rechazo` ("rechacé el número X"); la hora la pone el servidor. Al entrar la llamada desviada se cruza número y hora (ventana de 20 s).
-3. **Si no cuadra** (dos suscriptores con el mismo número a menos de 1 s, o el aviso no llega en 1,5 s), atiende el portero genérico, sin datos de nadie.
+3. **Un solo cliente.** Mientras la central tenga un único cliente, la llamada sin cabecera ni aviso es suya.
+4. **Si no cuadra** (el mismo número llamó a dos clientes en 20 s sin cabecera, desvió alguien que no es cliente, o el aviso no llega), se cuelga y queda una advertencia en el log. No se adivina.
 
-El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto`, `empate` o `sin_dato`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
+Con el cliente ya identificado (`app/clientes.py`):
+
+- **Celular:** el dialplan lo pide en `/cliente/movil?llamada=...` justo antes de marcar. Sale de la cuenta del cliente, nunca de la cabecera.
+- **Personaje, listas y palabras:** cada app cambia solo los suyos con `/ajustes`. Se guardan en `aduana_ajustes` (`supabase/015_aduana_ajustes.sql`) o en `datos/ajustes.json`. Los del `.env` son solo de `OWNER_ID`.
+- **WhatsApp:** cada aviso lleva `para` (el celular del cliente) y n8n no lo manda a ningún otro; el Sí/No de la Sala de Espera solo vale si lo toca ese celular.
+- **Lo que sí se comparte a propósito:** los reportes de spam de un número sirven a todos.
+
+**Al desplegar:** correr el SQL 015 si se usa Supabase, `python3 herramientas/armar_asterisk.py`, reiniciar Asterisk **y** el bot juntos, y volver a importar `n8n/aduana_whatsapp.json`.
+
+El resumen que va a n8n trae `suscriptor_metodo` (`cabecera`, `plan_b`, `plan_b_oculto` o `unico`) para medir en la prueba de la semana 2 qué camino funciona con cada operador.
 
 ## Etapa 1: portero, abuelitos grabados y tope de troleos
 
