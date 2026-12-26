@@ -79,6 +79,15 @@ def los_planes() -> list[dict]:
             for p in PLANES.values()]
 
 
+def videos() -> list[int]:
+    """Las demos que ya tienen video (1 vendedor, 2 cliente). Pesan mucho para git: van en `descargas/`."""
+    return [n for n in (1, 2) if video(n).is_file()]
+
+
+def video(n: int) -> Path:
+    return Path(config.descargas_dir) / f"aduana-demo-{n}.mp4"
+
+
 def pagina(nombre: str) -> FileResponse:
     return FileResponse(WEB / nombre, headers=SEGURIDAD)
 
@@ -118,12 +127,18 @@ def crear_router(estado: dict) -> APIRouter:
 
     @r.get("/demo/datos")
     async def precios():
-        """Lo único que la demo del cliente pide a la central: los precios de hoy."""
-        return {"planes": los_planes(), "asistida": ACTIVACION_ASISTIDA}
+        """Lo único que la demo del cliente pide a la central: los precios de hoy y si hay video."""
+        return {"planes": los_planes(), "asistida": ACTIVACION_ASISTIDA, "videos": videos()}
 
     @r.get("/panel")
     async def pagina_panel():
         return pagina("panel.html")
+
+    @r.get("/vendedor/video/{n}.mp4")
+    async def ver_video(n: int):
+        if n not in videos():
+            raise HTTPException(404)
+        return FileResponse(video(n), media_type="video/mp4", headers=SEGURIDAD)
 
     @r.get("/vendedor/{archivo:path}")
     async def archivo_vendedor(archivo: str):
@@ -145,7 +160,7 @@ def crear_router(estado: dict) -> APIRouter:
                 "asistida": ACTIVACION_ASISTIDA, "comisiones": await ventas.comisiones(v["codigo"]),
                 "comision_nuevo": COMISION_NUEVO, "comision_renovacion": COMISION_RENOVACION,
                 "yape": {"numero": config.aduana_yape_numero, "titular": config.aduana_yape_titular},
-                "app": config.aduana_app_url}
+                "app": config.aduana_app_url, "videos": videos()}
 
     @r.post("/ventas")
     async def registrar(c: NuevaVenta, x_sesion: str | None = Header(default=None)):

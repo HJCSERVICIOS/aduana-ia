@@ -11,6 +11,7 @@ document.getElementById("demo").innerHTML = `
         <h3>Que te llame…</h3>
         <div class="opciones" id="que-llame"></div>
         <p class="nota">Simulación: los números, los nombres y las conversaciones son de ejemplo.</p>
+        <div class="video" data-video="2" data-titulo="Míralo en video (4 minutos)"></div>
       </section>
       <img src="vendedor/abuelitos.jpg" alt="Don Teófilo al teléfono, junto a Doña Vieja, en el sillón de su sala" width="720" height="400">
       <section class="pared">
