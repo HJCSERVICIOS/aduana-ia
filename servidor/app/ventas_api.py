@@ -19,7 +19,7 @@ from .config import config
 from .correlacion import correlador
 from .planes import PLANES
 from .portero import LIMA
-from .ventas import DIAS_PRUEBA, VentaInvalida, ventas
+from .ventas import ACTIVACION_ASISTIDA, COMISION_NUEVO, COMISION_RENOVACION, DIAS_PRUEBA, VentaInvalida, por_devolver, ventas
 
 WEB = Path(__file__).resolve().parents[1] / "ventas_web"
 SEGURIDAD = {
@@ -129,6 +129,8 @@ def crear_router(estado: dict) -> APIRouter:
                 "planes": [{"clave": p.clave, "nombre": p.nombre, "precio": p.precio, "troleadas": p.troleadas,
                             "audios": p.audios_whatsapp, "elige": p.elige_numeros, "recomendado": p.recomendado}
                            for p in PLANES.values()],
+                "asistida": ACTIVACION_ASISTIDA, "comisiones": await ventas.comisiones(v["codigo"]),
+                "comision_nuevo": COMISION_NUEVO, "comision_renovacion": COMISION_RENOVACION,
                 "yape": {"numero": config.aduana_yape_numero, "titular": config.aduana_yape_titular},
                 "app": config.aduana_app_url}
 
@@ -157,12 +159,18 @@ def crear_router(estado: dict) -> APIRouter:
         dueno(x_token_planes)
         return {"ventas": await ventas.lista(),
                 "vendedores": [{k: v[k] for k in ("codigo", "nombre", "celular", "activo")}
+                               | {"comisiones": await ventas.comisiones(v["codigo"])}
                                for v in await ventas.almacen.buscar("vendedores")]}
 
     @r.post("/ventas/vendedores")
     async def guardar_vendedor(v: NuevoVendedor, x_token_planes: str | None = Header(default=None)):
         dueno(x_token_planes)
         return await ventas.guardar_vendedor(v.codigo, v.nombre, v.clave, v.celular, v.activo)
+
+    @r.post("/ventas/vendedores/{codigo}/comision")
+    async def pagar_comision(codigo: str, p: PagoVisto, x_token_planes: str | None = Header(default=None)):
+        dueno(x_token_planes)
+        return await ventas.pagar_comision(codigo, p.operacion, p.monto)
 
     @r.post("/ventas/{venta_id}/pago")
     async def pago(venta_id: str, p: PagoVisto, x_token_planes: str | None = Header(default=None)):
@@ -188,7 +196,7 @@ def crear_router(estado: dict) -> APIRouter:
         dueno(x_token_planes)
         venta = await ventas.devuelta(venta_id, d.operacion)
         await avisar("aduana_devuelto", venta["celular"],
-                     f"Te devolvimos {soles(venta['monto'])} de Aduana IA. Operación {d.operacion.strip()}. "
+                     f"Te devolvimos {soles(por_devolver(venta))} de tu mes de Aduana IA. Operación {d.operacion.strip()}. "
                      "Gracias por probarla.")
         return {"estado": venta["estado"]}
 
@@ -234,7 +242,7 @@ def crear_router(estado: dict) -> APIRouter:
         if e["devolucion"]:
             await avisar("aduana_devolucion", cuenta["celular"],
                          f"Listo, te desafiliaste de Aduana IA dentro de tus {DIAS_PRUEBA} días. "
-                         f"Te vamos a devolver {soles(e['devolucion'])}. No te olvides de quitar los desvíos en la app.")
+                         f"Te vamos a devolver {soles(e['devolucion'])} de tu mes; la activación asistida no se devuelve. No te olvides de quitar los desvíos en la app.")
         return e
 
     r.ver_cliente = ver

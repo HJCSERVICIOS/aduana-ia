@@ -143,7 +143,7 @@ function alEnviar(form, hacer) {
 }
 
 // ---------- pantallas ----------
-let mio = { planes: [], ventas: [], yape: {}, app: "" };
+let mio = { planes: [], ventas: [], yape: {}, app: "", asistida: 0 };
 let vigilar = 0;
 function ver(cual) {
   colgar();
@@ -158,19 +158,28 @@ function ver(cual) {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-ir]");
   if (!b) return;
-  if (b.dataset.plan) $("plan").value = b.dataset.plan;
+  if (b.dataset.plan) { $("plan").value = b.dataset.plan; sumar(); }
   ver(b.dataset.ir);
 });
 
 async function refrescar() {
   mio = await pedir("ventas/mias");
   $("soy").textContent = `${mio.nombre} · código ${mio.codigo}`;
+  const c = mio.comisiones;
+  $("gano").replaceChildren(el("h2", {}, `Aduana te debe ${soles(c.ganada)}`),
+    el("p", {}, `En espera: ${soles(c.espera)}. Ya cobraste: ${soles(c.pagada)}.`),
+    el("p", { className: "nota" }, `Ganas ${soles(mio.comision_nuevo)} por cada cliente nuevo que pasa sus 7 días de prueba y ${soles(mio.comision_renovacion)} cada vez que renueva.`));
   const elegido = $("plan").value;
   $("plan").replaceChildren(...mio.planes.map(p => el("option", { value: p.clave }, `${p.nombre} · ${soles(p.precio)} al mes`)));
   $("plan").value = elegido || (mio.planes.find(p => p.recomendado) || mio.planes[0]).clave;
+  const basico = mio.planes[0], cuesta = soles(mio.asistida);
+  $("p-asistida").textContent = `El primer pago es tu mes más ${cuesta} de activación asistida, una sola vez: te instalamos la app, la activamos contigo y la dejamos funcionando.`;
+  $("g-cierre").textContent = `«Cuesta ${soles(basico.precio)} al mes. Hoy paga ${soles(basico.precio + mio.asistida)}: su primer mes más ${cuesta} de activación asistida, una sola vez. La prueba 7 días y cada día le regalamos una troleada, aparte de las de su plan. Si no le gusta, le devolvemos los ${soles(basico.precio)} de su mes; la activación asistida no se devuelve. ¿Se la activo ahora?»`;
+  sumar();
   $("planes").replaceChildren(...mio.planes.map(p => el("article", { className: p.recomendado ? "plan si" : "plan" },
     el("h2", {}, p.nombre + (p.recomendado ? ", el recomendado" : "")),
     el("p", { className: "precio" }, soles(p.precio), el("small", {}, " al mes")),
+    el("p", {}, `Hoy pagas ${soles(p.precio + mio.asistida)} con la activación asistida.`),
     el("ul", {}, el("li", {}, "Bloqueo de llamadas molestas"), el("li", {}, `${p.troleadas} troleadas en vivo al mes`),
       p.audios ? el("li", {}, `${p.audios} audios de tus troleadas por WhatsApp`) : "",
       p.elige ? el("li", {}, "Tú eliges a quién trolear") : ""),
@@ -178,21 +187,33 @@ async function refrescar() {
   $("ventas").replaceChildren(...(mio.ventas.length ? mio.ventas.map(tarjeta) : [el("p", {}, "Todavía no tienes ventas. Muestra la demo y registra la primera.")]));
 }
 
+function sumar() {
+  const p = mio.planes.find(x => x.clave === $("plan").value);
+  if (p) $("hoy").textContent = `Hoy paga ${soles(p.precio + mio.asistida)}: ${soles(p.precio)} de su primer mes y ${soles(mio.asistida)} de activación asistida. Si se desafilia en los 7 días de prueba, se le devuelve el mes; la activación asistida no. Quien ya la pagó antes solo paga su mes.`;
+}
+$("plan").onchange = sumar;
+
 function detalle(v) {
   if (v.estado === "por_pagar") return "Aún no se confirma el pago.";
   if (v.estado === "pagada") return "Ya pagó. Le falta activar la app con el código de su WhatsApp.";
-  if (v.estado === "devolucion") return "Se desafilió. Aduana le va a devolver su dinero.";
-  if (v.estado === "devuelta") return "Ya se le devolvió su dinero.";
+  if (v.estado === "devolucion") return `Aduana le va a devolver ${soles(v.devolver)} de su mes.`;
+  if (v.estado === "devuelta") return "Ya se le devolvió su mes.";
   if (v.estado !== "activa" || !v.vence) return "";
   const prueba = v.garantia_hasta && new Date(v.garantia_hasta) > new Date();
   return (prueba ? `En prueba hasta el ${dia(v.garantia_hasta)}. ` : "") + `Pagado hasta el ${dia(v.vence)}` + (v.renueva ? "." : ", y no va a renovar.");
+}
+function comision(v) {
+  if (!v.comision_estado) return "";
+  const cuando = v.comision_estado === "pagada" ? "ya pagada" : v.comision_estado === "ganada" ? "ganada, por cobrar"
+    : v.comision_desde ? `la ganas el ${dia(v.comision_desde)} si no se desafilia` : "la ganas cuando active y pase sus 7 días";
+  return el("p", {}, `Tu comisión: ${soles(v.comision)}, ${cuando}.`);
 }
 function tarjeta(v) {
   const error = el("p", { className: "error" });
   return el("article", { className: "venta" },
     el("header", {}, el("h3", {}, v.nombre), el("span", { className: "estado " + v.estado }, ESTADOS[v.estado])),
     el("p", {}, `${v.celular} · ${(mio.planes.find(p => p.clave === v.plan) || {}).nombre} · ${soles(v.monto)}`),
-    el("p", { className: "nota" }, detalle(v)), error,
+    el("p", { className: "nota" }, detalle(v)), comision(v), error,
     v.estado === "por_pagar" ? el("div", { className: "fila" },
       el("button", { className: "segundo", onclick: async () => {
         try { await pedir(`ventas/${v.id}/cancelar`, {}); await refrescar(); } catch (e) { error.textContent = e.message; } } }, "Cancelar"),
@@ -211,7 +232,7 @@ $("b-salir").onclick = () => { guardarSesion(""); ver("entrar"); };
 
 alEnviar($("f-venta"), async () => {
   const { id } = await pedir("ventas", { nombre: $("nombre").value, celular: $("celular").value, plan: $("plan").value, acepta: $("acepta").checked });
-  $("f-venta").reset();
+  $("f-venta").reset(); sumar();
   await refrescar();
   cobrar(mio.ventas.find(v => v.id === id));
 });
@@ -227,6 +248,7 @@ function cobrar(v) {
     el("p", { className: "error", role: "alert" }), el("button", {}, "Ya pagó"));
   const espera = el("p", { className: "nota" });
   caja.replaceChildren(el("h1", {}, `${v.nombre} paga`), el("p", { className: "monto" }, soles(v.monto)),
+    v.asistida ? el("p", {}, `${soles(v.monto - v.asistida)} de su primer mes y ${soles(v.asistida)} de activación asistida, que se paga una sola vez y no se devuelve.`) : "",
     mio.yape.numero ? el("p", {}, "Por Yape al ", el("b", {}, mio.yape.numero), mio.yape.titular ? `, a nombre de ${mio.yape.titular}` : "", ".")
       : el("p", { className: "error" }, "Falta configurar el Yape de Aduana. No cobres todavía."),
     form, espera, el("p", { className: "nota" }, "El código de activación sale recién cuando el pago llega a la cuenta de Aduana."));
@@ -252,12 +274,12 @@ function listo(v) {
     return;
   }
   $("pagar").replaceChildren(el("h1", {}, "Pago recibido"),
-    el("p", {}, `Su código de activación va al WhatsApp ${v.celular}. Ayúdalo a terminar:`),
-    el("ol", { className: "pasos" }, el("li", {}, "Descarga la app Aduana IA en su celular."),
+    el("p", {}, `Su código de activación va al WhatsApp ${v.celular}. Ahora toca la activación asistida, hazla con el cliente:`),
+    el("ol", { className: "pasos" }, el("li", {}, "Instala la app Aduana IA en su celular."),
       el("li", {}, "Toca «Activar con mi código» y escribe su celular y el código."),
       el("li", {}, "Activa el filtro y el desvío, que la app deja listos."),
-      el("li", {}, "Desde ese momento corren sus 7 días de prueba.")),
-    mio.app ? el("a", { className: "boton", href: mio.app, target: "_blank", rel: "noopener" }, "Enlace para descargar la app") : "",
+      el("li", {}, "Desde ese momento corren sus 7 días de prueba, con una troleada gratis por día.")),
+    mio.app ? el("a", { className: "boton", href: mio.app, target: "_blank", rel: "noopener" }, "Enlace para instalar la app") : "",
     el("button", { className: "segundo", "data-ir": "ventas" }, "Ver mis ventas"));
 }
 

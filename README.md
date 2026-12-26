@@ -104,7 +104,7 @@ Abrir `android/` en Android Studio. También se puede instalar directo `AduanaIA
 ## Venta en la calle: demo del vendedor, código de activación y 7 días de prueba
 
 ```
-Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cliente yapea
+Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cliente yapea su mes + S/ 20
   └─ pago confirmado → se crea el código (ABCD-EFGH) → WhatsApp del cliente
        └─ app: «Activar con mi código» → 7 días de prueba + 30 días pagados
             ├─ se desafilia en los 7 días → se apaga y queda la devolución pendiente en /panel
@@ -112,10 +112,13 @@ Vendedor entra a /vendedor → muestra la demo → registra al cliente → el cl
 ```
 
 - **Páginas:** `/vendedor` (código + clave de cada vendedor) y `/panel` (Héctor, con `PLANES_TOKEN`: crear vendedores, confirmar pagos, ver códigos, marcar devoluciones). Los archivos están en `servidor/ventas_web/`.
+- **Activación asistida** (`ACTIVACION_ASISTIDA` en `app/ventas.py`, S/ 20): se suma al primer mes de cualquier plan en un solo Yape y se paga una vez por persona. En los 7 días se devuelve el mes, no la activación asistida. Nunca se le llama «descarga» ni «inscripción».
+- **Una troleada gratis por día** en los 7 días de prueba, además de las del plan (`regalar` en `app/planes.py`): se gasta antes que las del plan y no se acumula.
+- **Comisión del vendedor** (`COMISION_NUEVO` y `COMISION_RENOVACION` en `app/ventas.py`): S/ 15 por cliente nuevo, que se gana cuando pasan los 7 días sin desafiliarse, y S/ 1 por cada renovación, siempre para quien trajo al cliente. El vendedor las ve en «Mis ventas»; Héctor las paga a mano y las marca en `/panel`.
 - **El pago se confirma de dos formas:** a mano en `/panel` con el número de operación, o solo: el celular de cobro reenvía el aviso de Yape a `POST /ventas/yape/aviso` (`X-Token: YAPE_TOKEN`) y calza con el monto y los 3 números de seguridad que el vendedor escribió. Si hay duda, queda por confirmar a mano.
 - **Nadie mueve plata aquí:** la devolución se paga a mano y se marca con su número de operación.
 - **WhatsApp:** los mensajes salen como eventos a n8n (`aduana_codigo`, `aduana_renovada`, `aduana_devolucion`, `aduana_devuelto`, con `celular` y `texto`). Falta el flujo en n8n; mientras tanto el código se ve en `/panel`.
-- **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
+- **Encender:** llenar `PLANES_TOKEN`, `ADUANA_YAPE_NUMERO`, `ADUANA_YAPE_TITULAR` y `ADUANA_APP_URL` en el `.env`, correr `supabase/011_aduana_ventas.sql` y `supabase/016_aduana_activacion_asistida.sql` si se usa Supabase, y si el proxy web es de otro proyecto agregarle las rutas nuevas del `Caddyfile`.
 - **Antes de vender a clientes de verdad:** la central todavía es de un solo dueño. Sabe de quién es cada llamada y cuenta las troleadas de cada cliente, pero cuando deja pasar una llamada la transfiere siempre a `MOVIL_TITULAR`, y el personaje y las listas son los mismos para todos.
 
 ## Bromas a contactos: primero se acepta la responsabilidad

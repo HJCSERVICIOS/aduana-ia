@@ -74,9 +74,11 @@
   <div id="v-planes" hidden>
     <section class="pared">
       <h1>Elige tu plan</h1>
-      <p>Pagas tu mes y lo pruebas 7 días. Si no te gusta, te desafilias en la app y te devolvemos todo. Los 30 días pagados empiezan después de la prueba.</p>
+      <p id="p-asistida"></p>
+      <p class="regalo">De regalo, una troleada gratis cada día durante tus 7 días de prueba, además de las de tu plan.</p>
+      <p>Si no te gusta, te desafilias en la app dentro de esos 7 días y te devolvemos tu mes; la activación asistida no se devuelve. Los 30 días pagados empiezan después de la prueba.</p>
       <div id="planes" style="display:grid;gap:14px"></div>
-      <p class="nota">Precios al mes, con IGV. La prueba de 7 días se da una sola vez por persona.</p>
+      <p class="nota">Precios al mes, con IGV. La prueba de 7 días se da una sola vez por persona. La troleada gratis se usa cuando entra una llamada molesta y no se acumula de un día a otro.</p>
     </section>
   </div>
 
@@ -87,6 +89,7 @@
         <label>Nombre y apellido <input id="nombre" autocomplete="off" required maxlength="80"></label>
         <label>Su celular con WhatsApp <input id="celular" type="tel" inputmode="numeric" autocomplete="off" required maxlength="20"></label>
         <label>Plan <select id="plan"></select></label>
+        <p id="hoy" aria-live="polite"></p>
         <label class="casilla"><input id="acepta" type="checkbox">
           <span>El cliente leyó y acepta los <a href="/terminos" target="_blank" rel="noopener">Términos y Condiciones</a> y la
           <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a>, y autoriza que la central atienda, procese y grabe sus llamadas desviadas.</span></label>
@@ -101,6 +104,13 @@
     <section>
       <h1>Mis ventas</h1>
       <p id="soy" class="nota"></p>
+      <div id="gano" class="venta"></div>
+      <details><summary>Guion de 3 minutos, solo para ti</summary>
+        <h2>El gancho</h2><p>«¿Cuántas veces al día le llaman para cobrarle o venderle algo? Mire quién les va a contestar ahora.»</p>
+        <h2>La demo</h2><p>Ponle una llamada de ejemplo. Después pásale el teléfono en «Ahora llama tú» y que haga de cobrador.</p>
+        <h2>El cierre</h2><p id="g-cierre"></p>
+        <h2>La activación asistida</h2><p>Toca «Vender», registra sus datos y que yapee. Cuando le llegue el código, instala la app con él, actívala y deja listos el filtro y los desvíos. No te vayas antes: eso es lo que está pagando.</p>
+      </details>
       <div id="ventas" style="display:grid;gap:12px"></div>
       <button id="b-salir" class="segundo">Salir</button>
     </section>
