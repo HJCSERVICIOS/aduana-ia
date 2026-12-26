@@ -29,7 +29,7 @@ MAX_DIAS_POR_PAGO = 40
 OPERACION = re.compile(r"^[A-Z0-9._:\-]{6,200}$")
 # Cambia cuando cambie lo que el cliente acepta: R.string.plan_reglas (android) o los Términos y la
 # Política de Privacidad. Va igual en herramientas/legal/datos.json y en Legal.VERSION (android).
-VERSION_REGLAS = "2026-12-25"
+VERSION_REGLAS = "2026-12-26"
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class Suscripcion:
     reglas_version: str = ""       # qué texto aceptó y cuándo
     reglas_aceptadas: str = ""
     operacion: str = ""            # pago que encendió el plan vigente
+    regalo_hasta: str = ""         # hasta cuándo tiene una troleada gratis al día (sus 7 días de prueba)
 
     def activo(self, ahora: datetime) -> Plan | None:
         if self.plan in PLANES and self.vence and datetime.fromisoformat(self.vence) > ahora:
@@ -277,7 +278,21 @@ class Planes:
         """Se desafilió con devolución: queda sin plan desde este momento."""
         async with self._candado:
             s = await self.almacen.leer(usuario_id)
-            await self.almacen.guardar(replace(s, plan="", vence="", pendiente="", operacion=""))
+            await self.almacen.guardar(replace(s, plan="", vence="", pendiente="", operacion="", regalo_hasta=""))
+
+    async def regalar(self, usuario_id: str, dias: int, ahora: datetime | None = None):
+        """Una troleada en vivo gratis al día, además de las del plan. Cuenta hoy como el primer día."""
+        hoy = (ahora or datetime.now(LIMA)).astimezone(LIMA).replace(hour=0, minute=0, second=0, microsecond=0)
+        async with self._candado:
+            s = await self.almacen.leer(usuario_id)
+            await self.almacen.guardar(replace(s, regalo_hasta=(hoy + timedelta(days=dias)).isoformat()))
+
+    async def _regalo_de_hoy(self, s: Suscripcion, ahora: datetime) -> str:
+        """El periodo donde se anota la gratis de hoy, o "" si no tiene o ya la usó. No se acumulan."""
+        if not s.regalo_hasta or ahora >= datetime.fromisoformat(s.regalo_hasta):
+            return ""
+        periodo = f"regalo-{ahora.astimezone(LIMA):%Y-%m-%d}"
+        return "" if await self.almacen.usos(s.usuario_id, periodo) else periodo
 
     async def estado(self, usuario_id: str, ahora: datetime | None = None) -> dict:
         """Lo que muestra la app en «Mi plan»."""
@@ -293,16 +308,19 @@ class Planes:
             "pendiente": s.pendiente,
             "troleadas_tope": tope,
             "troleadas_quedan": max(0, tope - usadas),
+            "regalo_hasta": s.regalo_hasta if plan and s.regalo_hasta and ahora < datetime.fromisoformat(s.regalo_hasta) else "",
+            "regalo_hoy": bool(plan and await self._regalo_de_hoy(s, ahora)),
         }
 
     async def troleo(self, usuario_id: str, ahora: datetime | None = None) -> str:
         """Cómo se atiende a un molestoso: "ia" (en vivo), "grabado" o "colgar"."""
         ahora = ahora or datetime.now(LIMA)
         try:
-            plan = (await self.almacen.leer(usuario_id)).activo(ahora)
+            s = await self.almacen.leer(usuario_id)
+            plan = s.activo(ahora)
             if plan is None:
                 return "colgar"
-            quedan = await self.almacen.usos(usuario_id, mes_actual(ahora)) < plan.troleadas
+            quedan = bool(await self._regalo_de_hoy(s, ahora)) or await self.almacen.usos(usuario_id, mes_actual(ahora)) < plan.troleadas
         except httpx.HTTPError as e:
             # Sin base de datos no se sabe el plan: grabados, que no gastan IA.
             logger.warning(f"Plan de {usuario_id} no disponible: {e}")
@@ -330,9 +348,9 @@ class Planes:
         """Descuenta una troleada. Las grabadas no tienen tope: solo cuentan las en vivo."""
         ahora = ahora or datetime.now(LIMA)
         try:
-            plan = (await self.almacen.leer(usuario_id)).activo(ahora)
-            if plan and tipo == "ia":
-                await self.almacen.sumar(usuario_id, mes_actual(ahora))
+            s = await self.almacen.leer(usuario_id)
+            if s.activo(ahora) and tipo == "ia":   # primero la gratis, que mañana ya no vale
+                await self.almacen.sumar(usuario_id, await self._regalo_de_hoy(s, ahora) or mes_actual(ahora))
         except httpx.HTTPError as e:
             logger.error(f"No se descontó la troleada de {usuario_id}: {e}")
 

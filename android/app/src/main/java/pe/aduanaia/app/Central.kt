@@ -80,6 +80,8 @@ class Central(private val ajustes: Ajustes) {
                 quedan = it.getInt("troleadas_quedan"),
                 activado = it.optBoolean("activado"),
                 garantiaHasta = it.optString("garantia_hasta"),
+                regaloHasta = it.optString("regalo_hasta"),
+                regaloHoy = it.optBoolean("regalo_hoy"),
                 renueva = it.optBoolean("renueva", true),
                 devolucion = it.optDouble("devolucion", 0.0),
             )

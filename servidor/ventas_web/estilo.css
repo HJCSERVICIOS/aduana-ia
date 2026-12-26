@@ -65,3 +65,32 @@ dl{margin:0;display:grid;gap:14px}dt{font-weight:700}dd{margin:0;color:var(--sua
 .codigo{font:400 40px/1.1 Lilita,sans-serif;letter-spacing:.04em}
 @media(prefers-reduced-motion:no-preference){.charla p{animation:sube .2s ease-out}@keyframes sube{from{transform:translateY(12px);opacity:0}}}
 #en-llamada{padding:18px 14px}
+
+.regalo{background:var(--mostaza);border-radius:14px;padding:12px 16px;font-weight:650}
+details{background:var(--claro);border-radius:14px;padding:14px 16px;box-shadow:inset 0 0 0 2px var(--linea)}
+details h2{font-size:21px;margin:14px 0 4px}summary{cursor:pointer;font-weight:650}
+details>*+*{margin-top:12px}summary{font-size:18px;min-height:32px}
+details.vista summary::after{content:" ✓";color:var(--verde)}
+#temas{gap:10px}
+.opciones{display:flex;flex-wrap:wrap;gap:8px}.opciones button{flex:1 1 auto;width:auto;min-height:48px;padding:8px 16px}
+.opciones.una button{flex-basis:100%;text-align:left;font-weight:400}
+button.segundo[aria-pressed=true]{background:var(--verde);color:#fff;box-shadow:none}
+button.segundo.bien{background:#bfe8d2;box-shadow:inset 0 0 0 2px var(--verde)}button.segundo.mal{background:#f8c9cd;box-shadow:inset 0 0 0 2px var(--rojo)}
+.que-pasa{min-height:128px;margin-top:14px}.que-pasa b{display:block;font:400 26px/1.2 Lilita,sans-serif}
+main.sin-menu{padding-bottom:24px}main.sin-menu .telefono{height:calc(100dvh - 36px)}
+@media(max-width:480px){nav button{font-size:13.5px}}
+details .pasos{margin-top:12px}.pared dd{color:var(--tinta)}
+.celu{background:#0d1512;border-radius:38px;padding:14px 12px 12px;display:grid;gap:12px;width:100%;max-width:360px;margin:0 auto}
+#celu-pantalla{height:470px;border-radius:26px;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column;gap:8px;background:var(--papel)}
+#celu-pantalla.quieta,#celu-pantalla.sonando{background:#173f33;color:#fff;text-align:center}
+#celu-pantalla.sonando{background:var(--verde);justify-content:center}#celu-pantalla.sonando .fila{margin-top:60px}
+#celu-pantalla .hora{font:400 52px/1.05 Lilita,sans-serif}#celu-pantalla .contestar{background:#7fe0b4;color:var(--tinta)}
+#celu-pantalla.app{font-size:15px}#celu-pantalla.app h3{margin-top:10px}#celu-pantalla.app>*{flex:none}
+.celu .fila button{min-height:48px;padding:8px}
+.central{margin-top:auto;background:#0d2a21;border-radius:18px;padding:12px;text-align:left;font-size:15px}
+.hilo{display:grid;gap:6px;margin-top:8px}.hilo p{background:#fff;color:var(--tinta);border-radius:12px;padding:7px 11px;line-height:1.3;max-width:92%}
+.hilo p.abuelo{background:var(--mostaza);justify-self:end}.hilo b{display:block;font-size:12px}
+#pasa{min-height:104px;margin:0}
+.paso{gap:12px;scroll-margin-top:10px}.paso .barra{background:var(--linea);border-radius:3px;overflow:hidden}.paso h3{font-size:18px;color:var(--verde)}
+.di{font-size:19px;line-height:1.4;background:var(--papel);border-left:0;border-radius:12px;padding:12px 14px}
+.paso summary{font-size:16px}.paso details{padding:12px 14px}#guion{scroll-margin-top:10px}

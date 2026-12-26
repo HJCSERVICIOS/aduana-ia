@@ -30,32 +30,34 @@ async function hacer(ruta, cuerpo) {
   } catch (e) { $("error").textContent = e.message; }
   scrollTo(0, 0);
 }
+const pide = (texto, boton, enviar) => {
+  const campo = el("input", { autocomplete: "off", required: true, minLength: 6 });
+  return el("form", { onsubmit: e => { e.preventDefault(); enviar(campo.value); } }, el("label", {}, texto, campo), el("button", {}, boton));
+};
 function venta(v) {
-  const pide = (texto, boton, enviar) => {
-    const campo = el("input", { autocomplete: "off", required: true, minLength: 6 });
-    return el("form", { onsubmit: e => { e.preventDefault(); enviar(campo.value); } }, el("label", {}, texto, campo), el("button", {}, boton));
-  };
   const fechas = [["Registrada", v.creada], ["pagada", v.pagada_en], ["activada", v.activada_en], ["prueba hasta", v.garantia_hasta],
     ["vence", v.vence], ["cerrada", v.cerrada_en]].filter(x => x[1]).map(x => `${x[0]} ${dia(x[1])}`).join(", ");
   return el("article", { className: "venta" },
     el("header", {}, el("h3", {}, v.nombre), el("span", { className: "estado " + v.estado }, ESTADOS[v.estado])),
-    el("p", {}, `${v.celular} · ${v.plan} · ${soles(v.monto)} · vendió ${v.vendedor}`),
+    el("p", {}, `${v.celular} · ${v.plan} · ${soles(v.monto)}${v.asistida ? ` (incluye ${soles(v.asistida)} de activación asistida)` : ""} · vendió ${v.vendedor}`),
     el("p", { className: "nota" }, fechas + (v.operacion ? `. Operación ${v.operacion}` : "") + (v.codigo_yape ? `. Código Yape ${v.codigo_yape}` : "") + (v.renueva === false ? ". No renueva" : "")),
     v.estado === "por_pagar" ? pide(`N.º de operación del Yape de ${soles(v.monto)}`, "Confirmar pago y crear código", x => hacer(`ventas/${v.id}/pago`, { operacion: x, monto: v.monto })) : "",
-    v.estado === "devolucion" ? pide("N.º de operación de tu devolución", `Ya le devolví ${soles(v.monto)}`, x => hacer(`ventas/${v.id}/devuelta`, { operacion: x })) : "",
+    v.estado === "devolucion" ? pide("N.º de operación de tu devolución", `Ya le devolví ${soles(v.devolver)}`, x => hacer(`ventas/${v.id}/devuelta`, { operacion: x })) : "",
     v.actual && ["pagada", "activa"].includes(v.estado) ? el("button", { className: "segundo", onclick: () => hacer(`ventas/${v.id}/codigo`, {}) }, "Dar un código nuevo") : "",
-    v.estado === "pagada" ? el("button", { className: "segundo", onclick: () => hacer(`ventas/${v.id}/anular`, {}) }, "Anular y devolver") : "");
+    v.estado === "pagada" ? el("button", { className: "segundo", onclick: () => hacer(`ventas/${v.id}/anular`, {}) }, `Anular y devolver ${soles(v.devolver)}`) : "");
 }
 async function pintar() {
   const d = await pedir("ventas/panel");
   const deben = d.ventas.filter(v => v.estado === "devolucion");
   const cuenta = e => d.ventas.filter(v => v.estado === e).length;
   $("resumen").textContent = `${cuenta("activa")} activas, ${cuenta("por_pagar")} por pagar, ${cuenta("pagada")} por activar. ` +
-    (deben.length ? `Debes devolver ${soles(deben.reduce((s, v) => s + v.monto, 0))} a ${deben.length}.` : "No debes devoluciones.");
+    (deben.length ? `Debes devolver ${soles(deben.reduce((s, v) => s + v.devolver, 0))} a ${deben.length}.` : "No debes devoluciones.");
   $("ventas").replaceChildren(...(d.ventas.length ? [...d.ventas].sort((a, b) => PRIMERO.indexOf(a.estado) - PRIMERO.indexOf(b.estado)).map(venta) : [el("p", {}, "Todavía no hay ventas.")]));
   $("vendedores").replaceChildren(...d.vendedores.map(v => el("article", { className: "venta" },
     el("header", {}, el("h3", {}, v.nombre), el("span", { className: "estado" }, v.activo ? "Activo" : "Apagado")), el("p", {}, `${v.codigo} · ${v.celular || "sin celular"}`),
-    el("button", { className: "segundo", onclick: () => hacer("ventas/vendedores", { ...v, activo: !v.activo }) }, v.activo ? "Apagar su acceso" : "Volver a encender"))));
+    el("p", {}, `Le debes ${soles(v.comisiones.ganada)} de comisión. En espera ${soles(v.comisiones.espera)}, pagado ${soles(v.comisiones.pagada)}. Se paga el 15 y el 30.`),
+    v.comisiones.ganada ? pide("N.º de operación del pago al vendedor", `Ya le pagué ${soles(v.comisiones.ganada)}`, x => hacer(`ventas/vendedores/${v.codigo}/comision`, { operacion: x, monto: v.comisiones.ganada })) : "",
+    el("button", { className: "segundo", onclick: () => hacer("ventas/vendedores", { codigo: v.codigo, nombre: v.nombre, celular: v.celular, activo: !v.activo }) }, v.activo ? "Apagar su acceso" : "Volver a encender"))));
 }
 $("f-puerta").onsubmit = async e => {
   e.preventDefault();

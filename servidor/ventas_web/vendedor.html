@@ -13,7 +13,7 @@
     <img src="vendedor/abuelitos.jpg" alt="Don Teófilo al teléfono, junto a Doña Vieja, en el sillón de su sala" width="720" height="400">
     <section>
       <h1>Aduana IA</h1>
-      <p>Entra con tu clave de vendedor para mostrar la demo.</p>
+      <p>Entra con tu clave de vendedor para aprender a venderla y mostrar la demo.</p>
       <form id="f-entrar">
         <label>Tu código <input id="codigo" autocomplete="username" autocapitalize="characters" required></label>
         <label>Tu clave <input id="clave" type="password" autocomplete="current-password" required></label>
@@ -23,60 +23,80 @@
     </section>
   </div>
 
-  <div id="v-demo" hidden>
-    <div id="elegir">
-      <img src="vendedor/abuelitos.jpg" alt="Don Teófilo al teléfono, junto a Doña Vieja, en el sillón de su sala" width="720" height="400">
-      <section class="pared">
-        <h1>Que contesten los abuelitos</h1>
-        <p>Entra una llamada molesta. Toca una y escucha.</p>
-        <div class="llamadas" id="llamadas"></div>
-        <p class="nota">Llamadas de ejemplo, actuadas. En las de verdad, antes se avisa que la llamada se graba.</p>
-      </section>
-      <section class="oscuro">
-        <h2>Ahora llama tú</h2>
-        <p>Pásale el teléfono al cliente. Que haga de cobrador o de vendedor y les hable a los abuelitos: ellos esperan su turno y le contestan.</p>
-        <button id="b-tu">Llamar a los abuelitos</button>
-        <p class="nota">Usa el micrófono solo para saber cuándo habla. No se graba ni se envía nada.</p>
-      </section>
-      <section>
-        <h2>Qué pasa con cada llamada</h2>
-        <dl>
-          <div><dt>Tus contactos</dt><dd>Suenan normal, como siempre.</dd></div>
-          <div><dt>Emergencias</dt><dd>Policía, bomberos y SAMU siempre suenan.</dd></div>
-          <div><dt>Cobradores, ventas y encuestas</dt><dd>No te suenan. Aduana les corta o les pasa a los abuelitos, según las troleadas de tu plan.</dd></div>
-        </dl>
-        <button data-ir="planes">Ver planes</button>
-      </section>
-    </div>
-
-    <section id="en-llamada" class="pared" hidden>
-      <div class="telefono">
-        <header><b id="quien"></b><time id="reloj">0:00</time></header>
-        <img src="vendedor/abuelitos.jpg" alt="" width="720" height="400">
-        <div class="charla" id="charla" aria-live="polite"></div>
-        <div class="barra"><i id="avance"></i></div>
-        <footer>
-          <div class="cuentas">
-            <div><strong id="perdio">0:00</strong><span>perdió quien llama</span></div>
-            <div><strong>0:00</strong><span>perdiste tú</span></div>
-          </div>
-          <div id="turno" hidden>
-            <p id="turno-texto"></p>
-            <div class="nivel" id="nivel"><i></i></div>
-          </div>
-          <button id="b-ya" hidden>Ya terminé de hablar</button>
-          <div class="fila"><button id="b-pausa" class="segundo">Pausar</button><button id="b-colgar">Colgar</button></div>
-        </footer>
-      </div>
+  <div id="v-demo1" hidden>
+    <section class="pared">
+      <h1>Demo 1: qué decir para vender</h1>
+      <p>Solo para ti. Sigue los pasos con el cliente adelante o practícalos antes.</p>
+      <div id="guion"></div>
+    </section>
+    <section style="padding-bottom:0"><h2>Lo que tienes que saber</h2></section>
+    <section id="temas">
+      <details id="v1"><summary>1. Qué es y cómo funciona</summary>
+        <p>Aduana contesta las llamadas molestas para que el cliente no las escuche. A cobradores y vendedores los atienden dos abuelitos, Don Teófilo y Doña Vieja, que los marean hasta que cuelgan.</p>
+        <ol class="pasos"><li>La app, en su celular, mira quién llama antes de que suene.</li>
+          <li>Si es un contacto o una emergencia, suena normal.</li>
+          <li>Si es un desconocido, la llamada se desvía a la central de Aduana.</li>
+          <li>La central pregunta quién es. Le pasa la llamada, toma el mensaje, corta o llama a los abuelitos.</li></ol>
+      </details>
+      <details id="v2"><summary>2. Qué trae la aplicación</summary>
+        <ul class="pasos"><li><b>Filtro de llamadas:</b> trabaja solo, con la app cerrada.</li>
+          <li><b>Troleadas en vivo:</b> las que trae su plan cada mes. Cuando se acaban, contestan los abuelitos grabados.</li>
+          <li><b>Números bloqueados:</b> los que él escriba se cortan siempre.</li>
+          <li><b>Mi plan:</b> cuántas troleadas le quedan y hasta cuándo pagó.</li>
+          <li><b>Bromas a sus contactos:</b> solo en Full, y aceptando antes la responsabilidad.</li>
+          <li><b>Desafiliarme:</b> un botón, sin llamar a nadie.</li></ul>
+      </details>
+      <details id="v3"><summary>3. Qué gana el cliente</summary>
+        <ul class="pasos"><li><b>Tranquilidad:</b> deja de contestar números que no conoce.</li>
+          <li><b>Tiempo:</b> el que lo pierde es quien llama a molestar.</li>
+          <li><b>Lo importante sí llega:</b> familia y emergencias suenan siempre.</li>
+          <li><b>Se ríe:</b> es lo que va a contarle a sus amigos.</li></ul>
+        <p>Le sirve más a quien recibe varias llamadas al día: personas con negocio, con préstamos o tarjetas, y adultos mayores a los que intentan estafar.</p>
+      </details>
+      <details id="v4"><summary>4. Registrar, cobrar y activar</summary>
+        <ol class="pasos"><li>En «Vender», escribe su nombre, su celular y su plan. Que lea y acepte los términos.</li>
+          <li>Que yapee el monto exacto. Escribe los 3 números de seguridad que le salen en Yape.</li>
+          <li>Cuando el pago llega a la cuenta de Aduana, el código le llega a su WhatsApp. Tú no lo ves.</li>
+          <li>Instala la app, toca «Activar con mi código» y que él escriba su código.</li>
+          <li>Marca la casilla legal, toca «Hacer de Aduana mi filtro de llamadas» y «Permitir leer mis contactos».</li>
+          <li>Toca «Activar desvío si rechazo» y presiona llamar.</li>
+          <li>Llámalo desde un número que no tenga guardado. No debe sonarle.</li></ol>
+        <p>Eso es la activación asistida: no te vayas antes de terminarla. Nunca cobres en efectivo ni a tu propio Yape.</p>
+      </details>
+      <details id="v5"><summary>5. Cuánto ganas y cuándo cobras</summary>
+        <ul class="pasos"><li><b data-s="nuevo"></b> por cada cliente nuevo.</li><li><b data-s="renovacion"></b> cada mes que ese cliente renueva, aunque la renovación la registre otro.</li></ul>
+        <h3>Cuándo la ganas</h3><p>La del cliente nuevo, cuando pasan sus 7 días de prueba. Si activa un lunes, la ganas el lunes siguiente. La de renovación, apenas paga.</p>
+        <h3>Cuándo cobras</h3><p>El 15 y el 30 de cada mes; en febrero, el último día. Solo por clientes que pagaron y no han cancelado: si cancela antes de tu día de pago, esa comisión se pierde.</p>
+        <h3>Dónde la ves</h3><p>En «Mis ventas». «En espera» son los que siguen en prueba, «Aduana te debe» es lo que ya ganaste y «Ya cobraste» lo que te pagaron.</p>
+        <h3>Un ejemplo</h3><p>Con 10 clientes nuevos que se quedan ganas <b data-s="diez"></b>. Y cada mes que los 10 renueven, <b data-s="renovacion-diez"></b> más.</p>
+      </details>
+      <details id="v6"><summary>6. Después de la venta</summary>
+        <ul class="pasos"><li>Escríbele al tercer día y pregúntale cómo le va. Si algo quedó mal activado, ahí lo salvas.</li>
+          <li>Mándale la Demo 2 para que se la muestre a su familia.</li>
+          <li>Si perdió su código o cambió de teléfono, avísale a Aduana para que le den otro.</li>
+          <li>Pídele el nombre de dos amigos que también reciban esas llamadas.</li></ul>
+      </details>
+    </section>
+    <section class="pared"><h2>Practica</h2><div id="examen" style="display:grid;gap:12px"></div></section>
+    <section>
+      <h2>Demo 2, para tu cliente</h2>
+      <p>Muéstrasela en tu celular. También se la puedes enviar: se abre sin clave.</p>
+      <button data-ir="demo2">Abrir la Demo 2</button>
+      <button class="segundo" id="b-enlace">Copiar el enlace para enviárselo</button>
+      <p class="nota" id="enlace" aria-live="polite"></p>
     </section>
   </div>
+
+  <div id="v-demo2" hidden><div id="demo"></div></div>
 
   <div id="v-planes" hidden>
     <section class="pared">
       <h1>Elige tu plan</h1>
-      <p>Pagas tu mes y lo pruebas 7 días. Si no te gusta, te desafilias en la app y te devolvemos todo. Los 30 días pagados empiezan después de la prueba.</p>
+      <p id="p-asistida"></p>
+      <p class="regalo">De regalo, una troleada gratis cada día durante tus 7 días de prueba, además de las de tu plan.</p>
+      <p>Si no te gusta, te desafilias en la app dentro de esos 7 días y te devolvemos tu mes; la activación asistida no se devuelve. Los 30 días pagados empiezan después de la prueba.</p>
       <div id="planes" style="display:grid;gap:14px"></div>
-      <p class="nota">Precios al mes, con IGV. La prueba de 7 días se da una sola vez por persona.</p>
+      <p class="nota">Precios al mes, con IGV. La prueba de 7 días se da una sola vez por persona. La troleada gratis se usa cuando entra una llamada molesta y no se acumula de un día a otro.</p>
     </section>
   </div>
 
@@ -87,6 +107,7 @@
         <label>Nombre y apellido <input id="nombre" autocomplete="off" required maxlength="80"></label>
         <label>Su celular con WhatsApp <input id="celular" type="tel" inputmode="numeric" autocomplete="off" required maxlength="20"></label>
         <label>Plan <select id="plan"></select></label>
+        <p id="hoy" aria-live="polite"></p>
         <label class="casilla"><input id="acepta" type="checkbox">
           <span>El cliente leyó y acepta los <a href="/terminos" target="_blank" rel="noopener">Términos y Condiciones</a> y la
           <a href="/privacidad" target="_blank" rel="noopener">Política de Privacidad</a>, y autoriza que la central atienda, procese y grabe sus llamadas desviadas.</span></label>
@@ -101,14 +122,18 @@
     <section>
       <h1>Mis ventas</h1>
       <p id="soy" class="nota"></p>
+      <div id="gano" class="venta"></div>
       <div id="ventas" style="display:grid;gap:12px"></div>
       <button id="b-salir" class="segundo">Salir</button>
     </section>
   </div>
 </main>
 <nav id="menu" aria-label="Secciones" hidden>
-  <button data-ir="demo">Demo</button><button data-ir="planes">Planes</button><button data-ir="vender">Vender</button><button data-ir="ventas">Mis ventas</button>
+  <button data-ir="demo1">Demo 1</button><button data-ir="demo2">Demo 2</button><button data-ir="planes">Planes</button><button data-ir="vender">Vender</button><button data-ir="ventas">Mis ventas</button>
 </nav>
+<script src="vendedor/demo.js"></script>
+<script src="vendedor/llamada.js"></script>
+<script src="vendedor/celular.js"></script>
 <script src="vendedor/vendedor.js"></script>
 </body>
 </html>

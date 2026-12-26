@@ -17,7 +17,7 @@ object Legal {
 
     // Igual que servidor/herramientas/legal/datos.json (lo revisa tests/test_legal.py).
     // Al cambiarla, la app vuelve a pedir que acepten.
-    const val VERSION = "2026-12-25"
+    const val VERSION = "2026-12-26"
 
     fun abrir(contexto: Context, clave: String) =
         contexto.startActivity(Intent(contexto, LegalActivity::class.java).putExtra(LegalActivity.CLAVE, clave))

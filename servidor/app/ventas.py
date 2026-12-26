@@ -3,11 +3,16 @@
 Reglas de Héctor (25-dic-2026), las mismas que en Secretaria VIP pero en un negocio aparte:
 
 - El vendedor entra con su código y su clave a /vendedor y muestra la demo.
-- El cliente paga primero su mes. SOLO un pago confirmado crea el código de activación.
+- El cliente paga primero su mes más la «activación asistida» (S/ 20, una sola vez por persona,
+  26-dic-2026), en un solo Yape. SOLO un pago confirmado crea el código de activación.
 - El código (ABCD-EFGH) va al WhatsApp del cliente, sirve una vez y está atado a su celular.
   El vendedor no lo ve. Pedir uno nuevo anula el anterior.
 - Los 7 días de prueba corren desde que ACTIVA; después vienen los 30 días pagados.
-- Si se desafilia en esos 7 días se apaga el plan y se le devuelve todo. Una vez por persona.
+- Si se desafilia en esos 7 días se apaga el plan y se le devuelve su mes; la activación
+  asistida no. Una vez por persona.
+- En esos 7 días tiene además una troleada en vivo gratis por día, que no se acumula.
+- El vendedor gana S/ 15 por cada cliente nuevo que se queda (se le paga pasados los 7 días) y S/ 1 cada
+  vez que ese cliente renueva, aunque la renovación la registre otro.
 - Después de los 7 días, desafiliarse solo evita que se renueve.
 
 Aquí nadie mueve plata: la devolución queda «pendiente» y Héctor la paga y la marca.
@@ -34,7 +39,10 @@ from .planes import PLANES, VERSION_REGLAS, PlanInvalido, normalizar_operacion, 
 from .portero import LIMA
 
 DIAS_PAGADOS = 30
-DIAS_PRUEBA = 7                         # ya pagó: si se desafilia dentro de ellos, se le devuelve todo
+ACTIVACION_ASISTIDA = 20.00             # se suma al primer mes de cualquier plan. Así se llama siempre: ni «descarga» ni «inscripción»
+COMISION_NUEVO = 15.00                  # al vendedor, por cliente nuevo; se gana cuando ya no hay devolución
+COMISION_RENOVACION = 1.00              # a quien trajo al cliente, por cada mes que renueva
+DIAS_PRUEBA = 7                         # ya pagó: si se desafilia dentro de ellos, se le devuelve su mes
 LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ"      # sin I, L, O
 NUMEROS = "23456789"                    # sin 0, 1
 SESION_S = 12 * 3600
@@ -171,6 +179,21 @@ class Intentos:
 
 # ---------- reglas ----------
 
+def por_devolver(venta: dict) -> float:
+    """El mes sí; la activación asistida no."""
+    return round(venta["monto"] - venta.get("asistida", 0), 2)
+
+
+def comision(venta: dict, ahora: datetime) -> str:
+    """En qué va lo que gana el vendedor por esa venta: "espera", "ganada", "pagada" o "" (no hay)."""
+    if not venta.get("comision") or venta["estado"] not in ("pagada", "activa"):
+        return ""
+    if venta.get("comision_pago"):
+        return "pagada"
+    desde = venta.get("comision_desde")
+    return "ganada" if desde and ahora >= datetime.fromisoformat(desde) else "espera"
+
+
 def _celular(texto: str) -> str:
     c = normalizar(texto)
     if len(c) != 9 or not c.startswith("9"):
@@ -243,16 +266,23 @@ class Ventas:
         if not acepta:
             raise VentaInvalida("El cliente debe leer y aceptar los términos antes de pagar.")
         async with self.candado:
+            vencidas = []
             for v in await self.almacen.buscar("ventas", celular=celular):
                 if v["estado"] == "pagada":
                     raise VentaInvalida("Ese celular ya pagó y le falta activar. Que use el código de su WhatsApp.")
-                if v["estado"] == "por_pagar" and \
-                        ahora - datetime.fromisoformat(v["creada"]) < timedelta(days=DIAS_POR_PAGAR):
-                    raise VentaInvalida("Ese celular ya tiene una venta por pagar.")
+                if v["estado"] == "por_pagar":
+                    if ahora - datetime.fromisoformat(v["creada"]) < timedelta(days=DIAS_POR_PAGAR):
+                        raise VentaInvalida("Ese celular ya tiene una venta por pagar.")
+                    vencidas.append(v)
+            for v in vencidas:   # dos ventas abiertas le cobrarían dos veces la activación asistida
+                await self.almacen.guardar("ventas", v | {"estado": "anulada", "cerrada_en": ahora.isoformat()})
+            cuenta = await self.almacen.leer("cuentas", celular)
+            asistida = 0.0 if cuenta and cuenta.get("asistida") else ACTIVACION_ASISTIDA
             venta = {"id": uuid.uuid4().hex, "vendedor": vendedor, "nombre": nombre.strip()[:80], "celular": celular,
-                     "plan": plan, "monto": PLANES[plan].precio, "estado": "por_pagar", "creada": ahora.isoformat(),
+                     "plan": plan, "monto": round(PLANES[plan].precio + asistida, 2), "asistida": asistida, "estado": "por_pagar", "creada": ahora.isoformat(),
                      "acepta_version": VERSION_REGLAS, "operacion": None, "pagada_en": None, "activada_en": None,
-                     "cerrada_en": None, "codigo_yape": "", "intentos_yape": 0, "devolucion_operacion": None}
+                     "cerrada_en": None, "codigo_yape": "", "intentos_yape": 0, "devolucion_operacion": None,
+                     "comision": 0.0, "comision_de": "", "comision_desde": None, "comision_pago": ""}
             await self.almacen.guardar("ventas", venta)
         return venta
 
@@ -277,7 +307,7 @@ class Ventas:
         except PlanInvalido:
             raise VentaInvalida("Escribe el número de operación completo, sin espacios.")
         if not monto + 0.001 >= venta["monto"]:   # así un NaN tampoco pasa
-            raise VentaInvalida(f"Faltan S/ {venta['monto'] - monto:.2f}: el plan cuesta S/ {venta['monto']:.2f}.")
+            raise VentaInvalida(f"Faltan S/ {venta['monto'] - monto:.2f}: son S/ {venta['monto']:.2f}.")
         if await self.almacen.buscar("ventas", operacion=operacion) or \
                 await self.planes.almacen.dueno_del_pago(operacion):
             raise VentaInvalida("Ese número de operación ya se usó.")
@@ -285,13 +315,21 @@ class Ventas:
         cuenta = await self.almacen.leer("cuentas", venta["celular"]) or {
             "celular": venta["celular"], "usuario_id": self._usuario_nuevo(venta["celular"]), "venta": "",
             "codigo_huella": "", "token_huella": "", "garantia_hasta": None, "garantia_usada": False,
-            "renueva": True}
+            "renueva": True, "asistida": False}
+        if venta.get("asistida"):
+            cuenta["asistida"] = True
+        # Con un mes anterior que no se devolvió, esto es una renovación y gana quien trajo al cliente.
+        previas = await self.almacen.buscar("ventas", celular=venta["celular"], estado="activa")
+        trajo = min(previas, key=lambda v: v["creada"]) if previas else None
+        venta |= {"comision": COMISION_RENOVACION if trajo else COMISION_NUEVO,
+                  "comision_de": (trajo.get("comision_de") or trajo["vendedor"]) if trajo else venta["vendedor"]}
         s = await self.planes.almacen.leer(cuenta["usuario_id"])
         if cuenta["token_huella"] and s.activo(ahora):
             # Renovación: su app ya está activa, el mes nuevo se suma al final.
             vence = datetime.fromisoformat(s.vence) + timedelta(days=DIAS_PAGADOS)
             await self._encender(cuenta, venta, vence, ahora)
-            venta |= {"estado": "activa", "activada_en": ahora.isoformat()}
+            venta |= {"estado": "activa", "activada_en": ahora.isoformat(),
+                      "comision_desde": self._sin_devolucion(cuenta, ahora)}
             await self.almacen.guardar("ventas", venta)
             await self.almacen.guardar("cuentas", cuenta | {"venta": venta["id"], "renueva": True})
             return venta, ""
@@ -300,6 +338,12 @@ class Ventas:
         await self.almacen.guardar("cuentas", cuenta | {
             "venta": venta["id"], "codigo_huella": _huella(venta["celular"] + _limpio(codigo)), "renueva": True})
         return venta, codigo
+
+    @staticmethod
+    def _sin_devolucion(cuenta: dict, ahora: datetime) -> str:
+        """Desde cuándo ese pago ya no se puede devolver."""
+        hasta = cuenta["garantia_hasta"]
+        return max(ahora, datetime.fromisoformat(hasta)).isoformat() if hasta else ahora.isoformat()
 
     async def _encender(self, cuenta: dict, venta: dict, vence: datetime, ahora: datetime):
         try:
@@ -389,9 +433,12 @@ class Ventas:
                 dias = DIAS_PAGADOS + (0 if cuenta["garantia_usada"] else DIAS_PRUEBA)
                 await self._encender(cuenta, venta, ahora + timedelta(days=dias), ahora)
                 if not cuenta["garantia_usada"]:
+                    await self.planes.regalar(cuenta["usuario_id"], DIAS_PRUEBA, ahora)
                     cuenta |= {"garantia_usada": True,
                                "garantia_hasta": (ahora + timedelta(days=DIAS_PRUEBA)).isoformat()}
-                await self.almacen.guardar("ventas", venta | {"estado": "activa", "activada_en": ahora.isoformat()})
+                await self.almacen.guardar("ventas", venta | {
+                    "estado": "activa", "activada_en": ahora.isoformat(),
+                    "comision_desde": self._sin_devolucion(cuenta, ahora)})
             elif venta["estado"] != "activa":
                 raise VentaInvalida("Esa suscripción ya se cerró. Habla con tu vendedor.")
             token = "cli_" + secrets.token_urlsafe(32)   # uno nuevo saca al teléfono anterior
@@ -411,13 +458,13 @@ class Ventas:
         activas = await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="activa")
         hasta = cuenta["garantia_hasta"]
         en_garantia = bool(activas and hasta and ahora <= datetime.fromisoformat(hasta))
-        por_devolver = await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="devolucion")
+        pendientes = await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="devolucion")
         return {"activado": True, "renueva": cuenta["renueva"],
                 "garantia_hasta": hasta if en_garantia else "",
-                "devolucion": round(sum(v["monto"] for v in por_devolver), 2)}
+                "devolucion": round(sum(por_devolver(v) for v in pendientes), 2)}
 
     async def desafiliar(self, cuenta: dict, ahora: datetime | None = None) -> dict:
-        """Dentro de los 7 días: se apaga y se devuelve todo. Después: sigue hasta que venza y no se renueva."""
+        """Dentro de los 7 días: se apaga y se devuelve su mes. Después: sigue hasta que venza y no se renueva."""
         ahora = ahora or datetime.now(LIMA)
         async with self.candado:
             cuenta = await self.almacen.leer("cuentas", cuenta["celular"])
@@ -430,6 +477,10 @@ class Ventas:
                 for v in activas:
                     await self.almacen.guardar("ventas", v | {"estado": "devolucion", "cerrada_en": ahora.isoformat()})
                 cuenta["garantia_hasta"] = None   # si vuelve a pagar, ya no tiene otra prueba
+            else:   # al vendedor solo se le paga por quien no canceló: pierde lo que aún no cobró
+                for v in await self.almacen.buscar("ventas", celular=cuenta["celular"], estado="activa"):
+                    if v.get("comision") and not v.get("comision_pago"):
+                        await self.almacen.guardar("ventas", v | {"comision": 0.0})
             cuenta["renueva"] = False
             await self.almacen.guardar("cuentas", cuenta)
         return cuenta
@@ -464,8 +515,36 @@ class Ventas:
             await self.almacen.guardar("ventas", v)
             return v
 
+    # ----- comisiones -----
+    async def comisiones(self, vendedor: str, ahora: datetime | None = None) -> dict:
+        ahora = ahora or datetime.now(LIMA)
+        suma = {"espera": 0.0, "ganada": 0.0, "pagada": 0.0}
+        for v in await self.almacen.buscar("ventas", comision_de=vendedor):
+            if (en := comision(v, ahora)):
+                suma[en] = round(suma[en] + v["comision"], 2)
+        return suma
+
+    async def pagar_comision(self, vendedor: str, operacion: str, monto: float, ahora: datetime | None = None) -> dict:
+        """Héctor ya le pagó al vendedor todo lo ganado hasta ahora. Paga el 15 y el 30 de cada mes."""
+        ahora = ahora or datetime.now(LIMA)
+        operacion = operacion.strip()
+        if len(operacion) < 6:
+            raise VentaInvalida("Escribe el número de operación del pago al vendedor.")
+        async with self.candado:
+            ganadas = [v for v in await self.almacen.buscar("ventas", comision_de=vendedor)
+                       if comision(v, ahora) == "ganada"]
+            debe = round(sum(v["comision"] for v in ganadas), 2)
+            if not ganadas:
+                raise VentaInvalida("A ese vendedor no le debes comisiones.")
+            if abs(debe - monto) > 0.001:   # entró otra mientras miraba el panel
+                raise VentaInvalida(f"Ahora le debes S/ {debe:.2f}. Actualiza el panel y revisa el pago.")
+            for v in ganadas:
+                await self.almacen.guardar("ventas", v | {"comision_pago": operacion})
+        return {"pagado": debe}
+
     # ----- listas -----
     async def lista(self, vendedor: str | None = None) -> list[dict]:
+        ahora = datetime.now(LIMA)
         ventas = await self.almacen.buscar("ventas", **({"vendedor": vendedor} if vendedor else {}))
         cuentas = {c["celular"]: c for c in await self.almacen.buscar("cuentas")}
         salida = []
@@ -474,11 +553,16 @@ class Ventas:
             actual = bool(c and c["venta"] == v["id"])
             f = {k: v[k] for k in ("id", "nombre", "celular", "plan", "monto", "estado", "creada", "pagada_en",
                                    "activada_en", "cerrada_en", "codigo_yape")}
+            f |= {"asistida": v.get("asistida", 0), "devolver": por_devolver(v)}
+            if v.get("comision_de") == (vendedor or v.get("comision_de")):
+                f |= {"comision": v.get("comision", 0), "comision_estado": comision(v, ahora),
+                      "comision_desde": v.get("comision_desde")}
             if v["estado"] == "activa" and actual:
                 f |= {"garantia_hasta": c["garantia_hasta"], "renueva": c["renueva"],
                       "vence": (await self.planes.almacen.leer(c["usuario_id"])).vence}
             if vendedor is None:
-                f |= {"vendedor": v["vendedor"], "operacion": v["operacion"], "actual": actual}
+                f |= {"vendedor": v["vendedor"], "operacion": v["operacion"], "actual": actual,
+                      "comision_de": v.get("comision_de", "")}
             salida.append(f)
         return salida
 
